@@ -27,6 +27,8 @@ interface TicketUpdateOptions {
   historyTimeEdit?: { id: string; time: string };
   /** Dia (AAAA-MM-DD) em que a OS entrou na nova etapa; sem ele, vale o clique. */
   statusDate?: string;
+  /** Para quem vai o aviso da troca de etapa, conferido no modal; sem ele, o solicitante. */
+  destinatarios?: string[];
 }
 
 interface AppContextType {
@@ -583,7 +585,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const shouldSendEmailUpdate = options?.sendEmailUpdate !== false;
       if (shouldSendEmailUpdate && updates.status && previousTicket.status !== nextTicket.status) {
         try {
-          await notifyTicketStatusChange(nextTicket, previousTicket.status);
+          await notifyTicketStatusChange(nextTicket, previousTicket.status, options?.destinatarios);
         } catch (error) {
           console.error('[updateTicket] Status persisted, but status e-mail notification failed for ticket', id, error);
         }

@@ -6,6 +6,7 @@ import { TicketListItem } from '../components/ui/TicketListItem';
 import { PropertyField } from '../components/ui/PropertyField';
 import { StatusBadge } from '../components/ui/StatusBadge';
 import { ModalShell } from '../components/ui/ModalShell';
+import { ListaDeDestinatarios } from '../components/ui/ListaDeDestinatarios';
 import { FloatingToast } from '../components/ui/FloatingToast';
 import { ConfirmModal } from '../components/ui/ConfirmModal';
 import { useApp } from '../context/AppContext';
@@ -135,6 +136,16 @@ export function InboxView() {
     recipients: string[];
     resolve: (decision: 'notify' | 'silent' | 'cancel') => void;
   } | null>(null);
+  // Ao encerrar, a lista do aviso é editável (30/11/2026): quem abriu a OS pode ter
+  // sido a infra, e o e-mail de encerramento leva o link de avaliação.
+  const [destinatariosDoAviso, setDestinatariosDoAviso] = useState<string[]>([]);
+  // Ref junto do estado: o handleSend espera o modal com await, e a closure dele
+  // leria a lista de ANTES das edições.
+  const destinatariosDoAvisoRef = useRef<string[]>([]);
+  const mudarDestinatariosDoAviso = (lista: string[]) => {
+    destinatariosDoAvisoRef.current = lista;
+    setDestinatariosDoAviso(lista);
+  };
   const [statusTransitionReason, setStatusTransitionReason] = useState('');
   const [publicInterestedEmails, setPublicInterestedEmails] = useState<string[]>([]);
   const [publicInterestedDraft, setPublicInterestedDraft] = useState('');
@@ -1079,6 +1090,7 @@ export function InboxView() {
     ]
       .map(email => String(email || '').trim())
       .filter(Boolean);
+    mudarDestinatariosDoAviso([...new Set(recipients.map(email => email.toLowerCase()))]);
     return new Promise(resolve => setStatusEmailPrompt({ from, to, recipients, resolve }));
   };
 
@@ -1109,6 +1121,7 @@ export function InboxView() {
         // Decisão de e-mail da mudança de status (definida pelo modal, quando a
         // transição é voltada pra fora). Passos internos não avisam.
         let notifyRequesterOfStatus = false;
+        let destinatariosDoEncerramento: string[] | undefined;
         const requestedStatus = (statusDraft || activeTicket.status) as Ticket['status'];
         const hasManualStatusTransition = requestedStatus !== activeTicket.status;
 
@@ -1136,6 +1149,10 @@ export function InboxView() {
             return;
           }
           notifyRequesterOfStatus = emailDecision === 'notify';
+          // A lista conferida no modal só vale para o encerramento; nas outras etapas
+          // o aviso segue para o solicitante, como sempre.
+          destinatariosDoEncerramento =
+            notifyRequesterOfStatus && newStatus === TICKET_STATUS.CLOSED ? destinatariosDoAvisoRef.current : undefined;
           items.push({
             id: crypto.randomUUID(),
             type: 'system',
@@ -1211,7 +1228,13 @@ export function InboxView() {
                 ? [...(activeTicket.attachments || []), ...uploadedReplyAttachments]
                 : activeTicket.attachments,
             history: [...activeTicket.history, ...items],
-          }, newStatus !== activeTicket.status ? { sendEmailUpdate: notifyRequesterOfStatus, statusDate: dataDaEtapa } : undefined);
+          }, newStatus !== activeTicket.status
+            ? {
+                sendEmailUpdate: notifyRequesterOfStatus,
+                statusDate: dataDaEtapa,
+                ...(destinatariosDoEncerramento ? { destinatarios: destinatariosDoEncerramento } : {}),
+              }
+            : undefined);
           // Não persistiu: preserva o texto digitado e avisa (o retorno pula a
           // limpeza do composer no fim; o finally reseta isSending).
           if (!persisted) {
@@ -3400,7 +3423,11 @@ export function InboxView() {
               </button>
               <button
                 onClick={() => { statusEmailPrompt.resolve('notify'); setStatusEmailPrompt(null); }}
-                disabled={statusEmailPrompt.recipients.length === 0}
+                disabled={
+                  statusEmailPrompt.to === TICKET_STATUS.CLOSED
+                    ? destinatariosDoAviso.length === 0
+                    : statusEmailPrompt.recipients.length === 0
+                }
                 className="rounded-sm bg-roman-primary px-4 py-2 text-sm font-medium text-roman-on-primary transition-colors hover:bg-roman-primary/90 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 Alterar e avisar solicitante
@@ -3414,7 +3441,16 @@ export function InboxView() {
               <span className="text-roman-text-sub">→</span>
               <span className="rounded-sm border border-roman-primary/40 bg-roman-primary/10 px-2 py-1 text-xs font-medium text-roman-primary">{statusEmailPrompt.to}</span>
             </div>
-            {statusEmailPrompt.recipients.length > 0 ? (
+            {statusEmailPrompt.to === TICKET_STATUS.CLOSED ? (
+              <div className="rounded-sm border border-roman-border bg-roman-bg px-3 py-2">
+                <div className="text-[11px] font-serif uppercase tracking-widest text-roman-text-sub">O e-mail vai para</div>
+                <p className="mb-2 mt-1 text-xs text-roman-text-sub">
+                  Leva o link para avaliar o serviço. Se a OS foi aberta pela infra, troque por quem
+                  pediu — só para este e-mail; o solicitante da OS não muda.
+                </p>
+                <ListaDeDestinatarios valor={destinatariosDoAviso} aoMudar={mudarDestinatariosDoAviso} />
+              </div>
+            ) : statusEmailPrompt.recipients.length > 0 ? (
               <div className="rounded-sm border border-roman-border bg-roman-bg px-3 py-2">
                 <div className="text-[11px] font-serif uppercase tracking-widest text-roman-text-sub">O e-mail vai para</div>
                 <div className="mt-1 break-words text-roman-text-main">{statusEmailPrompt.recipients.join(', ')}</div>

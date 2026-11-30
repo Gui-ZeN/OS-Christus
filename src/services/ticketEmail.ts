@@ -520,7 +520,12 @@ export async function notifyTicketCreated(ticket: Ticket) {
   });
 }
 
-export async function notifyTicketStatusChange(ticket: Ticket, previousStatus: string) {
+/**
+ * `destinatarios`: a lista que quem encerrou conferiu no modal (30/11/2026). Quando vem,
+ * é EXATA — vai só para ela, sem somar as cópias da OS, senão "tirar" um endereço não
+ * tiraria nada. Lista vazia não envia.
+ */
+export async function notifyTicketStatusChange(ticket: Ticket, previousStatus: string, destinatarios?: string[]) {
   if (previousStatus === ticket.status) return;
 
   const trigger = resolveStatusTrigger(ticket.status);
@@ -542,12 +547,14 @@ export async function notifyTicketStatusChange(ticket: Ticket, previousStatus: s
     },
   });
 
-  if (requesterEmail && shouldNotifyRequesterForStatus(ticket, ticket.status, previousStatus)) {
+  const toEmail = destinatarios ? destinatarios.join(', ') : requesterEmail;
+  if (toEmail && shouldNotifyRequesterForStatus(ticket, ticket.status, previousStatus)) {
     const requesterCopy = buildRequesterUpdateCopy(ticket.status, messageBody, cancellationReason);
     await postEmail({
       ticketId: ticket.id,
       trackingToken: ticket.trackingToken,
-      toEmail: requesterEmail,
+      toEmail,
+      ...(destinatarios ? { ccEmail: '', overrideConversationCopies: true } : {}),
       trigger: trigger || 'EMAIL-NOVA-MENSAGEM',
       variables,
       templateData: {

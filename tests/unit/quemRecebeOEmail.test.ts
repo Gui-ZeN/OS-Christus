@@ -113,6 +113,25 @@ describe('a mudança de etapa avisa quem deve, e só quem deve', () => {
     expect(paraQuem()).toContain('josy@px.example');
   });
 
+  // A infra abre a OS pela sede; quem encerra troca o destinatário no modal (30/11/2026).
+  it('a conclusão com lista conferida vai SÓ para a lista, sem somar as cópias da OS', async () => {
+    await notifyTicketStatusChange(
+      os({ status: TICKET_STATUS.CLOSED, requesterCcEmails: ['copia@px.example'] }),
+      TICKET_STATUS.IN_PROGRESS,
+      ['quem.pediu@px.example', 'outra@px.example']
+    );
+    const doSolicitante = enviados.filter(e => e.trigger === 'EMAIL-OS-ENCERRADA');
+    expect(doSolicitante).toHaveLength(1);
+    expect(doSolicitante[0].toEmail).toBe('quem.pediu@px.example, outra@px.example');
+    expect(doSolicitante[0].ccEmail).toBe('');
+    expect(doSolicitante[0].overrideConversationCopies).toBe(true);
+  });
+
+  it('lista vazia não manda nada ao solicitante', async () => {
+    await notifyTicketStatusChange(os({ status: TICKET_STATUS.CLOSED }), TICKET_STATUS.IN_PROGRESS, []);
+    expect(enviados.filter(e => e.trigger === 'EMAIL-OS-ENCERRADA')).toHaveLength(0);
+  });
+
   it('e o cancelamento também — é a notícia que ninguém pode perder', async () => {
     await notifyTicketStatusChange(os({ status: TICKET_STATUS.CANCELED }), TICKET_STATUS.IN_PROGRESS);
     expect(paraQuem()).toContain('josy@px.example');

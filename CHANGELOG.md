@@ -3,6 +3,17 @@
 Registro consolidado das mudanças. O histórico granular (com o "porquê") está
 nas mensagens de commit; este arquivo agrupa por tema para leitura rápida.
 
+## 2026-11-30 (ao encerrar, quem encerra escolhe para quem vai o e-mail)
+
+Quem abre a OS nem sempre é quem pediu: a infra registra pela sede, e o e-mail de
+encerramento, com o link de avaliação, ia para a própria infra.
+
+- Gestão (modal de etapa) e Caixa de Entrada: ao escolher "Encerrada", o aviso já vem
+  marcado e mostra a lista (solicitante + cópias da OS), com tirar e adicionar
+  (`src/components/ui/ListaDeDestinatarios.tsx`). Nas outras etapas, nada muda.
+- A lista é EXATA (`overrideConversationCopies`): tirar um endereço tira de fato. Vale só
+  para este envio — o solicitante da OS não muda. Lista vazia não deixa avisar.
+
 ## 2026-11-30 (o solicitante avalia a OS depois de encerrar)
 
 A confirmação de entrega antiga ("Aguardando aprovação da manutenção") saiu do caminho com as seis

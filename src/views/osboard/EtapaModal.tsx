@@ -3,6 +3,7 @@ import { Loader2 } from 'lucide-react';
 import { ModalShell } from '../../components/ui/ModalShell';
 import { CampoDataDaEtapa, hojeEmFortaleza, limitesDaData, problemaNaDataDaEtapa } from '../../components/ui/CampoDataDaEtapa';
 import { StatusBadge } from '../../components/ui/StatusBadge';
+import { ListaDeDestinatarios, destinatariosIniciais } from '../../components/ui/ListaDeDestinatarios';
 import { useApp } from '../../context/AppContext';
 import { getAllowedNextStatuses, type AppActorRole } from '../../constants/statusFlow';
 import { TICKET_STATUS, type TicketStatus } from '../../constants/ticketStatus';
@@ -43,6 +44,9 @@ export function EtapaModal({ ticketId, onClose }: { ticketId: string; onClose: (
   // O modal nasce a cada abertura, então começa sempre em hoje.
   const [dataDaEtapa, setDataDaEtapa] = useState(hojeEmFortaleza);
   const [avisarSolicitante, setAvisarSolicitante] = useState(false);
+  // Só no encerramento (30/11/2026): é o e-mail que leva o link de avaliação, e quem
+  // abriu a OS pode ter sido a infra, não quem pediu.
+  const [destinatarios, setDestinatarios] = useState<string[]>(() => (ticket ? destinatariosIniciais(ticket) : []));
   const [salvando, setSalvando] = useState(false);
   const [erro, setErro] = useState('');
   // Classificação DENTRO deste modal, e não numa tela à parte: a trava só aparece
@@ -98,7 +102,9 @@ export function EtapaModal({ ticketId, onClose }: { ticketId: string; onClose: (
     ? { ...ticket, macroServiceId: macroEscolhido, serviceCatalogId: servicoEscolhido }
     : ticket;
   const impedimento = destino ? motivoQueImpedeEtapa(ticketComClassificacao, destino) : null;
-  const podeSalvar = Boolean(destino) && motivo.trim().length > 0 && !impedimento && !salvando;
+  const encerrando = destino === TICKET_STATUS.CLOSED;
+  const avisoSemNinguem = encerrando && avisarSolicitante && avisoChegaAoSolicitante && destinatarios.length === 0;
+  const podeSalvar = Boolean(destino) && motivo.trim().length > 0 && !impedimento && !salvando && !avisoSemNinguem;
 
   const salvar = async () => {
     if (!podeSalvar || !destino) return;
@@ -131,7 +137,11 @@ export function EtapaModal({ ticketId, onClose }: { ticketId: string; onClose: (
       const ok = await updateTicket(
         ticket.id,
         { ...classificacao, status: destino, history: [...(ticket.history || []), entrada] },
-        { sendEmailUpdate: avisarSolicitante && avisoChegaAoSolicitante, statusDate: dataDaEtapa }
+        {
+          sendEmailUpdate: avisarSolicitante && avisoChegaAoSolicitante,
+          statusDate: dataDaEtapa,
+          ...(encerrando ? { destinatarios } : {}),
+        }
       );
       // `updateTicket` reverte o otimista sozinho e não lança — o modal fica aberto
       // com o texto digitado em vez de fechar fingindo que salvou.
@@ -185,7 +195,13 @@ export function EtapaModal({ ticketId, onClose }: { ticketId: string; onClose: (
           <span className="mb-1 block text-sm font-medium text-roman-text-main">Nova etapa</span>
           <select
             value={destino}
-            onChange={event => setDestino(event.target.value as TicketStatus)}
+            onChange={event => {
+              const proximo = event.target.value as TicketStatus;
+              setDestino(proximo);
+              // Encerrar avisa por padrão: sem o e-mail, ninguém avalia o serviço.
+              // Nas outras etapas o padrão continua desmarcado.
+              setAvisarSolicitante(proximo === TICKET_STATUS.CLOSED);
+            }}
             className="w-full rounded-sm border border-roman-border bg-roman-surface px-3 py-2 text-sm text-roman-text-main outline-none focus:border-roman-primary"
           >
             <option value="">Escolha para onde vai…</option>
@@ -268,10 +284,14 @@ export function EtapaModal({ ticketId, onClose }: { ticketId: string; onClose: (
               onChange={event => setAvisarSolicitante(event.target.checked)}
               className="mt-0.5 h-4 w-4 accent-roman-primary"
             />
-            <span>
-              Avisar quem abriu a OS por e-mail
-              {ticket.requesterEmail ? ` (${ticket.requesterEmail})` : ' — esta OS não tem e-mail do solicitante'}
-            </span>
+            {encerrando ? (
+              <span>Avisar por e-mail, com o link para avaliar o serviço</span>
+            ) : (
+              <span>
+                Avisar quem abriu a OS por e-mail
+                {ticket.requesterEmail ? ` (${ticket.requesterEmail})` : ' — esta OS não tem e-mail do solicitante'}
+              </span>
+            )}
           </label>
         ) : (
           destino && (
@@ -282,6 +302,21 @@ export function EtapaModal({ ticketId, onClose }: { ticketId: string; onClose: (
               <span className="text-roman-text-main">Conversa</span>.
             </p>
           )
+        )}
+
+        {encerrando && avisoChegaAoSolicitante && avisarSolicitante && (
+          <div className="rounded-sm border border-roman-border bg-roman-bg/60 p-3">
+            <p className="mb-2 text-xs text-roman-text-sub">
+              Vai para estes endereços. Se a OS foi aberta pela infra, troque por quem pediu
+              o serviço — só para este e-mail; o solicitante da OS não muda.
+            </p>
+            <ListaDeDestinatarios valor={destinatarios} aoMudar={setDestinatarios} desabilitado={salvando} />
+            {avisoSemNinguem && (
+              <p className="mt-2 text-xs text-roman-danger">
+                Adicione ao menos um e-mail, ou desmarque o aviso.
+              </p>
+            )}
+          </div>
         )}
 
         {erro && <div className="rounded-sm border border-roman-danger/35 bg-roman-danger/12 p-3 text-sm text-roman-danger">{erro}</div>}
