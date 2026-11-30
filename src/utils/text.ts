@@ -116,3 +116,14 @@ export function splitMessageQuote(value: unknown): { latest: string; quoted: str
   const quoted = cleanForwardedMessageText(lines.slice(boundary).join('\n'));
   return { latest, quoted };
 }
+
+/**
+ * Quem fez a mudança registrada numa linha do sistema, para o balão do chat
+ * (pedido do Guilherme, 30/11/2026: "Transição manual via Gestão" não dizia quem).
+ * O nome já vinha gravado em `sender`; o balão é que não o mostrava.
+ * `null` quando não houve pessoa: vazio, ou o "Sistema" do formulário público.
+ */
+export function autorDoRegistro(sender: unknown): string | null {
+  const nome = typeof sender === 'string' ? sender.trim() : '';
+  return nome && nome.toLowerCase() !== 'sistema' ? nome : null;
+}

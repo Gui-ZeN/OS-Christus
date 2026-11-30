@@ -2,7 +2,7 @@ import { memo } from 'react';
 import { resolveAttachmentPreviewType } from '../../context/AttachmentPreviewContext';
 import { Clock, FileText, Loader2 } from 'lucide-react';
 import type { HistoryItem } from '../../types';
-import { cleanForwardedMessageText } from '../../utils/text';
+import { autorDoRegistro, cleanForwardedMessageText } from '../../utils/text';
 import { formatDateTimeSafe, formatInputDateTime } from '../../utils/date';
 import { DateTimePicker } from './DateTimePicker';
 import { MessageBody } from './MessageBody';
@@ -66,6 +66,7 @@ function TicketHistoryComponent({ ticketId, history, canManageStatus, isSending,
         .map(({ item, originalIndex }) => {
           if (item.type === 'system') {
             const displayText = cleanForwardedMessageText(item.text);
+            const autor = autorDoRegistro(item.sender);
             return (
               <div key={`${item.id || 'system'}-${originalIndex}`} className="flex justify-center">
                 <div className="max-w-[92%] rounded-full border border-roman-border bg-roman-border-light/50 px-3 py-1 text-roman-text-sub xl:max-w-[86%]">
@@ -73,6 +74,7 @@ function TicketHistoryComponent({ ticketId, history, canManageStatus, isSending,
                     <div className="flex min-w-0 items-center gap-1.5 font-serif italic text-[11px] md:text-[11px]">
                       <Clock size={14} />
                       <span className="truncate">{displayText}</span>
+                      {autor && <span className="shrink-0 font-sans not-italic font-medium text-roman-text-main">· {autor}</span>}
                     </div>
                     <div className="shrink-0 text-[11px] font-sans text-roman-text-sub">
                       {formatDateTimeSafe(item.time)}
