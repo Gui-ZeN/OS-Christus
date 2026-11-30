@@ -12,7 +12,7 @@ const OUTBOX_KEY_PATTERN = /^[A-Za-z0-9_-]{8,100}$/;
  * `.message` — o caso das respostas de erro da API do Gmail, que trazem o motivo em
  * `response.data.error.message` — o `String(objeto)` devolve `"[object Object]"`.
  *
- * Encontrado em produção: o aviso de OS nova da OS-0274 para operacional02@px.com.br
+ * Encontrado em produção: o aviso de OS nova da OS-0274 para apoio02@px.example
  * tentou 6 vezes entre 29/07 e 13/08, virou dead-letter, e o único registro do porquê
  * era `[object Object]`. O e-mail não chegou e ninguém tinha como descobrir a causa —
  * que é exatamente o que este campo existe para responder.

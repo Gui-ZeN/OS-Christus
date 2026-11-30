@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { ACAO, MODO, assuntoDaSombra, decidirEnvio, lerConfiguracao, tipoDoEnvio } from '../../api/_lib/modoDeEnvio.js';
 
 const cfg = (env: Record<string, string> = {}) => lerConfiguracao(env);
-const envio = (extra: Record<string, string> = {}) => ({ para: 'pablo@px.com.br', ticketId: 'agenda-sede-SUL3', ...extra });
+const envio = (extra: Record<string, string> = {}) => ({ para: 'pablo@px.example', ticketId: 'agenda-sede-SUL3', ...extra });
 
 describe('a variável ausente NÃO pode parar o e-mail que já funciona', () => {
   it('sem EMAIL_MODO, envia — como sempre enviou', () => {
@@ -23,17 +23,17 @@ describe('a variável ausente NÃO pode parar o e-mail que já funciona', () => 
   });
 
   it('sombra é desvio, e desvio se liga de propósito', () => {
-    const c = cfg({ EMAIL_MODO: 'sombra', EMAIL_SOMBRA_PARA: 'teste@px.com.br' });
+    const c = cfg({ EMAIL_MODO: 'sombra', EMAIL_SOMBRA_PARA: 'teste@px.example' });
     expect(decidirEnvio(envio(), c).acao).toBe(ACAO.DESVIAR);
   });
 });
 
 describe('sombra: caminho real, destinatário desviado', () => {
   it('desvia para a caixa de ensaio e diz para quem era', () => {
-    const d = decidirEnvio(envio(), cfg({ EMAIL_MODO: 'sombra', EMAIL_SOMBRA_PARA: 'teste@px.com.br' }));
+    const d = decidirEnvio(envio(), cfg({ EMAIL_MODO: 'sombra', EMAIL_SOMBRA_PARA: 'teste@px.example' }));
     expect(d.acao).toBe(ACAO.DESVIAR);
-    expect(d.destino).toBe('teste@px.com.br');
-    expect(d.destinoOriginal).toBe('pablo@px.com.br');
+    expect(d.destino).toBe('teste@px.example');
+    expect(d.destinoOriginal).toBe('pablo@px.example');
   });
 
   it('sombra SEM caixa suprime — quem pediu ensaio não recebe estreia por variável faltando', () => {
@@ -45,7 +45,7 @@ describe('sombra: caminho real, destinatário desviado', () => {
   it('o assunto diz para quem era', () => {
     // Sem isto, uma caixa recebendo o tráfego de 16 sedes vira pilha
     // indistinguível e o ensaio não prova nada.
-    expect(assuntoDaSombra('Hoje na SUL3', 'pablo@px.com.br')).toContain('pablo@px.com.br');
+    expect(assuntoDaSombra('Hoje na SUL3', 'pablo@px.example')).toContain('pablo@px.example');
     expect(assuntoDaSombra('x'.repeat(400), 'a@b.com').length).toBeLessThanOrEqual(250);
   });
 });
@@ -60,7 +60,7 @@ describe('o interruptor por tipo — a peça sem substituto', () => {
   });
 
   it('vale também dentro da sombra', () => {
-    const c = cfg({ EMAIL_MODO: 'sombra', EMAIL_SOMBRA_PARA: 't@px.com.br', EMAIL_TIPOS_DESLIGADOS: 'falta' });
+    const c = cfg({ EMAIL_MODO: 'sombra', EMAIL_SOMBRA_PARA: 't@px.example', EMAIL_TIPOS_DESLIGADOS: 'falta' });
     expect(decidirEnvio(envio({ ticketId: 'falta-c1' }), c).acao).toBe(ACAO.SUPRIMIR);
   });
 
@@ -76,7 +76,7 @@ describe('o interruptor por tipo — a peça sem substituto', () => {
 
 describe('nada some sem explicação', () => {
   it('toda decisão traz motivo e tipo', () => {
-    for (const env of [{ EMAIL_MODO: 'aberto' }, { EMAIL_MODO: 'sombra', EMAIL_SOMBRA_PARA: 't@px.com.br' }]) {
+    for (const env of [{ EMAIL_MODO: 'aberto' }, { EMAIL_MODO: 'sombra', EMAIL_SOMBRA_PARA: 't@px.example' }]) {
       const d = decidirEnvio(envio(), cfg(env));
       expect(d.motivo).toBeTruthy();
       expect(d.tipo).toBe('agenda-sede');

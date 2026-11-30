@@ -164,7 +164,7 @@ export function stripQuoteMarkers(value) {
 }
 
 /**
- * Tira endereco da linha preservando o resto: a atribuicao ("De: Fernando Alves",
+ * Tira endereco da linha preservando o resto: a atribuicao ("De: Flavio Nunes",
  * "Em qua... Marina Gomes escreveu:") e o que faz uma conversa de decisao ter
  * sentido; o endereco nao acrescenta nada e nao pode entrar na OS.
  */
@@ -404,7 +404,7 @@ export function dropContactNoiseLines(value) {
       if (/^\[image:.*\]$/i.test(normalized)) return false;
       if (/^[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}$/i.test(normalized)) return false;
       // Telefone em linha propria. Tolera o `*` do negrito que o Gmail achata em
-      // texto (`*(85) 9 9128-9836*`) e o nono digito separado — sem isso o numero
+      // texto (`*(85) 9 9000-0000*`) e o nono digito separado — sem isso o numero
       // sobrevivia dentro da assinatura encaminhada.
       const soDigitos = normalized.replace(/[*_\s()-]/g, '');
       if (/^\+?\d{10,13}$/.test(soDigitos) && /^[*_\s(]*\+?\d/.test(normalized)) return false;

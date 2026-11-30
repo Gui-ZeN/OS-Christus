@@ -62,6 +62,7 @@ import { findDeletedTicketForInbound } from './_lib/deletedTickets.js';
 import {
   filterCopyRecipients as filterCopyRecipientsPure,
   firstEmail,
+  mascararEmail,
   mergeEmailLists,
   parseEmailList,
 } from './_lib/email.js';
@@ -2964,7 +2965,7 @@ async function handleAgendaDasSedes(req, res) {
           // Modo escuro produz EVIDÊNCIA sem produzir dano: quem teria recebido
           // volta na resposta, senão a execução em sombra não prova nada.
           if (!foi) {
-            naoEntregues.push({ sede: sede.sede, para: destino, motivo: modoAtual.modo });
+            naoEntregues.push({ sede: sede.sede, para: mascararEmail(destino), motivo: modoAtual.modo });
             continue;
           }
 
@@ -2975,7 +2976,7 @@ async function handleAgendaDasSedes(req, res) {
             await db.collection('commitments').doc(visita.commitmentId).update({ agendaEnviadaEm: agora });
           }
         }
-        enviados.push({ sede: sede.sede, para: destino, visitas: sede.visitas.length });
+        enviados.push({ sede: sede.sede, para: mascararEmail(destino), visitas: sede.visitas.length });
       }
     }
 
@@ -3162,13 +3163,13 @@ async function handleChecagemDasVisitas(req, res) {
               references: [],
             }), agora);
           if (!foi) {
-            naoEntregues.push({ sede: nomeDaSede, para: quem.email, motivo: modoAtual.modo });
+            naoEntregues.push({ sede: nomeDaSede, para: mascararEmail(quem.email), motivo: modoAtual.modo });
             continue;
           }
         }
         // Só a partir daqui as visitas deste lote foram REALMENTE perguntadas.
         perguntadas = true;
-        checagens.push({ sede: nomeDaSede, para: quem.email, visitas: quantas });
+        checagens.push({ sede: nomeDaSede, para: mascararEmail(quem.email), visitas: quantas });
       }
 
       /**
@@ -3277,7 +3278,7 @@ async function handleChecagemDasVisitas(req, res) {
             references: [],
           }), agora);
         if (!foi) {
-          naoEntregues.push({ visita: visita.id, para: dono.email, motivo: modoAtual.modo });
+          naoEntregues.push({ visita: visita.id, para: mascararEmail(dono.email), motivo: modoAtual.modo });
           continue;
         }
         await db.collection('commitments').doc(visita.id).update({
@@ -3286,7 +3287,7 @@ async function handleChecagemDasVisitas(req, res) {
           ...(visita.faltaSemDonoEm ? { faltaSemDonoEm: null } : {}),
         });
       }
-      alertas.push({ visita: visita.id, para: dono.email, origem, fornecedor });
+      alertas.push({ visita: visita.id, para: mascararEmail(dono.email), origem });
     }
 
     return sendJson(res, 200, { ok: true, simulado: simular, modoDeEnvio: modoAtual.modo, checagens, alertas, faltasSemDono, naoEntregues });
@@ -3410,7 +3411,7 @@ async function handleRevisaoSemanalEmail(req, res) {
         }), agora);
         if (!foi) continue;
       }
-      enviados.push({ para: lote.gestora.email, total: lote.total, no_email: lote.ordens.length });
+      enviados.push({ para: mascararEmail(lote.gestora.email), total: lote.total, no_email: lote.ordens.length });
     }
 
     return sendJson(res, 200, { ok: true, simulado: simular, paradas: revisao.paradas, enviados });
@@ -3627,11 +3628,11 @@ async function handleResumoDaOperacao(req, res) {
             references: [],
           }), agora);
         if (!foi) {
-          naoEntregues.push({ para: pessoa.email, titulo, motivo: modoAtual.modo });
+          naoEntregues.push({ para: mascararEmail(pessoa.email), titulo, motivo: modoAtual.modo });
           continue;
         }
       }
-      enviados.push({ para: pessoa.email, titulo });
+      enviados.push({ para: mascararEmail(pessoa.email), titulo });
     }
 
     return sendJson(res, 200, { ok: true, tipo, simulado: simular, modoDeEnvio: modoAtual.modo, enviados, naoEntregues });
@@ -3875,7 +3876,7 @@ async function handleRainAlert(req, res) {
       // existe justamente para desviar o destino. Agora diz também DE ONDE saiu a
       // lista: `cadastro` é o normal, `ambiente` avisa que ninguém marcou a caixinha
       // e a rede de segurança está segurando o aviso sozinha.
-      destino: destinos.length ? destinos.join(', ') : null,
+      destino: destinos.length ? destinos.map(mascararEmail).join(', ') : null,
       origemDosDestinos,
       // `null` = canal não configurado neste ambiente; `true`/`false` = tentou e o
       // resultado. As três formas são visíveis de propósito — "não configurado" e

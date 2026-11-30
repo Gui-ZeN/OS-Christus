@@ -24,7 +24,7 @@ export const VALIDADE_DO_LINK_EM_HORAS = 72;
  * módulo continua sem I/O.
  *
  * O token é POR PESSOA, não por visita: é o que permite a página dizer "você é
- * Pablo Ferreira" e o registro guardar quem respondeu. Um token só por visita
+ * Paulo Modelo" e o registro guardar quem respondeu. Um token só por visita
  * gravaria confirmação anônima, e "quem confirmou" é justamente o que protege o
  * coordenador quando o fornecedor contesta a falta.
  *

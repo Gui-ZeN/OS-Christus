@@ -64,7 +64,7 @@ async function resetFixture({ withContract = true } = {}) {
     siteId: 'site-pql3',
     regionId: 'region-fortaleza',
     requester: 'Teste',
-    requesterEmail: 'teste@px.com.br',
+    requesterEmail: 'teste@px.example',
     time: new Date(),
     history: [],
     executionProgress: {

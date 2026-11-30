@@ -94,8 +94,12 @@ jobs:
           RAIN_ALERT_URL: ${{ secrets.RAIN_ALERT_URL || format('{0}/api/mail?route=rain-alert', vars.APP_BASE_URL || 'https://serv3.vercel.app') }}
           SIMULAR: ${{ inputs.simular }}
           FORCAR: ${{ inputs.forcar }}
-          PARA: ${{ inputs.para }}
         run: |
+          # ⚠️ `para` NÃO vem por `env:`. O Actions imprime o bloco `env` de cada passo
+          # e o endereço ficaria no log. Lido do evento e mascarado antes de qualquer uso.
+          PARA="$(jq -r '.inputs.para // empty' "$GITHUB_EVENT_PATH")"
+          if [ -n "$PARA" ]; then echo "::add-mask::$PARA"; fi
+
           if [ -z "$CRON_SECRET" ]; then
             echo "Falta o secret CRON_SECRET."
             exit 1
@@ -118,7 +122,7 @@ jobs:
           fi
           if [ -n "$PARA" ]; then
             QUERY="${QUERY:+$QUERY&}para=$(printf %s "$PARA" | sed 's/@/%40/g')"
-            echo "E-mail desviado para: $PARA (Discord/Telegram saem para o canal do mesmo jeito)"
+            echo "E-mail desviado para o endereço informado (Discord/Telegram saem para o canal do mesmo jeito)"
           fi
           if [ -n "$QUERY" ]; then
             URL="$URL?$QUERY"

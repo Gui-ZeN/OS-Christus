@@ -60,7 +60,7 @@ const os = (extra: Record<string, unknown> = {}) =>
     id: 'OS-0100',
     subject: 'Goteira no refeitório',
     requester: 'Josy',
-    requesterEmail: 'josy@px.com.br',
+    requesterEmail: 'josy@px.example',
     status: TICKET_STATUS.NEW,
     sede: 'DL',
     region: 'Universidade',
@@ -77,7 +77,7 @@ describe('abertura da OS', () => {
   it('avisa o solicitante no endereço dele', async () => {
     await notifyTicketCreated(os());
     expect(enviados.length).toBeGreaterThan(0);
-    expect(paraQuem()).toContain('josy@px.com.br');
+    expect(paraQuem()).toContain('josy@px.example');
   });
 
   it('OS sem e-mail do solicitante não tenta mandar para ninguém', async () => {
@@ -95,7 +95,7 @@ describe('a mudança de etapa avisa quem deve, e só quem deve', () => {
       os({ status: TICKET_STATUS.WAITING_TECH_OPINION }),
       TICKET_STATUS.NEW
     );
-    expect(paraQuem()).toContain('josy@px.com.br');
+    expect(paraQuem()).toContain('josy@px.example');
   });
 
   it('degrau administrativo NÃO avisa o solicitante', async () => {
@@ -104,18 +104,18 @@ describe('a mudança de etapa avisa quem deve, e só quem deve', () => {
       os({ status: TICKET_STATUS.WAITING_BUDGET }),
       TICKET_STATUS.WAITING_TECH_OPINION
     );
-    const paraSolicitante = enviados.filter(e => String(e.toEmail || '').includes('josy@px.com.br'));
+    const paraSolicitante = enviados.filter(e => String(e.toEmail || '').includes('josy@px.example'));
     expect(paraSolicitante).toHaveLength(0);
   });
 
   it('a conclusão avisa', async () => {
     await notifyTicketStatusChange(os({ status: TICKET_STATUS.CLOSED }), TICKET_STATUS.IN_PROGRESS);
-    expect(paraQuem()).toContain('josy@px.com.br');
+    expect(paraQuem()).toContain('josy@px.example');
   });
 
   it('e o cancelamento também — é a notícia que ninguém pode perder', async () => {
     await notifyTicketStatusChange(os({ status: TICKET_STATUS.CANCELED }), TICKET_STATUS.IN_PROGRESS);
-    expect(paraQuem()).toContain('josy@px.com.br');
+    expect(paraQuem()).toContain('josy@px.example');
   });
 });
 
@@ -127,12 +127,12 @@ describe('a diretoria', () => {
    * não cair na caixa da diretoria inteira.
    */
   it('vai para o diretor designado na OS', async () => {
-    diretorioSimulado = [{ email: 'todos@px.com.br', role: 'Diretor', status: 'Ativo', active: true }];
+    diretorioSimulado = [{ email: 'todos@px.example', role: 'Diretor', status: 'Ativo', active: true }];
 
     await notifyTicketStatusChange(
       os({
         status: TICKET_STATUS.WAITING_BUDGET_APPROVAL,
-        directorEmails: ['designado@px.com.br'],
+        directorEmails: ['designado@px.example'],
         directorIds: ['dir-x'],
       }),
       TICKET_STATUS.WAITING_BUDGET
@@ -140,14 +140,14 @@ describe('a diretoria', () => {
 
     const paraDiretoria = enviados.filter(e => String(e.trigger || '').startsWith('EMAIL-DIRETORIA-'));
     expect(paraDiretoria).toHaveLength(1);
-    expect(paraDiretoria[0].toEmail).toBe('designado@px.com.br');
+    expect(paraDiretoria[0].toEmail).toBe('designado@px.example');
     expect(paraDiretoria[0].toEmail, 'a rede não pode atropelar a designação').not.toContain(
-      'todos@px.com.br'
+      'todos@px.example'
     );
   });
 
   it('OS sem diretor não gera aviso à diretoria', async () => {
-    diretorioSimulado = [{ email: 'dir@px.com.br', role: 'Diretor', status: 'Ativo', active: true }];
+    diretorioSimulado = [{ email: 'dir@px.example', role: 'Diretor', status: 'Ativo', active: true }];
 
     await notifyTicketStatusChange(
       os({ status: TICKET_STATUS.WAITING_BUDGET_APPROVAL, directorEmails: [], directorIds: [] }),
@@ -167,8 +167,8 @@ describe('a diretoria', () => {
        * Designar por id, sem e-mail na OS, é o formato que a OS antiga usa.
        */
       diretorioSimulado = [
-        { id: 'dir-x', email: 'dir-x@px.com.br', role: 'Diretor', status: 'Ativo', active: true },
-        { id: 'outro', email: 'outro@px.com.br', role: 'Diretor', status: 'Ativo', active: true },
+        { id: 'dir-x', email: 'dir-x@px.example', role: 'Diretor', status: 'Ativo', active: true },
+        { id: 'outro', email: 'outro@px.example', role: 'Diretor', status: 'Ativo', active: true },
       ];
 
       await notifyTicketStatusChange(
@@ -178,9 +178,9 @@ describe('a diretoria', () => {
 
       const paraDiretoria = enviados.filter(e => String(e.trigger || '').startsWith('EMAIL-DIRETORIA-'));
       expect(paraDiretoria).toHaveLength(1);
-      expect(paraDiretoria[0].toEmail).toBe('dir-x@px.com.br');
+      expect(paraDiretoria[0].toEmail).toBe('dir-x@px.example');
       expect(paraDiretoria[0].toEmail, 'só o designado, não a diretoria toda').not.toContain(
-        'outro@px.com.br'
+        'outro@px.example'
       );
   });
 
@@ -195,7 +195,7 @@ describe('a diretoria', () => {
     });
 
     diretorioSimulado = [
-      { id: 'dir-x', email: 'dir-x@px.com.br', role: 'Diretor', status: 'Inativo', active: false },
+      { id: 'dir-x', email: 'dir-x@px.example', role: 'Diretor', status: 'Inativo', active: false },
     ];
 
     await notifyTicketStatusChange(
@@ -240,9 +240,9 @@ describe('o que sai é sempre identificável', () => {
 describe('resposta ao solicitante', () => {
   it('os interessados entram em cópia; o solicitante fica no destinatário', async () => {
     // Quem está em cópia acompanha; quem está no `to` é a quem se pergunta.
-    await notifyTicketPublicReply(os(), 'Gestor', 'Equipe passa amanhã.', [], ['chefe@px.com.br']);
-    expect(paraQuem()).toContain('josy@px.com.br');
-    expect(emCopia()).toContain('chefe@px.com.br');
+    await notifyTicketPublicReply(os(), 'Gestor', 'Equipe passa amanhã.', [], ['chefe@px.example']);
+    expect(paraQuem()).toContain('josy@px.example');
+    expect(emCopia()).toContain('chefe@px.example');
   });
 
   it('mensagem vazia não vira e-mail', async () => {

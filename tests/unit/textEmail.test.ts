@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { normalizeKey, slugFilename } from '../../api/_lib/text.js';
-import { firstEmail, parseEmailList, isValidEmail } from '../../api/_lib/email.js';
+import { firstEmail, mascararEmail, parseEmailList, isValidEmail } from '../../api/_lib/email.js';
 
 describe('normalizeKey', () => {
   it('remove acentos, baixa a caixa e apara', () => {
@@ -18,13 +18,23 @@ describe('slugFilename', () => {
   });
 });
 
+describe('mascararEmail — o que pode ir para o log', () => {
+  it('guarda a inicial e o domínio, e some com o resto', () => {
+    expect(mascararEmail('Fulano de Tal <fulano.tal@px.example>')).toBe('f***@px.example');
+  });
+  it('sem endereço devolve null, e não o texto cru', () => {
+    expect(mascararEmail('Fulano de Tal')).toBeNull();
+    expect(mascararEmail(null)).toBeNull();
+  });
+});
+
 describe('firstEmail', () => {
   it('extrai o e-mail de "Nome <email>" e de string crua', () => {
-    expect(firstEmail('Fulano de Tal <fulano@px.com.br>')).toBe('fulano@px.com.br');
-    expect(firstEmail('ciclano@px.com.br')).toBe('ciclano@px.com.br');
+    expect(firstEmail('Fulano de Tal <fulano@px.example>')).toBe('fulano@px.example');
+    expect(firstEmail('ciclano@px.example')).toBe('ciclano@px.example');
   });
   it('normaliza para minúsculas', () => {
-    expect(firstEmail('Fulano@PX.COM.BR')).toBe('fulano@px.com.br');
+    expect(firstEmail('Fulano@PX.EXAMPLE')).toBe('fulano@px.example');
   });
   it('vazio/sem e-mail retorna null', () => {
     expect(firstEmail('')).toBeNull();

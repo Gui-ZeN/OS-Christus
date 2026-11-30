@@ -65,7 +65,7 @@ async function resetFixture() {
     siteId: 'site-pql3',
     regionId: 'region-fortaleza',
     requester: 'Teste',
-    requesterEmail: 'teste@px.com.br',
+    requesterEmail: 'teste@px.example',
     time: new Date(),
     historySubcollectionReady: true,
     closureChecklist: {

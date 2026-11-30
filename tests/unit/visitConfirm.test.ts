@@ -99,7 +99,7 @@ describe('a página mostra só o que a pessoa precisa para reconhecer a visita',
     startAt: new Date('2026-08-17T11:00:00Z'),
     ticketIds: ['OS-0151'],
   };
-  const token = { nome: 'Pablo Ferreira', email: 'pablo.sul@px.com.br' };
+  const token = { nome: 'Paulo Modelo', email: 'pablo.sul@px.example' };
 
   it('não vaza nada além de sede, fornecedor, horário e as OS', () => {
     const p = montarPergunta({
@@ -112,7 +112,7 @@ describe('a página mostra só o que a pessoa precisa para reconhecer a visita',
       'ordens', 'podeDesfazer', 'respondidoEm', 'respondidoPor', 'sede',
     ]);
     expect(p.sede).toBe('SUL3');
-    expect(p.convidado.nome).toBe('Pablo Ferreira');
+    expect(p.convidado.nome).toBe('Paulo Modelo');
   });
 
   it('só oferece desfazer quando o registro foi falta', () => {

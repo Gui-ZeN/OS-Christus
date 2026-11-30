@@ -10,11 +10,11 @@ describe('corrente citada', () => {
     'Bom dia,',
     'Serv 3 em cópia.',
     '',
-    'Em qua., 12 de ago. de 2026 às 09:34, Thiers Cezar <operacional07@px.com.br> escreveu:',
+    'Em qua., 12 de ago. de 2026 às 09:34, Tomas Modelo <apoio07@px.example> escreveu:',
     'Bom dia Murilo,',
     'Apresentamos o orçamento já.',
     '',
-    'Em sáb., 1 de ago. de 2026 às 05:54, Caroline Rocha <caroline.rocha@christus.com.br> escreveu:',
+    'Em sáb., 1 de ago. de 2026 às 05:54, Fulana Modelo <fulana.modelo@christus.example> escreveu:',
     'Rafael,',
     'E no refeitório? É o local mais problemático.',
   ].join('\n');
@@ -22,9 +22,9 @@ describe('corrente citada', () => {
   it('separa cada mensagem citada com autor, e-mail e data', () => {
     const mensagens = parseQuotedChain(corrente);
     expect(mensagens).toHaveLength(2);
-    expect(mensagens[0].sender).toBe('Caroline Rocha');
-    expect(mensagens[0].email).toBe('caroline.rocha@christus.com.br');
-    expect(mensagens[1].sender).toBe('Thiers Cezar');
+    expect(mensagens[0].sender).toBe('Fulana Modelo');
+    expect(mensagens[0].email).toBe('fulana.modelo@christus.example');
+    expect(mensagens[1].sender).toBe('Tomas Modelo');
   });
 
   it('devolve da mais antiga para a mais recente — é assim que a OS lê', () => {
@@ -42,39 +42,39 @@ describe('corrente citada', () => {
     // "sáb." tem acento: com `\w+` no marcador, esta mensagem sumia e o corpo
     // dela era grudado na anterior.
     const mensagens = parseQuotedChain(corrente);
-    expect(mensagens.map(m => m.sender)).toContain('Caroline Rocha');
+    expect(mensagens.map(m => m.sender)).toContain('Fulana Modelo');
     expect(mensagens[1].text).not.toContain('refeitório');
   });
 
   it('junta o cabeçalho que o Gmail quebrou em duas linhas', () => {
     const quebrado = [
       'Ciente.',
-      'Em qua., 12 de ago. de 2026 às 09:34, Deladier Davi Pessoa Silva',
-      '<pcm04@px.com.br> escreveu:',
+      'Em qua., 12 de ago. de 2026 às 09:34, Beltrano Nome Bastante Longo',
+      '<apoio04@px.example> escreveu:',
       'Bom dia.',
     ].join('\n');
     const mensagens = parseQuotedChain(quebrado);
     expect(mensagens).toHaveLength(1);
-    expect(mensagens[0].email).toBe('pcm04@px.com.br');
+    expect(mensagens[0].email).toBe('apoio04@px.example');
   });
 
   it('junta o cabeçalho quebrado DENTRO dos sinais de menor/maior', () => {
     // A linha termina em "<" e o endereço começa na seguinte. Sem juntar, o
     // marcador não casa e o cabeçalho fica colado no corpo da mensagem.
     const quebrado = [
-      'Em sex., 8 de mai. de 2026 às 11:41, Rafael Oliveira <',
-      'operacional02@px.com.br> escreveu:',
+      'Em sex., 8 de mai. de 2026 às 11:41, Renato Modelo <',
+      'apoio02@px.example> escreveu:',
       'Segue a proposta.',
     ].join('\n');
     const mensagens = parseQuotedChain(quebrado);
     expect(mensagens).toHaveLength(1);
-    expect(mensagens[0].email).toBe('operacional02@px.com.br');
+    expect(mensagens[0].email).toBe('apoio02@px.example');
     expect(mensagens[0].text).toBe('Segue a proposta.');
   });
 
   it('entende relógio de 12 horas — parte dos clientes escreve "às 3:36 PM"', () => {
     const comPm = [
-      'Em seg., 3 de ago. de 2026 às 3:36 PM, Shirley Silva <infra01.su@px.com.br> escreveu:',
+      'Em seg., 3 de ago. de 2026 às 3:36 PM, Sandra Modelo <equipe01.su@px.example> escreveu:',
       'Boa tarde.',
     ].join('\n');
     const [msg] = parseQuotedChain(comPm);
@@ -92,13 +92,13 @@ describe('corrente citada', () => {
 
   it('junta o cabeçalho quebrado no meio do NOME', () => {
     const quebrado = [
-      'Em ter., 28 de abr. de 2026 às 23:48, Larissa',
-      'Brandão <infra04.su@px.com.br> escreveu:',
+      'Em ter., 28 de abr. de 2026 às 23:48, Lívia',
+      'Invenção <equipe04.su@px.example> escreveu:',
       'Bom dia.',
     ].join('\n');
     const mensagens = parseQuotedChain(quebrado);
     expect(mensagens).toHaveLength(1);
-    expect(mensagens[0].sender).toBe('Larissa Brandão');
+    expect(mensagens[0].sender).toBe('Lívia Invenção');
   });
 
   it('tira os sinais de citação do corpo', () => {
@@ -113,7 +113,7 @@ describe('corrente citada', () => {
   it('aceita a data sem "às" — o Gmail alterna os dois formatos no mesmo e-mail', () => {
     const semAs = [
       'Ciente!',
-      'Em ter., 11 de ago. de 2026, 10:02, Thiers Cezar <operacional07@px.com.br> escreveu:',
+      'Em ter., 11 de ago. de 2026, 10:02, Tomas Modelo <apoio07@px.example> escreveu:',
       'Bom dia.',
     ].join('\n');
     const mensagens = parseQuotedChain(semAs);
@@ -139,8 +139,8 @@ describe('corrente citada', () => {
     // O caso da OS-0210: em text/plain o cabeçalho aninhado casou e o corpo saiu
     // limpo; no HTML não casou e o corpo arrastou a citação inteira atrás.
     const quando = new Date('2026-06-06T03:33:00.000Z');
-    const engolida = { time: quando, sender: 'Murilo Brasil', email: 'm@x.com', text: 'Rafael, Aguardar. Em sex., 5 de jun...' };
-    const limpa = { time: quando, sender: 'Murilo Brasil', email: 'm@x.com', text: 'Rafael, Aguardar.' };
+    const engolida = { time: quando, sender: 'Mauro Modelo', email: 'm@x.com', text: 'Rafael, Aguardar. Em sex., 5 de jun...' };
+    const limpa = { time: quando, sender: 'Mauro Modelo', email: 'm@x.com', text: 'Rafael, Aguardar.' };
     expect(dedupeQuotedChain([engolida, limpa])).toEqual([limpa]);
     expect(dedupeQuotedChain([limpa, engolida])).toEqual([limpa]);
   });

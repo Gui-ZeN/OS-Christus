@@ -103,7 +103,7 @@ describe('só se cobra falta CONFIRMADA', () => {
 });
 
 describe('clique não conta como cobrança concluída', () => {
-  const tentativa = { em: new Date('2026-08-17T13:00:00Z'), por: 'larissa@px.com.br', desfecho: null };
+  const tentativa = { em: new Date('2026-08-17T13:00:00Z'), por: 'larissa@px.example', desfecho: null };
 
   it('tentativa sem desfecho NÃO entra na contagem de atuação', () => {
     // É a contagem inflada que a auditoria pegou: registra, abre o WhatsApp, é

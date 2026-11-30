@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { diaEmFortaleza, ehCoordenadorDaSede, montarAgendaDoDia } from '../../api/_lib/agendaDoDia.js';
 
-const pablo = { email: 'pablo.sul@px.com.br', name: 'Pablo Ferreira', status: 'Ativo', siteIds: ['SUL3'] };
+const pablo = { email: 'pablo.sul@px.example', name: 'Paulo Modelo', status: 'Ativo', siteIds: ['SUL3'] };
 
 function visita(extra: Record<string, unknown> = {}) {
   return {
@@ -34,7 +34,7 @@ describe('só recebe quem tem a sede no escopo', () => {
   it('quem tem escopo por região não recebe a agenda de cada sede', () => {
     // Essa pessoa enxerga várias sedes e já tem o resumo da operação; mandar uma
     // agenda por sede devolveria o excesso que o desenho existe para evitar.
-    const gestora = { email: 'larissa@px.com.br', status: 'Ativo', regionIds: ['Fortaleza'], siteIds: [] };
+    const gestora = { email: 'larissa@px.example', status: 'Ativo', regionIds: ['Fortaleza'], siteIds: [] };
     expect(ehCoordenadorDaSede(gestora, 'SUL3')).toBe(false);
   });
 
@@ -96,13 +96,13 @@ describe('a agenda que a sede recebe', () => {
 
   it('cada sede recebe só a agenda dela', () => {
     const outra = visita({ id: 'c9', siteId: 'ALD', sede: 'ALD' });
-    const ana = { email: 'ana@px.com.br', status: 'Ativo', siteIds: ['ALD'] };
+    const ana = { email: 'ana@px.example', status: 'Ativo', siteIds: ['ALD'] };
     const r = montarAgendaDoDia({ commitments: [visita(), outra], users: [pablo, ana], now: agora });
 
     const sul = r.sedes.find((s: { siteId: string }) => s.siteId === 'SUL3');
     const ald = r.sedes.find((s: { siteId: string }) => s.siteId === 'ALD');
-    expect(sul.destinatarios.map((d: { email: string }) => d.email)).toEqual(['pablo.sul@px.com.br']);
-    expect(ald.destinatarios.map((d: { email: string }) => d.email)).toEqual(['ana@px.com.br']);
+    expect(sul.destinatarios.map((d: { email: string }) => d.email)).toEqual(['pablo.sul@px.example']);
+    expect(ald.destinatarios.map((d: { email: string }) => d.email)).toEqual(['ana@px.example']);
   });
 });
 

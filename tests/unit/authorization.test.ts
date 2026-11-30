@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { detectAuthorization } from '../../api/_lib/authorization.js';
 import { extractInboundMessageBody } from '../../api/_lib/inboundBody.js';
 
-const CHEFE = ['murilobcr@gmail.com'];
-const de = (text: string, from = 'Murilo <murilobcr@gmail.com>') => ({ from, text });
+const CHEFE = ['chefe@autoriza.example'];
+const de = (text: string, from = 'Murilo <chefe@autoriza.example>') => ({ from, text });
 
 describe('detectAuthorization — quem pode autorizar', () => {
   it('desligado enquanto ninguém for configurado', () => {
@@ -13,12 +13,12 @@ describe('detectAuthorization — quem pode autorizar', () => {
 
   it('só a palavra de quem está na lista conta', () => {
     expect(detectAuthorization(de('Autorizado.'), CHEFE)).not.toBeNull();
-    expect(detectAuthorization(de('Autorizado.', 'fulano@px.com.br'), CHEFE)).toBeNull();
+    expect(detectAuthorization(de('Autorizado.', 'fulano@px.example'), CHEFE)).toBeNull();
   });
 
   it('reconhece o endereço dentro de "Nome <email>"', () => {
-    expect(detectAuthorization(de('Aprovado.', 'Murilo B <MuriloBCR@gmail.com>'), CHEFE)?.email).toBe(
-      'murilobcr@gmail.com'
+    expect(detectAuthorization(de('Aprovado.', 'Murilo B <Chefe@Autoriza.example>'), CHEFE)?.email).toBe(
+      'chefe@autoriza.example'
     );
   });
 });
@@ -90,7 +90,7 @@ describe('🔁 a citação da thread não pode re-registrar a mesma autorizaçã
   const respostaComCitacao = [
     'Bom dia, vou verificar com a equipe e retorno.',
     '',
-    'Em qua., 5 de ago. de 2026 às 14:32, Murilo <murilobcr@gmail.com> escreveu:',
+    'Em qua., 5 de ago. de 2026 às 14:32, Murilo <chefe@autoriza.example> escreveu:',
     '> Autorizado, pode seguir com o fornecedor.',
     '>',
     '> Em ter., 4 de ago., Thais escreveu:',
@@ -107,7 +107,7 @@ describe('🔁 a citação da thread não pode re-registrar a mesma autorizaçã
     // Sem isto, toda mensagem da thread — para sempre — carregaria o "Autorizado"
     // citado embaixo e o sistema registraria a mesma decisão dezenas de vezes.
     const corpo = extractInboundMessageBody(respostaComCitacao, '');
-    expect(detectAuthorization({ from: 'Murilo <murilobcr@gmail.com>', text: corpo }, CHEFE)).toBeNull();
+    expect(detectAuthorization({ from: 'Murilo <chefe@autoriza.example>', text: corpo }, CHEFE)).toBeNull();
   });
 
   it('mas o texto NOVO continua sendo lido', () => {
@@ -115,7 +115,7 @@ describe('🔁 a citação da thread não pode re-registrar a mesma autorizaçã
       ['Autorizado, pode seguir.', '', 'Em ter., 4 de ago., Thais escreveu:', '> Segue o orçamento.'].join('\n'),
       ''
     );
-    expect(detectAuthorization({ from: 'Murilo <murilobcr@gmail.com>', text: nova }, CHEFE)?.quote).toContain(
+    expect(detectAuthorization({ from: 'Murilo <chefe@autoriza.example>', text: nova }, CHEFE)?.quote).toContain(
       'Autorizado'
     );
   });

@@ -53,21 +53,21 @@ describe('stripQuotedReply', () => {
   // a OS — foi o que apareceu na OS-0344.
   it('corta mesmo com o cabeçalho partido no meio do endereço', () => {
     const email = [
-      'Eliezer,',
+      'Elias,',
       'Qual o fluxo de solicitação de câmeras?',
       '',
-      'Em ter., 28 de jul. de 2026 às 12:31, Silvia Helena Tobias <',
-      'infra01.pq@px.com.br> escreveu:',
+      'Em ter., 28 de jul. de 2026 às 12:31, Sonia Maria Modelo <',
+      'equipe01.pq@px.example> escreveu:',
       'Murilo e Pedro, boa tarde',
     ].join('\n');
-    expect(stripQuotedReply(email)).toBe('Eliezer,\nQual o fluxo de solicitação de câmeras?');
+    expect(stripQuotedReply(email)).toBe('Elias,\nQual o fluxo de solicitação de câmeras?');
   });
 
   it('corta com o cabeçalho partido logo antes do "escreveu:"', () => {
     const email = [
       'Ciente.',
       '',
-      'Em ter., 28 de abr. de 2026 às 23:48, Larissa Brandão <infra04.su@px.com.br>',
+      'Em ter., 28 de abr. de 2026 às 23:48, Lívia Invenção <equipe04.su@px.example>',
       'escreveu:',
       'texto antigo',
     ].join('\n');
@@ -86,19 +86,19 @@ describe('stripQuotedReply', () => {
   // mensagens recebidas até 25/08/2026 (caso da OS-0344).
   it('resposta com encaminhamento VELHO no fundo da corrente é cortada como resposta', () => {
     const email = [
-      'Eliezer,',
+      'Elias,',
       'Ciente. Vou verificar com a equipe.',
       '',
-      'Em ter., 25 de ago. de 2026 às 12:47, Eliezer Romcy <e@px.com.br> escreveu:',
+      'Em ter., 25 de ago. de 2026 às 12:47, Elias Modelo <e@px.example> escreveu:',
       '> Murilo, bom dia!',
       '>>>> ---------- Forwarded message ---------',
-      '>>>> De: Murilo Brasil <m@gmail.com>',
+      '>>>> De: Mauro Modelo <m@gmail.com>',
       '>>>> Subject: Re: Solicitação de Câmeras',
       '>>>> Prezado, dando continuidade...',
     ].join('\n');
     const limpo = extractInboundMessageBody(email, '');
     // Sem a vírgula: o acabamento tira pontuação de linha que é só vocativo.
-    expect(limpo).toBe('Eliezer\nCiente. Vou verificar com a equipe.');
+    expect(limpo).toBe('Elias\nCiente. Vou verificar com a equipe.');
     expect(limpo).not.toContain('dando continuidade');
     expect(limpo).not.toContain('Murilo, bom dia');
   });
@@ -227,8 +227,8 @@ describe('e-mail encaminhado do mundo real (OS-0268)', () => {
   // assinatura e o e-mail AUTOMÁTICO do próprio Serv3 achatado em texto.
   const emailReal = [
     'Para: PSC;',
-    'sup01@exemplo.edu.br , Carolina Alencar <oper17@exemplo.com.br>,',
-    'Mateus Melo <soe10@exemplo.com.br>, Yuri Fontes <soe14@exemplo.com.br>',
+    'caixa1@exemplo.edu.br , Fulana de Tal <caixa2@exemplo.com.br>,',
+    'Beltrano Souza <caixa3@exemplo.com.br>, Sicrano Costa <caixa4@exemplo.com.br>',
     '',
     'Pedro, boa tarde!',
     '',
@@ -247,8 +247,8 @@ describe('e-mail encaminhado do mundo real (OS-0268)', () => {
     'Olá Joana,',
     'Recebemos sua solicitação e ela já entrou na fila de triagem.',
     'Sede: ALD',
-    'Acompanhar OS <https://serv3.vercel.app/?tracking=trk_1a4fac00b89e4d27>',
-    'Link completo: https://serv3.vercel.app/?tracking=trk_1a4fac00b89e4d27',
+    'Acompanhar OS <https://serv3.vercel.app/?tracking=trk_0000000000000000>',
+    'Link completo: https://serv3.vercel.app/?tracking=trk_0000000000000000',
     'Este é um comunicado automático do sistema Serv3.',
   ].join('\n');
 
@@ -292,16 +292,16 @@ describe('conversa encaminhada do mundo real (OS-0289 — "Tapumes salas de aula
     '',
     'Atenciosamente,',
     '',
-    'Em seg., 8 de jun. de 2026 às 15:53, Rafael Moreira <',
+    'Em seg., 8 de jun. de 2026 às 15:53, Renato Modelo <',
     'oper02@exemplo.com.br> escreveu:',
     '',
-    '> Deladier em cópia.',
+    '> Beltrano em cópia.',
     '>',
     '> ---------- Forwarded Conversation',
     '> Subject: Re: [BS] Tapumes salas de aula',
     '> ------------------------',
     '>',
-    '> De: Fernando Alves <oper07@exemplo.com.br>',
+    '> De: Flavio Nunes <oper07@exemplo.com.br>',
     '> Date: qua., 4 de fev. de 2026 às 14:49',
     '>',
     '> Pedro, há algum projeto para ca?',
@@ -323,7 +323,7 @@ describe('conversa encaminhada do mundo real (OS-0289 — "Tapumes salas de aula
   });
 
   it('mantém a atribuição de quem falou', () => {
-    expect(limpo).toContain('Fernando Alves');
+    expect(limpo).toContain('Flavio Nunes');
     expect(limpo).toContain('Marina Gomes');
   });
 
@@ -336,16 +336,16 @@ describe('conversa encaminhada do mundo real (OS-0289 — "Tapumes salas de aula
     // e a continuação escapava da redação — endereço de todo mundo entrava na OS.
     const comListaQuebrada = [
       '---------- Forwarded Conversation',
-      'De: Fernando Alves <oper07@exemplo.com.br>',
-      'To: Pedro Silva <pedro.silva@exemplo.com.br>, Rafael Moreira <',
-      'oper02@exemplo.com.br>, Ilton Alves de Souza Filho <soe01@exemplo.com.br>',
+      'De: Flavio Nunes <oper07@exemplo.com.br>',
+      'To: Beltrano Souza <beltrano@exemplo.com.br>, Renato Modelo <',
+      'oper02@exemplo.com.br>, Fulano de Tal Longo Filho <caixa5@exemplo.com.br>',
       '',
       'Pedro, há algum projeto para ca?',
     ].join('\n');
     const saida = extractInboundMessageBody(comListaQuebrada, '');
     expect(saida).toContain('há algum projeto para ca?');
     expect(saida).not.toMatch(/@/);
-    expect(saida).not.toContain('operacional02');
+    expect(saida).not.toContain('oper02');
   });
 
   it('não vaza endereço pelo PREFÁCIO (a metade de baixo do cabeçalho quebrado)', () => {
@@ -355,7 +355,7 @@ describe('conversa encaminhada do mundo real (OS-0289 — "Tapumes salas de aula
     const semDespedida = [
       'Bom dia,',
       '',
-      'Em seg., 8 de jun. de 2026 às 15:53, Rafael Moreira <',
+      'Em seg., 8 de jun. de 2026 às 15:53, Renato Modelo <',
       'oper02@exemplo.com.br> escreveu:',
       '',
       '> ---------- Forwarded Conversation',
@@ -366,7 +366,7 @@ describe('conversa encaminhada do mundo real (OS-0289 — "Tapumes salas de aula
     const saida = extractInboundMessageBody(semDespedida, '');
     expect(saida).toContain('Porta emperrada na sala 12.');
     expect(saida).not.toMatch(/@/);
-    expect(saida).not.toContain('operacional02');
+    expect(saida).not.toContain('oper02');
   });
 
   it('não sobra marca de citação', () => {
@@ -398,8 +398,8 @@ describe('endereço nunca entra na OS — nem sem encaminhamento', () => {
 
 describe('tidyInboundText — acabamento final', () => {
   it('tira o asterisco do negrito achatado pelo Gmail', () => {
-    expect(tidyInboundText('*Fernando Guimarães Alves*\nCoordenador *| *Infraestrutura')).toBe(
-      'Fernando Guimarães Alves\nCoordenador | Infraestrutura'
+    expect(tidyInboundText('*Flavio Invenção Nunes*\nCoordenador *| *Infraestrutura')).toBe(
+      'Flavio Invenção Nunes\nCoordenador | Infraestrutura'
     );
   });
 
@@ -451,19 +451,19 @@ describe('extractForwardedMessageBody — variações do marcador', () => {
 
 describe('dropContactNoiseLines', () => {
   it('tira contato solto sem cortar na despedida (o encaminhado depende disso)', () => {
-    const texto = ['Atenciosamente,', 'Fernando', 'fernando@exemplo.com.br', '(85) 9128-9836', 'Segue o pedido.'].join('\n');
+    const texto = ['Atenciosamente,', 'Fernando', 'fernando@exemplo.com.br', '(85) 9000-0000', 'Segue o pedido.'].join('\n');
     const saida = dropContactNoiseLines(texto);
     expect(saida).toContain('Segue o pedido.');
     expect(saida).toContain('Atenciosamente,');
     expect(saida).not.toMatch(/@/);
-    expect(saida).not.toContain('9128');
+    expect(saida).not.toContain('9000');
   });
 
   it('pega o telefone mesmo com o negrito do Gmail achatado em asterisco', () => {
-    // Visto em produção na OS-0289: `*(85) 9 9128-9836*` escapava do filtro.
-    const saida = dropContactNoiseLines(['*(85) 9 9128-9836*', 'Trocar o tapume.'].join('\n'));
+    // Visto em produção na OS-0289: `*(85) 9 9000-0000*` escapava do filtro.
+    const saida = dropContactNoiseLines(['*(85) 9 9000-0000*', 'Trocar o tapume.'].join('\n'));
     expect(saida).toContain('Trocar o tapume.');
-    expect(saida).not.toContain('9128');
+    expect(saida).not.toContain('9000');
   });
 
   it('não confunde número de OS nem valor com telefone', () => {

@@ -241,7 +241,7 @@ const tokens = {};
 const docsSemeados = [];
 
 for (const papel of PAPEIS) {
-  const email = `matriz-${papel.toLowerCase()}@px.com.br`;
+  const email = `matriz-${papel.toLowerCase()}@px.example`;
   const conta = await contaPara(email);
   if (!conta) continue;
   tokens[papel] = conta.idToken;

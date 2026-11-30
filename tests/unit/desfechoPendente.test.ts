@@ -8,7 +8,7 @@ import {
   temPendenciaAberta,
 } from '../../api/_lib/desfechoPendente.js';
 
-const dona = { email: 'larissa@px.com.br', name: 'Larissa' };
+const dona = { email: 'larissa@px.example', name: 'Larissa' };
 // Segunda, 17/08/2026, 08h em Fortaleza.
 const segundaCedo = new Date('2026-08-17T11:00:00Z');
 
@@ -23,7 +23,7 @@ describe('a pendência é do COMPROMISSO, não da OS', () => {
   });
 
   it('tem dono único e declara quando não tem', () => {
-    expect(novaPendenciaDeDesfecho({ dono: dona }).donoEmail).toBe('larissa@px.com.br');
+    expect(novaPendenciaDeDesfecho({ dono: dona }).donoEmail).toBe('larissa@px.example');
     const orfa = novaPendenciaDeDesfecho({ dono: null });
     expect(orfa.semDono).toBe(true);
     expect(orfa.donoEmail).toBeNull();

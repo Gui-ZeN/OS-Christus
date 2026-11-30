@@ -49,7 +49,7 @@ describe('nada encerra sozinho, e o silêncio não decide nada', () => {
     const antes = JSON.stringify(ticket);
     montarRevisaoSemanal({
       tickets: [ticket],
-      gestoras: [{ email: 'larissa@px.com.br', status: 'Ativo' }],
+      gestoras: [{ email: 'larissa@px.example', status: 'Ativo' }],
       podeVer: () => true,
       now: agora,
     });
@@ -121,8 +121,8 @@ describe('desfazer, com autoria e com limite', () => {
 });
 
 describe('uma gestora só recebe o que é dela', () => {
-  const larissa = { email: 'larissa@px.com.br', status: 'Ativo', regionIds: ['colegio'] };
-  const thais = { email: 'thais@px.com.br', status: 'Ativo', regionIds: ['faculdade'] };
+  const larissa = { email: 'larissa@px.example', status: 'Ativo', regionIds: ['colegio'] };
+  const thais = { email: 'thais@px.example', status: 'Ativo', regionIds: ['faculdade'] };
   const doColegio = os({ id: 'OS-1', sede: 'BN' });
   const daFaculdade = os({ id: 'OS-2', sede: 'PQL1' });
   // A regra de escopo entra por parâmetro para ser a MESMA do resto do sistema.
@@ -138,7 +138,7 @@ describe('uma gestora só recebe o que é dela', () => {
 
   it('gestora sem OS parada não recebe e-mail', () => {
     const r = montarRevisaoSemanal({ tickets: [doColegio], gestoras: [larissa, thais], podeVer, now: agora });
-    expect(r.lotes.map((l: { gestora: { email: string } }) => l.gestora.email)).toEqual(['larissa@px.com.br']);
+    expect(r.lotes.map((l: { gestora: { email: string } }) => l.gestora.email)).toEqual(['larissa@px.example']);
   });
 
   it('gestora inativa não recebe', () => {

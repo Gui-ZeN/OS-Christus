@@ -13,7 +13,7 @@ import { ehPdf, textoDoPdf } from '../pdfTexto';
  */
 
 const linha = (id: string, assunto = 'Reparo nas traves da quadra') => [
-  id, assunto, 'BS', 'Elevadores', 'Metalúrgica', 'Cezar Serra', 'Em orçamento', '1/6', '33 dias',
+  id, assunto, 'BS', 'Elevadores', 'Metalúrgica', 'Caio Modelo', 'Em orçamento', '1/6', '33 dias',
 ];
 
 describe('o recorte escrito no cabeçalho', () => {

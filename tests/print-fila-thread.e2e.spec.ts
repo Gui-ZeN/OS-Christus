@@ -23,7 +23,7 @@ test('as irmãs da mesma conversa vão junto', async ({ page }) => {
   await page.screenshot({ path: 'prints/fila-antes.png', fullPage: false });
 
   // Primeira mensagem da conversa dos banheiros: escolhe a sede e cria a OS.
-  const cartao = page.locator('div.bg-roman-surface').filter({ hasText: 'operacional08@px.com.br' }).last();
+  const cartao = page.locator('div.bg-roman-surface').filter({ hasText: 'apoio08@px.example' }).last();
   await cartao.locator('select').last().selectOption({ index: 1 });
   await cartao.getByRole('button', { name: /Criar OS/ }).last().click();
   await page.waitForTimeout(4000);

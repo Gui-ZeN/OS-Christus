@@ -3,6 +3,18 @@
 Registro consolidado das mudanças. O histórico granular (com o "porquê") está
 nas mensagens de commit; este arquivo agrupa por tema para leitura rápida.
 
+## 2026-11-25 (dado pessoal sai do código e dos logs)
+
+- **Rotas agendadas** devolvem o destinatário mascarado (`mascararEmail`, em
+  `api/_lib/email.js`): agenda das sedes, checagem das visitas, revisão semanal, resumos e
+  aviso de chuva. A resposta vai inteira para o log do Actions e do pinger. O nome do
+  fornecedor saiu do alerta de falta (o id da visita leva a ele).
+- **Testes, comentários e este diário:** e-mails, nomes completos, telefone, o link de
+  acompanhamento e um valor de orçamento reais viraram fictícios. Fixture nova usa
+  domínio reservado (`.example`), nunca o de alguém.
+- `gmail-sync.yml` não imprime mais o tamanho do `CRON_SECRET`, e o `para` do aviso de
+  chuva é mascarado no log (antes saía no bloco `env` do passo).
+
 ## 2026-10-26 (OS suspensa fica fora dos painéis)
 
 Pedido do dono: "suspensa não entra em dash; e no dash mostrar quantas suspensas tem".
@@ -897,7 +909,7 @@ nenhum que a tela conseguisse ler.
 ⚠️ **Por sede, e não global — foi a medição que decidiu, não gosto.** No ranking
 global só QUATRO endereços passam de 70% das OS, e são justamente os que já entram em
 tudo: sugerir eles não acrescenta nada. O que varia é a sede, e varia forte —
-`diretoria01.pq@christus.com.br` está em 76% das OS de PQL1 e em 7% do geral. Num
+`diretoria@christus.example` está em 76% das OS de PQL1 e em 7% do geral. Num
 top-10 global ficaria em trigésimo; para quem abre uma OS de PQL1, é a terceira pessoa
 mais provável.
 
@@ -1152,7 +1164,7 @@ não no bloco), e o e-mail de senha continuava dizendo "clique no **botão** aba
 para um botão que eu tinha acabado de remover.
 
 **O crachá saiu do e-mail.** A Inbox mandava `Nome (Papel)` como remetente da
-mensagem, então o solicitante receberia "Cezar Serra (Gestor)" — um papel do
+mensagem, então o solicitante receberia "Caio Modelo (Gestor)" — um papel do
 organograma interno que não diz nada a quem está do outro lado. Agora vai só o nome,
 igual ao que o modal da Gestão já fazia. **No histórico o papel continua**: lá dentro
 ele importa.
@@ -1795,8 +1807,8 @@ tinham a corrente citada colada no corpo, porque o `text/plain` quebra em ~72
 colunas e parte o cabeçalho da citação em qualquer ponto:
 
 ```
-Em ter., 28 de jul. de 2026 às 12:31, Silvia Helena Tobias <
-infra01.pq@px.com.br> escreveu:
+Em ter., 28 de jul. de 2026 às 12:31, Sonia Maria Modelo <
+equipe01.pq@px.example> escreveu:
 ```
 
 Nenhum marcador casa numa linha partida — e sem marcador o corte não acontece.
@@ -1833,8 +1845,8 @@ Na base, as entradas com citação no corpo caíram de **222 para 44**. As 42 qu
 trava recusa continuam intocadas e listadas no relatório, com marca em cada uma
 que continuaria citada mesmo se reescrita.
 
-Na OS-0344, que originou a reclamação: a mensagem do Eliezer foi de 940 para 334
-caracteres, a do David de 657 para 34, a do Darkson de 743 para 120.
+Na OS-0344, que originou a reclamação: a mensagem principal foi de 940 para 334
+caracteres, outras duas de 657 para 34 e de 743 para 120.
 
 Depois disso olhei as 44 que sobraram e a trava estava estrita demais. Ela exigia
 que o texto novo fosse o COMEÇO do atual, mas o parser de hoje não só corta o rabo
@@ -1858,7 +1870,7 @@ o que esvaziaria o chamado).
 
 Essas 28 são mensagens em que a pessoa respondeu **sem escrever nada novo** — ou
 mandou só anexo. Na tela viravam uma linha dizendo
-`Em qui., 2 de jul. de 2026 às 11:37, Pablo Cunha escreveu:` e mais nada, que não
+`Em qui., 2 de jul. de 2026 às 11:37, Paulo Modelo escreveu:` e mais nada, que não
 informa quem lê.
 
 O `MessageBody` já separava o texto novo da citação e escondia a citação atrás do
@@ -1915,7 +1927,7 @@ compara por contenção nos dois sentidos, com piso de 25 caracteres — "sim", 
 A OS-0345 ("Gatos Loan e forro almoxarifado") nasceu em 12/08 com um corpo de
 **24 caracteres**: "Bom dia, Serv 3 em cópia.". A conversa real rodava desde
 **09 de abril** entre seis pessoas e já tinha passado pelo orçamento de
-R$ 3.899,39 e pela autorização. Nada disso estava na OS.
+(valor omitido) e pela autorização. Nada disso estava na OS.
 
 Pedir a thread ao Gmail **não resolve**: aquelas mensagens nunca chegaram à caixa
 do sistema, então a API não as tem. Mas elas vêm dentro da mensagem que chegou,
@@ -1938,12 +1950,12 @@ Seis defeitos que só apareceram rodando contra a base real:
 
 | o que quebrava | por quê |
 | --- | --- |
-| as três mensagens da Caroline sumiam | a exportação quebra o endereço no meio (`christus.com. br`) e o marcador não casava |
+| as três mensagens de uma pessoa sumiam | a exportação quebra o endereço no meio (`christus.com. br`) e o marcador não casava |
 | `sáb.` engolia a mensagem seguinte | `\w` não casa letra acentuada em JS |
 | a mesma mensagem entrava duas vezes | o e-mail traz a corrente em texto **e** em HTML; numa das versões o corpo engolia a citação seguinte |
 | um aviso do próprio Serv3 entraria como pessoa | as notificações que ele manda voltam citadas quando alguém responde por cima |
 | 20 entradas ficaram com o cabeçalho colado no corpo | a quebra de linha cai **dentro** dos sinais de menor/maior, e o endereço começa na linha seguinte |
-| 9 mensagens da Larissa Castro sumiam | o cliente dela escreve relógio de 12 horas ("às 3:36 PM") e a vírgula esperada não vinha logo após os minutos |
+| 9 mensagens da Lívia Invenção sumiam | o cliente dela escreve relógio de 12 horas ("às 3:36 PM") e a vírgula esperada não vinha logo após os minutos |
 
 Os dois últimos só apareceram **depois** de aplicar: por isso o `--refazer`, que
 apaga o que o script escreveu antes de reescrever. É seguro porque cada entrada
@@ -3111,7 +3123,7 @@ item por OS com todos juntos; a chave continua determinística, por OS.
   irmãs não envelhecem juntas. Uma função só. A triagem não mudou — ela tem caminho
   próprio, e acrescentar um clique na ação mais frequente seria preço alto por
   consistência.
-- **O remetente ganhou nome**: `Serv3 <napa01@christus.com.br>` em vez do endereço cru.
+- **O remetente ganhou nome**: `Serv3 <remetente@christus.example>` em vez do endereço cru.
   O endereço não muda — é ele que precisa bater com o alias "Enviar como".
 
 ### A tela Hoje enxergava 4 de 116
@@ -4185,7 +4197,7 @@ Auditoria dos **494 inbounds** já registrados (`inboundMessageLocks`) revelou *
   resolver para uma sede real do catálogo — senão notificações (`[GitHub]`,
   `[Action Required]`, `[NotaQuest]`…) virariam OS-lixo. Auditoria do banco
   (`inboundMessageLocks`): 12 assuntos foram afetados pelo bug; só 1 era OS real
-  (`[PE]`, de operacional11) — as outras 11 eram notificações, agora filtradas.
+  (`[PE]`, de uma caixa da sede) — as outras 11 eram notificações, agora filtradas.
 - **Impedir OS duplicada** em reentrega push→sync (lock persistente como `done`) (`1ec16a7`).
 
 ### 💰 Procurement / dados

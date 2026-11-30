@@ -1276,7 +1276,7 @@ export function InboxView() {
         // Responder SEMPRE dispara o e-mail (o propósito do modo é notificar o
         // solicitante/interessados). Dá feedback se o e-mail não sair (não é
         // fire-and-forget silencioso).
-        // `displayActor`, não `sender`: quem lê é o solicitante, e "Cezar Serra
+        // `displayActor`, não `sender`: quem lê é o solicitante, e "Caio Modelo
         // (Gestor)" leva para fora um papel do organograma interno que não diz nada
         // a quem está do outro lado. No histórico o papel continua — lá ele importa.
         notifyTicketPublicReply(activeTicket, displayActor, trimmedReply || 'Mensagem com anexo.', uploadedReplyAttachments, selectedInterestedEmails)

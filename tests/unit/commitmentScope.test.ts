@@ -29,8 +29,8 @@ const os = (id: string, siteId: string, regionId: string) => ({
   status: 'Em andamento',
 });
 
-const gestorDoSul = { role: 'Gestor', email: 'sul@px.com.br', regionIds: ['r-sul'], siteIds: [] };
-const admin = { role: 'Admin', email: 'admin@px.com.br' };
+const gestorDoSul = { role: 'Gestor', email: 'sul@px.example', regionIds: ['r-sul'], siteIds: [] };
+const admin = { role: 'Admin', email: 'admin@px.example' };
 
 /** A mesma decisão que `podeVerCompromisso` toma, isolada do Firestore. */
 function podeVer(user: Record<string, unknown>, tickets: Array<ReturnType<typeof os>>) {
@@ -63,7 +63,7 @@ describe('quem enxerga um compromisso', () => {
   });
 
   it('usuário sem escopo vinculado falha fechado', () => {
-    const semEscopo = { role: 'Gestor', email: 'x@px.com.br', regionIds: [], siteIds: [] };
+    const semEscopo = { role: 'Gestor', email: 'x@px.example', regionIds: [], siteIds: [] };
     expect(podeVer(semEscopo, [noSul])).toBe(false);
   });
 });

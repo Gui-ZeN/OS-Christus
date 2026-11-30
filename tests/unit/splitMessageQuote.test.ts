@@ -10,7 +10,7 @@ import { splitMessageQuote } from '../../src/utils/text';
  */
 describe('separação entre o que é novo e o que é citação', () => {
   it('mensagem que é SÓ a atribuição não deixa texto novo', () => {
-    const { latest, quoted } = splitMessageQuote('Em qui., 2 de jul. de 2026 às 11:37, Pablo Cunha escreveu:');
+    const { latest, quoted } = splitMessageQuote('Em qui., 2 de jul. de 2026 às 11:37, Paulo Modelo escreveu:');
     expect(latest).toBe('');
     expect(quoted).not.toBe('');
   });
@@ -19,7 +19,7 @@ describe('separação entre o que é novo e o que é citação', () => {
     const texto = [
       'Ciente, vou verificar.',
       '',
-      'Em qui., 2 de jul. de 2026 às 11:37, Pablo Cunha escreveu:',
+      'Em qui., 2 de jul. de 2026 às 11:37, Paulo Modelo escreveu:',
       '> Podemos seguir com o reparo?',
     ].join('\n');
     const { latest, quoted } = splitMessageQuote(texto);

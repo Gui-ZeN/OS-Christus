@@ -121,7 +121,7 @@ function nucleo(value) {
       if (/^-{3,}$/.test(t)) return false;
       if (isForwardHeaderLine(t)) return false;
       if (/^(on|em)\s.+(wrote|escreveu):?$/i.test(t)) return false;
-      // Sobra do cabeçalho quebrado: a linha era "…@px.com.br> escreveu:" e, sem
+      // Sobra do cabeçalho quebrado: a linha era "…@px.example> escreveu:" e, sem
       // o endereço, resta só o verbo. Não é conteúdo em nenhum dos dois lados.
       if (/^[>\s]*(escreveu|wrote):?$/i.test(t)) return false;
       return true;

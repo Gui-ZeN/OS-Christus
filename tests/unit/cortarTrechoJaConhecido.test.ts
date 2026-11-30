@@ -14,12 +14,12 @@ describe('a citação sem marcador é reconhecida pelo que a OS já tem', () => 
     const resposta = [
       'Josy, bom dia.',
       'Ciente.',
-      '@Catarina Alencar por favor verificar se é apenas reaperto e se o tme consegue realizar.',
+      '@Clara Modelo por favor verificar se é apenas reaperto e se o tme consegue realizar.',
       ...original.split('\n'),
     ].join('\n');
 
     expect(cortarTrechoJaConhecido(resposta, [original])).toBe(
-      ['Josy, bom dia.', 'Ciente.', '@Catarina Alencar por favor verificar se é apenas reaperto e se o tme consegue realizar.'].join('\n')
+      ['Josy, bom dia.', 'Ciente.', '@Clara Modelo por favor verificar se é apenas reaperto e se o tme consegue realizar.'].join('\n')
     );
   });
 
@@ -27,7 +27,7 @@ describe('a citação sem marcador é reconhecida pelo que a OS já tem', () => 
     const cru = [
       'Josy, bom dia.',
       'Ciente.',
-      '@Catarina Alencar por favor verificar se é apenas reaperto e se o tme consegue realizar.',
+      '@Clara Modelo por favor verificar se é apenas reaperto e se o tme consegue realizar.',
       ...original.split('\n'),
       'Atenciosamente',
       'Josy',

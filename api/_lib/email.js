@@ -39,6 +39,20 @@ export function parseEmailList(input, { splitWhitespace = false } = {}) {
   return [...new Set(values.map(firstEmail).filter(Boolean))];
 }
 
+/**
+ * O endereço como ele pode aparecer num LOG: `a***@dominio`.
+ *
+ * ⚠️ A RESPOSTA DAS ROTAS AGENDADAS VAI INTEIRA PARA O LOG do GitHub Actions e do
+ * pinger externo. Com o endereço cru, o log vira a lista de coordenadores e gestoras
+ * por sede (25/11/2026). Mascarado, ainda diz que saiu e para qual domínio; quem
+ * recebeu está no banco.
+ */
+export function mascararEmail(raw) {
+  const email = firstEmail(raw);
+  if (!email) return null;
+  return `${email[0]}***@${email.split('@')[1]}`;
+}
+
 /** Validação de formato de e-mail (TLD com 2+ caracteres). */
 export function isValidEmail(value) {
   return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(String(value || '').trim());

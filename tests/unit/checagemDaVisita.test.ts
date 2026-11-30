@@ -113,23 +113,23 @@ describe('o alerta de falta tem UM dono, não uma lista', () => {
   // receber TODA falta de TODA sede. Admin é permissão de sistema, não papel
   // operacional: mandar para todos dilui responsabilidade, cria destinatário que
   // não pode agir e transforma o alerta mais urgente do desenho em ruído.
-  const larissa = { email: 'larissa@px.com.br', status: 'Ativo', role: 'Gestor', regionIds: ['r-for'], siteIds: [] };
-  const thais = { email: 'thais@px.com.br', status: 'Ativo', role: 'Gestor', regionIds: [], siteIds: ['SUL3'] };
-  const pablo = { email: 'pablo.sul@px.com.br', status: 'Ativo', role: 'Usuario', siteIds: ['SUL3'] };
-  const admin = { email: 'admin@px.com.br', status: 'Ativo', role: 'Admin', siteIds: [], regionIds: [] };
-  const plantonista = { email: 'plantao@px.com.br', status: 'Ativo', role: 'Gestor', siteIds: [], regionIds: [] };
+  const larissa = { email: 'larissa@px.example', status: 'Ativo', role: 'Gestor', regionIds: ['r-for'], siteIds: [] };
+  const thais = { email: 'thais@px.example', status: 'Ativo', role: 'Gestor', regionIds: [], siteIds: ['SUL3'] };
+  const pablo = { email: 'pablo.sul@px.example', status: 'Ativo', role: 'Usuario', siteIds: ['SUL3'] };
+  const admin = { email: 'admin@px.example', status: 'Ativo', role: 'Admin', siteIds: [], regionIds: [] };
+  const plantonista = { email: 'plantao@px.example', status: 'Ativo', role: 'Gestor', siteIds: [], regionIds: [] };
   const todos = [larissa, thais, pablo, admin, plantonista];
 
   it('a sede ganha da região — quem está mais perto responde', () => {
     const r = donoDoAlertaDeFalta(todos, { siteId: 'SUL3', regiao: 'r-for' });
-    expect(r.dono?.email).toBe('thais@px.com.br');
+    expect(r.dono?.email).toBe('thais@px.example');
     expect(r.origem).toBe('escopo-de-sede');
     expect(r.semDono).toBe(false);
   });
 
   it('sem gestora de sede, cai para a região', () => {
     const r = donoDoAlertaDeFalta(todos, { siteId: 'PQL1', regiao: 'r-for' });
-    expect(r.dono?.email).toBe('larissa@px.com.br');
+    expect(r.dono?.email).toBe('larissa@px.example');
     expect(r.origem).toBe('escopo-de-regiao');
   });
 
@@ -137,9 +137,9 @@ describe('o alerta de falta tem UM dono, não uma lista', () => {
     const r = donoDoAlertaDeFalta(todos, {
       siteId: 'SUL3',
       regiao: 'r-for',
-      responsavelDireto: 'larissa@px.com.br',
+      responsavelDireto: 'larissa@px.example',
     });
-    expect(r.dono?.email).toBe('larissa@px.com.br');
+    expect(r.dono?.email).toBe('larissa@px.example');
     expect(r.origem).toBe('responsavel-da-os');
   });
 
@@ -155,9 +155,9 @@ describe('o alerta de falta tem UM dono, não uma lista', () => {
     const r = donoDoAlertaDeFalta(todos, {
       siteId: 'ORFA',
       regiao: 'r-nenhuma',
-      plantao: 'plantao@px.com.br',
+      plantao: 'plantao@px.example',
     });
-    expect(r.dono?.email).toBe('plantao@px.com.br');
+    expect(r.dono?.email).toBe('plantao@px.example');
     expect(r.origem).toBe('plantao');
     expect(r.semDono).toBe(true);
   });
@@ -178,8 +178,8 @@ describe('o escopo grosso, para quando só existe a sede', () => {
   // OS (de propósito, para não gastar cota), e o filtro caía só em `siteIds` — a
   // gestora com escopo por REGIÃO, que é quem toca a operação inteira, não recebia
   // o resumo dela.
-  const porRegiao = { email: 'larissa@px.com.br', status: 'Ativo', role: 'Gestor', regionIds: ['r-for'], siteIds: [] };
-  const porSede = { email: 'thais@px.com.br', status: 'Ativo', role: 'Gestor', regionIds: [], siteIds: ['SUL3'] };
+  const porRegiao = { email: 'larissa@px.example', status: 'Ativo', role: 'Gestor', regionIds: ['r-for'], siteIds: [] };
+  const porSede = { email: 'thais@px.example', status: 'Ativo', role: 'Gestor', regionIds: [], siteIds: ['SUL3'] };
 
   it('escopo por região alcança a sede da região', () => {
     expect(cobreASede(porRegiao, { siteId: 'SUL3', regiao: 'r-for' })).toBe(true);

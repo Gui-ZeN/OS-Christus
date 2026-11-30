@@ -3,11 +3,11 @@ import { buildFromHeader } from '../../api/_lib/gmail.js';
 
 /**
  * O `From:` saía como endereço cru — na caixa de quem recebe aparecia
- * `napa01@christus.com.br`, que não diz de onde vem nem ajuda a achar depois.
+ * `remetente@christus.example`, que não diz de onde vem nem ajuda a achar depois.
  */
 describe('remetente dos e-mails', () => {
   it('leva o nome do sistema por padrão, sem precisar configurar nada', () => {
-    expect(buildFromHeader('napa01@christus.com.br')).toBe('Serv3 <napa01@christus.com.br>');
+    expect(buildFromHeader('remetente@christus.example')).toBe('Serv3 <remetente@christus.example>');
   });
 
   it('nome com acento é codificado — senão o cabeçalho sai corrompido', () => {
@@ -23,6 +23,6 @@ describe('remetente dos e-mails', () => {
   });
 
   it('o ENDEREÇO nunca muda — é ele que precisa bater com o alias "Enviar como"', () => {
-    expect(buildFromHeader('napa01@christus.com.br', 'Qualquer Coisa')).toContain('<napa01@christus.com.br>');
+    expect(buildFromHeader('remetente@christus.example', 'Qualquer Coisa')).toContain('<remetente@christus.example>');
   });
 });

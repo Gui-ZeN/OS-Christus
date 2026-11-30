@@ -198,7 +198,7 @@ describe('parada sem responsável — a regra que faltava', () => {
   // "com responsável e sem progresso".
   it('com responsável, para de cobrar responsável — mas não vira silêncio', () => {
     const r = computeOperationalAttention(
-      parada(30, { responsible: { email: 'gestor@px.com.br', name: 'Gestor' } }),
+      parada(30, { responsible: { email: 'gestor@px.example', name: 'Gestor' } }),
       AGORA
     );
     expect(r?.kind).not.toBe(ATTENTION_KIND.SET_OWNER);
@@ -235,7 +235,7 @@ describe('parada sem responsável — a regra que faltava', () => {
 });
 
 describe('com responsável e sem progresso — a regra que impede o rótulo de virar teatro', () => {
-  const DONO = { email: 'gestor@px.com.br', name: 'Gestor' };
+  const DONO = { email: 'gestor@px.example', name: 'Gestor' };
   const parada = (diasAtras: number, over: Record<string, unknown> = {}) =>
     os({ history: [{ id: 'h1', type: 'customer', time: emDias(-diasAtras) }], ...over });
 
@@ -264,7 +264,7 @@ describe('com responsável e sem progresso — a regra que impede o rótulo de v
       AGORA
     );
     const novo = computeOperationalAttention(
-      parada(40, { responsible: { email: 'outro@px.com.br', name: 'Outro', setAt: emDias(-30) } }),
+      parada(40, { responsible: { email: 'outro@px.example', name: 'Outro', setAt: emDias(-30) } }),
       AGORA
     );
     expect(antigo?.sourceId).not.toBe(novo?.sourceId);
@@ -298,7 +298,7 @@ describe('com responsável e sem progresso — a regra que impede o rótulo de v
 });
 
 describe('progresso × escrituração — o rótulo não pode ser o próprio álibi', () => {
-  const DONO = { email: 'gestor@px.com.br', name: 'Gestor', setAt: emDias(-30) };
+  const DONO = { email: 'gestor@px.example', name: 'Gestor', setAt: emDias(-30) };
 
   // Definir responsável escreve uma entrada `system`. Se ela contasse como
   // movimento, atribuir zeraria o relógio de "sem progresso" — e o campo de

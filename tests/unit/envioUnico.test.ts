@@ -50,7 +50,7 @@ describe('dois workers concorrentes, um e-mail só', () => {
     // de HTTP, disparo manual junto com o agendado, nem crash entre enviar e
     // gravar a marca.
     const db = bancoFalso();
-    const chave = chaveDeEnvio(['agenda', 'SUL3', 'pablo@px.com.br', '2026-08-17']);
+    const chave = chaveDeEnvio(['agenda', 'SUL3', 'pablo@px.example', '2026-08-17']);
     const enviados: string[] = [];
 
     const [a, b] = await Promise.all([
@@ -64,7 +64,7 @@ describe('dois workers concorrentes, um e-mail só', () => {
 
   it('dez tentativas do mesmo evento resultam em um envio', async () => {
     const db = bancoFalso();
-    const chave = chaveDeEnvio(['falta', 'c-1', 'larissa@px.com.br']);
+    const chave = chaveDeEnvio(['falta', 'c-1', 'larissa@px.example']);
     const enviados: number[] = [];
 
     await Promise.all(
@@ -120,7 +120,7 @@ describe('envio suprimido não envenena a chave do envio real', () => {
     // chave do dia, e ao abrir a torneira o envio real seria descartado como
     // duplicata. A operação passaria o primeiro dia sem receber nada.
     const db = bancoFalso();
-    const chave = chaveDeEnvio(['agenda', 'SUL3', 'pablo@px.com.br', '2026-08-17']);
+    const chave = chaveDeEnvio(['agenda', 'SUL3', 'pablo@px.example', '2026-08-17']);
 
     const escuro = await enviarUmaVez(db as never, chave, async () => ({ suprimido: true, motivo: 'envio desligado' }));
     expect(escuro).toBe(false);
@@ -152,7 +152,7 @@ describe('ensaio da sombra não deixa rastro de estreia', () => {
     // sombra e abrir a torneira na mesma janela entregaria NADA para as pessoas
     // reais, e o estado diria que já tinha entregue.
     const db = bancoFalso();
-    const chave = chaveDeEnvio(['checagem', 'SUL3', 'pablo@px.com.br', '999']);
+    const chave = chaveDeEnvio(['checagem', 'SUL3', 'pablo@px.example', '999']);
 
     const emSombra = await enviarUmaVez(db as never, chave, async () => ({ status: 200, ensaio: true }));
     expect(emSombra).toBe(false);

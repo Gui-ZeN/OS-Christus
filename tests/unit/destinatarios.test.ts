@@ -21,7 +21,7 @@ const os = (extra: Record<string, unknown> = {}) => extra as unknown as Ticket;
 
 describe('o endereço do solicitante', () => {
   it('sai limpo, sem espaço em volta', () => {
-    expect(enderecoDoSolicitante(os({ requesterEmail: '  josy@px.com.br  ' }))).toBe('josy@px.com.br');
+    expect(enderecoDoSolicitante(os({ requesterEmail: '  josy@px.example  ' }))).toBe('josy@px.example');
   });
 
   it('ausente devolve null, NÃO string vazia', () => {

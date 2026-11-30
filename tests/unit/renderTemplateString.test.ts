@@ -19,14 +19,14 @@ import { renderTemplateString } from '../../api/_lib/emailTemplates.js';
  */
 
 const dados = {
-  requester: { name: 'Josy Coelho', email: 'josy@px.com.br' },
+  requester: { name: 'Joana Modelo', email: 'josy@px.example' },
   ticket: { id: 'OS-0332', subject: 'Portão da recepção', sede: 'ALD' },
 };
 
 describe('o que o modelo substitui', () => {
   it('troca a variável pelo valor, inclusive em caminho aninhado', () => {
     expect(renderTemplateString('Olá {{requester.name}}, sobre a {{ticket.id}}.', dados)).toBe(
-      'Olá Josy Coelho, sobre a OS-0332.'
+      'Olá Joana Modelo, sobre a OS-0332.'
     );
   });
 

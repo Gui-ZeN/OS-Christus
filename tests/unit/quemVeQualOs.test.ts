@@ -124,7 +124,7 @@ describe('fail-closed: escopo que não resolve não vira acesso', () => {
 });
 
 describe('Diretor', () => {
-  const diretor = { role: 'Diretor', id: 'dir-1', email: 'dir@px.com.br', regionIds: ['reg-aldeota'] };
+  const diretor = { role: 'Diretor', id: 'dir-1', email: 'dir@px.example', regionIds: ['reg-aldeota'] };
 
   it('designado na OS, vê — mesmo fora do território dele', () => {
     // A designação é mais forte que o território: foi pedido a ELE.
@@ -132,11 +132,11 @@ describe('Diretor', () => {
   });
 
   it('designado por e-mail também vale', () => {
-    expect(pode(diretor, { siteId: 'sede-eq', directorEmails: ['dir@px.com.br'] })).toBe(true);
+    expect(pode(diretor, { siteId: 'sede-eq', directorEmails: ['dir@px.example'] })).toBe(true);
   });
 
   it('e o e-mail casa sem depender de caixa', () => {
-    expect(pode(diretor, { siteId: 'sede-eq', directorEmails: ['DIR@PX.COM.BR'] })).toBe(true);
+    expect(pode(diretor, { siteId: 'sede-eq', directorEmails: ['DIR@PX.EXAMPLE'] })).toBe(true);
   });
 
   it('⚠️ OS COM outro diretor designado é FECHADA — mesmo no território dele', () => {

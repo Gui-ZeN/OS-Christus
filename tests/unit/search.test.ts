@@ -81,7 +81,7 @@ describe('⚠️ o marcador entre colchetes não pode ser exigido', () => {
    * de outra. Exigi-lo só tem como efeito esconder.
    */
   it('acha a OS-0320 colando o título do Gmail', () => {
-    const alvo = 'OS-0320 Instalação de shafts de aluminio. Rafael Oliveira PJF PJF';
+    const alvo = 'OS-0320 Instalação de shafts de aluminio. Renato Modelo PJF PJF';
     expect(matchesSearch(alvo, 'Re: [JV] - Instalação de shafts de aluminio.')).toBe(true);
   });
 

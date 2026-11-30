@@ -19,7 +19,7 @@ const linha = (patch: Partial<LinhaDoRecorte> = {}): LinhaDoRecorte => ({
   service: 'Manutenção preventiva',
   team: 'Metalúrgica',
   etapa: 'Em orçamento',
-  responsibleEmail: 'cezar@christus.com.br',
+  responsibleEmail: 'gestor.a@christus.com.br',
   ...patch,
 });
 
@@ -77,15 +77,15 @@ describe('"sem responsável" convive com nomes', () => {
 
   it('junto com um nome, soma as duas — a pergunta que não cabia num select', () => {
     // "as do Cezar e as que ninguém assumiu" era impossível com resposta única.
-    const escolha = escolhas({ responsible: ['none', 'cezar@christus.com.br'] });
+    const escolha = escolhas({ responsible: ['none', 'gestor.a@christus.com.br'] });
     expect(passaNoRecorte(linha({ responsibleEmail: null }), escolha)).toBe(true);
-    expect(passaNoRecorte(linha({ responsibleEmail: 'cezar@christus.com.br' }), escolha)).toBe(true);
+    expect(passaNoRecorte(linha({ responsibleEmail: 'gestor.a@christus.com.br' }), escolha)).toBe(true);
     expect(passaNoRecorte(linha({ responsibleEmail: 'outra@christus.com.br' }), escolha)).toBe(false);
   });
 
   it('escolher só nomes exclui as sem dono, e não o contrário', () => {
     // O erro fácil aqui é deixar a OS sem responsável passar em qualquer filtro de
     // responsável, porque o e-mail dela não bate com nada — inclusive com a exclusão.
-    expect(passaNoRecorte(linha({ responsibleEmail: null }), escolhas({ responsible: ['cezar@christus.com.br'] }))).toBe(false);
+    expect(passaNoRecorte(linha({ responsibleEmail: null }), escolhas({ responsible: ['gestor.a@christus.com.br'] }))).toBe(false);
   });
 });

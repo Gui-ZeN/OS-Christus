@@ -92,7 +92,7 @@ const sedeDe = (os: OsParaSugestao) => normalizeForMatching(os.siteId || os.sede
  *
  * No ranking global, s\u00f3 QUATRO endere\u00e7os passam de 70% das OS, e s\u00e3o justamente os
  * que j\u00e1 entram em tudo: sugerir eles n\u00e3o acrescenta nada. O que varia \u00e9 a sede, e
- * varia forte: `diretoria01.pq@christus.com.br` est\u00e1 em 76% das OS de PQL1 e em 7%
+ * varia forte: `diretoria@christus.example` est\u00e1 em 76% das OS de PQL1 e em 7%
  * do geral. Num top-10 global ele ficaria em trig\u00e9simo e ningu\u00e9m o veria; para quem
  * abre uma OS de PQL1, \u00e9 a terceira pessoa mais prov\u00e1vel.
  *

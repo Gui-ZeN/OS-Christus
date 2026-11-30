@@ -99,8 +99,8 @@ function encodeMimeHeader(value) {
 /**
  * `From:` com NOME, não só endereço.
  *
- * Na caixa de quem recebe aparecia `napa01@christus.com.br` — endereço cru, que não
- * diz de onde vem nem ajuda a achar depois. Agora sai `Serv3 <napa01@christus.com.br>`.
+ * Na caixa de quem recebe aparecia `remetente@christus.example` — endereço cru, que não
+ * diz de onde vem nem ajuda a achar depois. Agora sai `Serv3 <remetente@christus.example>`.
  *
  * O nome sai de `GMAIL_FROM_NAME`, com "Serv3" como padrão: um remetente sem nome é
  * pior que um nome imperfeito, e ninguém precisa cadastrar nada para melhorar.
