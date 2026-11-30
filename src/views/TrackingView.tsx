@@ -1,10 +1,16 @@
 ﻿import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, Loader2, CheckCircle, Users, Activity } from 'lucide-react';
+import { ArrowLeft, Loader2, CheckCircle, Users, Activity, ThumbsUp, ThumbsDown } from 'lucide-react';
 import { TICKET_STATUS, type TicketStatus } from '../constants/ticketStatus';
 import { isTicketOpen } from '../constants/ticketLifecycle';
 import { useApp } from '../context/AppContext';
 import { fetchCatalog, type CatalogSite } from '../services/catalogApi';
-import { fetchTrackingDetailsFromApi, patchTrackingTicketInApi, postTrackingMessageInApi } from '../services/ticketsApi';
+import { LIMITE_DO_COMENTARIO, podeAvaliar } from '../../api/_lib/avaliacao.js';
+import {
+  fetchTrackingDetailsFromApi,
+  patchTrackingTicketInApi,
+  postTrackingEvaluationInApi,
+  postTrackingMessageInApi,
+} from '../services/ticketsApi';
 import type { HistoryItem, Ticket } from '../types';
 import { formatDateTimeSafe } from '../utils/date';
 import { cleanForwardedMessageText, normalizeText as stripAccents, repairMojibake } from '../utils/text';
@@ -450,6 +456,10 @@ export function TrackingView({ ticketToken, onBack }: TrackingViewProps) {
   const [publicMessage, setPublicMessage] = useState('');
   const [isSubmittingMessage, setIsSubmittingMessage] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [resolveu, setResolveu] = useState<boolean | null>(null);
+  const [comentario, setComentario] = useState('');
+  const [isSubmittingAvaliacao, setIsSubmittingAvaliacao] = useState(false);
+  const [erroDaAvaliacao, setErroDaAvaliacao] = useState<string | null>(null);
 
   useEffect(() => {
     latestTicketsRef.current = tickets;
@@ -559,6 +569,32 @@ export function TrackingView({ ticketToken, onBack }: TrackingViewProps) {
       window.setTimeout(() => setFeedback(null), 5000);
     } finally {
       setIsSubmittingValidation(false);
+    }
+  };
+
+  const handleAvaliacao = async () => {
+    if (!ticket || resolveu === null || isSubmittingAvaliacao) return;
+    setIsSubmittingAvaliacao(true);
+    setErroDaAvaliacao(null);
+    try {
+      await postTrackingEvaluationInApi(ticket.trackingToken, { resolveu, comentario: comentario.trim() });
+      const refreshed = await fetchTrackingDetailsFromApi(ticket.trackingToken);
+      setTicket(refreshed.ticket);
+    } catch (error) {
+      // 409 = já avaliada (outra aba, ou gravou e a releitura falhou): mostra o que vale.
+      if ((error as { status?: number })?.status === 409) {
+        try {
+          setTicket((await fetchTrackingDetailsFromApi(ticket.trackingToken)).ticket);
+          return;
+        } catch {
+          // cai na mensagem de erro abaixo
+        }
+      }
+      // Fica na tela até a próxima tentativa: sumir em 5 s deixava a pessoa sem saber
+      // se a avaliação foi.
+      setErroDaAvaliacao(error instanceof Error ? error.message : 'Não foi possível enviar a avaliação agora.');
+    } finally {
+      setIsSubmittingAvaliacao(false);
     }
   };
 
@@ -698,6 +734,73 @@ export function TrackingView({ ticketToken, onBack }: TrackingViewProps) {
                 </div>
               )}
             </div>
+          )}
+
+          {(podeAvaliar(ticket) || ticket.avaliacao) && (
+            <section aria-labelledby="titulo-avaliacao" className="mb-6 rounded-xl border border-roman-border bg-roman-bg/70 p-4">
+              <h2 id="titulo-avaliacao" className="text-sm font-medium text-roman-text-main">Avaliação do serviço</h2>
+              {ticket.avaliacao ? (
+                <p className="mt-1 text-sm text-roman-text-sub">
+                  Obrigado. Você avaliou que o serviço {ticket.avaliacao.resolveu ? 'resolveu' : 'não resolveu'}.
+                </p>
+              ) : (
+                <>
+                  <p className="mt-1 text-sm text-roman-text-sub">A OS foi encerrada. O serviço resolveu?</p>
+                  <div className="mt-3 flex flex-wrap gap-2" role="group" aria-label="O serviço resolveu?">
+                    {([
+                      [true, 'Resolveu', ThumbsUp],
+                      [false, 'Não resolveu', ThumbsDown],
+                    ] as const).map(([valor, rotulo, Icone]) => (
+                      <button
+                        key={rotulo}
+                        type="button"
+                        aria-pressed={resolveu === valor}
+                        onClick={() => setResolveu(valor)}
+                        disabled={isSubmittingAvaliacao}
+                        className={`inline-flex items-center gap-2 rounded-full border px-4 py-2 text-sm font-medium transition-colors ${
+                          resolveu === valor
+                            ? 'border-roman-sidebar bg-roman-sidebar text-white'
+                            : 'border-roman-border bg-roman-surface text-roman-text-sub hover:text-roman-text-main'
+                        }`}
+                      >
+                        <Icone size={14} />
+                        {rotulo}
+                      </button>
+                    ))}
+                  </div>
+                  {resolveu !== null && (
+                    <>
+                      <label htmlFor="comentario-avaliacao" className="mt-4 block text-sm text-roman-text-main">
+                        {resolveu ? 'Quer deixar um comentário? (opcional)' : 'O que faltou? (opcional)'}
+                      </label>
+                      <textarea
+                        id="comentario-avaliacao"
+                        value={comentario}
+                        onChange={event => setComentario(event.target.value)}
+                        maxLength={LIMITE_DO_COMENTARIO}
+                        className="mt-2 min-h-20 w-full resize-y rounded-xl border border-roman-border bg-roman-surface px-3 py-2 text-sm text-roman-text-main outline-none focus:border-roman-primary"
+                        disabled={isSubmittingAvaliacao}
+                      />
+                      <div className="mt-3 flex items-center justify-between gap-3">
+                        <span className="text-xs text-roman-text-sub">{comentario.length}/{LIMITE_DO_COMENTARIO}</span>
+                        <button
+                          type="button"
+                          onClick={() => void handleAvaliacao()}
+                          disabled={isSubmittingAvaliacao}
+                          className="inline-flex items-center gap-2 rounded-full bg-roman-sidebar px-4 py-2 text-sm font-medium text-white hover:text-roman-on-primary transition-colors hover:bg-roman-primary-hover disabled:opacity-70"
+                        >
+                          {isSubmittingAvaliacao && <Loader2 size={14} className="animate-spin" />}
+                          Enviar avaliação
+                        </button>
+                      </div>
+                    </>
+                  )}
+                  {erroDaAvaliacao && (
+                    <p role="alert" className="mt-2 text-sm text-roman-danger">{erroDaAvaliacao}</p>
+                  )}
+                </>
+              )}
+            </section>
           )}
 
           {isTicketOpen(ticket.status) && (

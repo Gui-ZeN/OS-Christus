@@ -399,6 +399,18 @@ export async function patchTrackingTicketInApi(trackingToken: string, updates: P
   await expectApiJson(response, 'Falha ao atualizar ticket por acompanhamento.');
 }
 
+export async function postTrackingEvaluationInApi(
+  trackingToken: string,
+  avaliacao: { resolveu: boolean; comentario: string }
+) {
+  const response = await fetch('/api/tickets', {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ trackingToken, avaliacao }),
+  });
+  await expectApiJson(response, 'Falha ao enviar a avaliação.');
+}
+
 export async function postTrackingMessageInApi(trackingToken: string, publicMessage: string) {
   const response = await fetch('/api/tickets', {
     method: 'PATCH',

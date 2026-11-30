@@ -214,6 +214,11 @@ export function serializeTicketForApi(ticket) {
           )
         : null,
     followUpRequestedAt: serializeDate(ticket.followUpRequestedAt),
+    // Mesma armadilha: a data da avaliação é Timestamp no banco.
+    avaliacao:
+      ticket.avaliacao && typeof ticket.avaliacao === 'object'
+        ? { ...ticket.avaliacao, em: serializeDate(ticket.avaliacao.em) }
+        : ticket.avaliacao ?? null,
     // Agenda operacional: `dueAt` e a data que ORDENA a tela inteira. Sem serializar
     // aqui, chegaria como Timestamp do Firestore e o front nao conseguiria comparar.
     nextAction: ticket.nextAction

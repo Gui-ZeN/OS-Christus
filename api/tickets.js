@@ -31,6 +31,7 @@ import { hasWaterIssueSignal } from './_lib/inboundBody.js';
 import { canUserAccessTicket, readAccessibleTickets, readTerritoryCatalog, readTicketsChangedSince } from './_lib/ticketAccess.js';
 import { buildListaPdf, descreverRecorte } from './_lib/listaPdf.js';
 import { isPublicTrackingHistoryEntry } from './_lib/historicoPublico.js';
+import { lerAvaliacao, podeAvaliar, textoDaAvaliacao } from './_lib/avaliacao.js';
 import {
   boundEmbeddedHistory,
   copyTicketHistoryToSubcollection,
@@ -255,6 +256,12 @@ function sanitizeTicketForPublicTracking(ticket) {
     preliminaryActions,
     closureChecklist,
     executionProgress,
+    // Só o veredito e a data: o comentário fica com a equipe. O link é encaminhável
+    // e chega a quem está em cópia.
+    avaliacao:
+      ticket.avaliacao && typeof ticket.avaliacao.resolveu === 'boolean'
+        ? { resolveu: ticket.avaliacao.resolveu, em: ticket.avaliacao.em ?? null }
+        : null,
     history,
   };
 }
@@ -1639,6 +1646,7 @@ async function handleRevisaoSemanal(req, res) {
           } else if (CLOSED_STATUSES.has(String(ticket.status || ''))) {
             extrasDoDesfazer.closedAt = null;
             extrasDoDesfazer.closedRegisteredAt = null;
+            extrasDoDesfazer.avaliacao = null;
           }
         }
         await ref.update({
@@ -1678,6 +1686,7 @@ async function handleRevisaoSemanal(req, res) {
         } else if (CLOSED_STATUSES.has(String(ticket.status || ''))) {
           extras.closedAt = null;
           extras.closedRegisteredAt = null;
+          extras.avaliacao = null;
         }
         const marcos = addStageMarco(ticket.marcos, efeito.status, agora);
         if (marcos) extras.marcos = marcos;
@@ -1927,7 +1936,8 @@ export default async function handler(req, res) {
           ? await readTicketHistoryFromSubcollection(sourceSnap.ref, sourceData.history)
           : (Array.isArray(sourceData.history) ? sourceData.history : []);
         ticket.history = [
-          ...sourceHistory,
+          // A avaliação é da OS de origem, não desta.
+          ...sourceHistory.filter(entrada => !String(entrada?.id || '').startsWith('avaliacao-')),
           {
             id: `dup-${randomUUID()}`,
             type: 'system',
@@ -1992,7 +2002,7 @@ export default async function handler(req, res) {
 
     if (req.method === 'PATCH') {
       const body = await readJsonBody(req);
-      if (!body?.updates && !body?.publicMessage && !body?.historyTimeEdit) {
+      if (!body?.updates && !body?.publicMessage && !body?.historyTimeEdit && body?.avaliacao === undefined) {
         return sendJson(res, 400, { ok: false, error: 'updates são obrigatórios.' });
       }
 
@@ -2020,6 +2030,85 @@ export default async function handler(req, res) {
         if (acompanhamentoExpirado(beforeData)) {
           return sendJson(res, 410, { ok: false, error: MENSAGEM_DE_LINK_EXPIRADO });
         }
+        /**
+         * AVALIAÇÃO DO SOLICITANTE, depois de encerrar (30/11/2026). Ver avaliacao.js.
+         *
+         * Vem ANTES dos outros ramos e SOZINHA: com `updates` ou mensagem junto, a
+         * ordem dos `if` decidiria qual ação roda.
+         */
+        if (body?.avaliacao !== undefined) {
+          if (body.updates !== undefined || body.publicMessage !== undefined || body.historyTimeEdit !== undefined) {
+            return sendJson(res, 400, { ok: false, error: 'Envie a avaliação sozinha.' });
+          }
+          const lida = lerAvaliacao(body.avaliacao);
+          if (lida.erro) {
+            return sendJson(res, 400, { ok: false, error: lida.erro });
+          }
+
+          // Status e "uma vez só" relidos DENTRO da transação: a OS pode ter sido
+          // reaberta, ou outra aba ter avaliado, entre a busca pelo token e aqui.
+          const resultado = await db.runTransaction(async tx => {
+            const snap = await tx.get(trackingDoc.ref);
+            const data = snap.data() || {};
+            if (data.avaliacao) return { jaAvaliada: true };
+            if (!podeAvaliar(data)) return { naoPode: true };
+            const agora = new Date();
+            // Objeto montado aqui: nada do cliente passa além de resolveu/comentario.
+            const avaliacao = { resolveu: lida.avaliacao.resolveu, comentario: lida.avaliacao.comentario, em: agora };
+            // Entrada INTERNA: o comentário é para a equipe, não para quem tiver o link.
+            // ⚠️ `internal`, não `system`: system vira pílula de UMA linha cortada, e o
+            // texto passa por `cleanForwardedMessageText`, que apaga linha começando com
+            // "Para:", "Data:"… — a equipe lia 70 dos 500 caracteres (auditoria, 30/11).
+            const entrada = {
+              id: `avaliacao-${randomUUID()}`,
+              type: 'internal',
+              sender: String(data.requester || '').trim() || 'Solicitante',
+              time: agora,
+              text: textoDaAvaliacao(avaliacao),
+              visibility: 'internal',
+            };
+            const history = boundEmbeddedHistory(
+              [...(Array.isArray(data.history) ? data.history : []), entrada],
+              data.historySubcollectionReady === true
+            );
+            writeTicketHistoryEntries(tx, trackingDoc.ref, [entrada]);
+            tx.set(trackingDoc.ref, { avaliacao, history, updatedAt: agora }, { merge: true });
+            if (!avaliacao.resolveu) {
+              // Na MESMA transação: depois dela, uma falha no aviso perdia o "não
+              // resolveu" para sempre — reenviar dá 409. Só o título, sem o comentário:
+              // quem for ler abre a OS, com o escopo dela; o `ticketId` prende ao território.
+              tx.set(db.collection('notifications').doc(), {
+                type: 'requester-evaluation',
+                ticketId: trackingDoc.id,
+                title: `${trackingDoc.id}: o solicitante disse que o serviço não resolveu`,
+                body: '',
+                audienceRoles: ['Admin', 'Gestor'],
+                read: false,
+                createdAt: agora,
+                updatedAt: agora,
+                ttlAt: notificationTtlAt(),
+              });
+            }
+            return { before: data, avaliacao };
+          });
+
+          if (resultado.jaAvaliada) {
+            return sendJson(res, 409, { ok: false, error: 'Esta OS já foi avaliada.' });
+          }
+          if (resultado.naoPode) {
+            return sendJson(res, 409, { ok: false, error: 'Só dá para avaliar uma OS encerrada.' });
+          }
+          await writeAuditLog({
+            actor: String(resultado.before.requester || 'Solicitante'),
+            action: 'tickets.tracking.avaliacao',
+            entity: 'ticket',
+            entityId: trackingDoc.id,
+            before: resultado.before,
+            after: { ...resultado.before, avaliacao: resultado.avaliacao },
+          });
+          return sendJson(res, 200, { ok: true });
+        }
+
         const publicMessage = String(body?.publicMessage || '').trim().slice(0, 3000);
         if (publicMessage) {
           const currentStatus = String(beforeData.status || '');
@@ -2250,6 +2339,9 @@ export default async function handler(req, res) {
           } else if (CLOSED_STATUSES.has(data.status)) {
             payload.closedAt = null;
             payload.closedRegisteredAt = null;
+            // A avaliação era do encerramento que deixou de existir: reaberta, ela
+            // seria contada no fechamento errado e esconderia os botões do próximo.
+            payload.avaliacao = null;
           }
 
           // O marco PERMANENTE da etapa, ao lado do relógio que é sobrescrito.

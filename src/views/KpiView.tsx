@@ -8,6 +8,7 @@ import { PainelDeCobranca } from './kpi/PainelDeCobranca';
 import { usePaletaDeGraficos } from './kpi/paletaDeGraficos';
 import { useApp } from '../context/AppContext';
 import { useAgora } from '../hooks/useAgora';
+import { placarDasAvaliacoes } from '../../api/_lib/avaliacao.js';
 import { EmptyState } from '../components/ui/EmptyState';
 import {
   fetchCatalog,
@@ -594,6 +595,8 @@ export function KpiView() {
   );
 
   const resolucao = useMemo(() => tempoDeResolucao(ticketsFechadosNoPeriodo), [ticketsFechadosNoPeriodo]);
+  // Base: as ENCERRADAS no período (pela data do encerramento, não da avaliação).
+  const avaliacoes = useMemo(() => placarDasAvaliacoes(ticketsFechadosNoPeriodo), [ticketsFechadosNoPeriodo]);
   const proximaAcao = useMemo(() => coberturaDaProximaAcao(ticketsDaFila), [ticketsDaFila]);
   const travadas = useMemo(() => filaTravada(ticketsDaFila, bloqueioParaAvancar), [ticketsDaFila]);
   const espera = useMemo(() => esperaDaFila(ticketsDaFila, activeSuspension), [ticketsDaFila]);
@@ -925,9 +928,23 @@ export function KpiView() {
 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
               <div className="bg-roman-surface border border-roman-border rounded-sm p-6 shadow-sm">
-                <h3 className="text-xs font-serif uppercase tracking-widest text-roman-text-sub mb-2">Aceite final pendente</h3>
-                <div className="text-2xl font-medium text-roman-text-main mb-1">{waitingValidationCount}</div>
-                <div className="text-sm text-roman-text-sub">Obras concluídas aguardando retorno para encerrar</div>
+                <h3 className="text-xs font-serif uppercase tracking-widest text-roman-text-sub mb-2">Avaliação do solicitante</h3>
+                {/* Substitui "Aceite final pendente": aquele status saiu do caminho com as
+                    seis etapas, e o card contava zero para sempre. A avaliação vem pelo
+                    link do e-mail de encerramento — prova quem tinha o link, não a pessoa. */}
+                <div className="text-2xl font-medium text-roman-text-main mb-1">
+                  {avaliacoes.avaliadas === 0 ? '—' : `${Math.round((avaliacoes.resolveram / avaliacoes.avaliadas) * 100)}%`}
+                </div>
+                <div className="text-sm text-roman-text-sub">
+                  {avaliacoes.avaliadas === 0
+                    ? `Nenhuma avaliação das ${avaliacoes.encerradas} OS encerradas no período`
+                    : `resolveram, em ${avaliacoes.avaliadas} ${avaliacoes.avaliadas === 1 ? "avaliação" : "avaliações"} de ${avaliacoes.encerradas} OS encerradas`}
+                </div>
+                {avaliacoes.naoResolveram > 0 && (
+                  <div className="mt-3 flex items-center gap-2 text-xs font-medium text-roman-danger bg-roman-danger/12 w-fit px-2 py-1 rounded-sm border border-roman-danger/35">
+                    {avaliacoes.naoResolveram} disseram que não resolveu
+                  </div>
+                )}
               </div>
 
               <div className="bg-roman-surface border border-roman-border rounded-sm p-6 shadow-sm">

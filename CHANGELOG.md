@@ -3,6 +3,26 @@
 Registro consolidado das mudanças. O histórico granular (com o "porquê") está
 nas mensagens de commit; este arquivo agrupa por tema para leitura rápida.
 
+## 2026-11-30 (o solicitante avalia a OS depois de encerrar)
+
+A confirmação de entrega antiga ("Aguardando aprovação da manutenção") saiu do caminho com as seis
+etapas: "Concluída" grava "Encerrada" direto. Decisão do dono: avaliar DEPOIS, sem segurar a OS.
+
+- **E-mail de encerramento:** o botão vira "Avaliar o serviço" e leva ao link de acompanhamento.
+- **Página pública:** "O serviço resolveu?" com 👍/👎 e comentário opcional (até 500). Uma vez só,
+  só com a OS Encerrada e dentro da validade do link (`api/_lib/avaliacao.js`).
+- **Servidor:** ramo novo no PATCH público, sozinho (com `updates` ou mensagem junto dá 400) e com
+  status e "uma vez só" relidos na transação. O comentário vai para uma entrada INTERNA do histórico;
+  a página pública devolve só o veredito e a data. "Não resolveu" avisa Admin/Gestor sem o texto.
+  Reabrir a OS limpa a avaliação; duplicar não a copia; o PATCH do painel não a grava.
+- **Indicadores:** "Aceite final pendente" (contava um status que ninguém mais usa) virou
+  "Avaliação do solicitante": % que resolveu sobre as encerradas no período.
+- Casos de ataque do `seguranca` em `tests/integration/avaliacao-publica.mjs` (40 verificações).
+- ⚠️ `avaliacao.comentario` é texto livre do solicitante: pode trazer dado pessoal, e fica também
+  na entrada interna e no `after` do log de auditoria. Não sai do escopo da OS.
+- Residual aceito: em OS antiga sem data de encerramento, avaliar renova o `updatedAt` e, com ele,
+  os 30 dias do link (uma vez só, como qualquer edição da equipe).
+
 ## 2026-11-25 (dado pessoal sai do código e dos logs)
 
 - **Rotas agendadas** devolvem o destinatário mascarado (`mascararEmail`, em

@@ -18,7 +18,7 @@ interface NotificationsPopoverProps {
 }
 
 function notificationAccent(type: AppNotification['type']) {
-  if (type === 'alert' || type === 'email-bounce') return 'bg-roman-danger';
+  if (type === 'alert' || type === 'email-bounce' || type === 'requester-evaluation') return 'bg-roman-danger';
   if (type === 'actionable' || type === 'requester-message') return 'bg-roman-primary';
   return 'bg-roman-text-sub';
 }

@@ -429,6 +429,8 @@ export interface Ticket {
   guarantee?: GuaranteeInfo;
   executionProgress?: ExecutionProgress;
   orcamento?: OrcamentoDaOs;
+  /** O solicitante avalia DEPOIS de encerrar, pelo link (30/11/2026). Uma vez só. */
+  avaliacao?: { resolveu: boolean; comentario: string; em: Date | string | null };
 
   // ——— agenda operacional (versão nova) ———
   /**
@@ -494,7 +496,7 @@ export interface User {
 
 export interface AppNotification {
   id: string;
-  type: 'info' | 'actionable' | 'alert' | 'requester-message' | 'email-bounce';
+  type: 'info' | 'actionable' | 'alert' | 'requester-message' | 'email-bounce' | 'requester-evaluation';
   title: string;
   body: string;
   time: Date;

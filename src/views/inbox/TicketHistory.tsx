@@ -188,7 +188,14 @@ function TicketHistoryComponent({ ticketId, history, canManageStatus, isSending,
                           : 'bg-roman-surface border-roman-border'
                     }`}
                   >
-                    <MessageBody text={item.text} />
+                    {/* A avaliação do solicitante é texto dele, não e-mail: a limpeza de
+                        encaminhamento apagava linha começando com "Para:" ou "Data:" e o
+                        comentário sumia (auditoria, 30/11/2026). */}
+                    {String(item.id || '').startsWith('avaliacao-') ? (
+                      <div className="whitespace-pre-line break-words">{item.text}</div>
+                    ) : (
+                      <MessageBody text={item.text} />
+                    )}
                     {messageAttachmentItems.length > 0 && (
                       <div className="mt-3 flex flex-wrap gap-2">
                         {messageAttachmentItems.map((attachment, attachmentIndex) => (

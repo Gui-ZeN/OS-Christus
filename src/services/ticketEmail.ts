@@ -346,8 +346,10 @@ function buildRequesterUpdateCopy(status: string, messageBody: string, cancellat
     case TICKET_STATUS.CLOSED:
       return {
         title: 'Obra concluída e encerrada',
-        intro: 'Sua solicitação foi concluída com sucesso.',
-        ctaLabel: 'Ver encerramento',
+        // O botão leva à avaliação (30/11/2026): é o único momento em que o
+        // solicitante diz se a OS fechada resolveu.
+        intro: 'Sua solicitação foi concluída. Conte para a gente: o serviço resolveu?',
+        ctaLabel: 'Avaliar o serviço',
       };
     case TICKET_STATUS.CANCELED:
       return {
