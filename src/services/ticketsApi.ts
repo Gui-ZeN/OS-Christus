@@ -401,7 +401,7 @@ export async function patchTrackingTicketInApi(trackingToken: string, updates: P
 
 export async function postTrackingEvaluationInApi(
   trackingToken: string,
-  avaliacao: { resolveu: boolean; comentario: string }
+  avaliacao: { nota: number; resolveu: boolean; aspectos: Record<string, number>; comentario: string }
 ) {
   const response = await fetch('/api/tickets', {
     method: 'PATCH',

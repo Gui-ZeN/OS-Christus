@@ -3,6 +3,19 @@
 Registro consolidado das mudanças. O histórico granular (com o "porquê") está
 nas mensagens de commit; este arquivo agrupa por tema para leitura rápida.
 
+## 2026-12-01 (a avaliação ganha notas)
+
+- Formulário: "Como foi o serviço?" de 1 a 5 estrelas (obrigatório), "O problema foi
+  resolvido?" (obrigatório, é o que avisa a equipe), quatro aspectos opcionais de 1 a 5
+  (qualidade, prazo, atendimento, organização e limpeza do local) e comentário.
+- Servidor valida tipo e faixa de cada nota; aspecto desconhecido é descartado. A página
+  pública devolve só nota, veredito e data — aspectos e comentário ficam com a equipe.
+- Indicadores: média geral ("4,3 de 5"), % que resolveu e média de cada aspecto. Avaliação
+  de antes das notas conta no %, fica fora das médias.
+- Estrelas (`src/components/ui/Estrelas.tsx`): grupo de opções, setas do teclado, 40px de
+  toque; aspecto opcional desmarca com novo toque.
+- Página de acompanhamento: o cabeçalho rolava 14px para o lado a 375px; agora quebra.
+
 ## 2026-11-30 (ao encerrar, quem encerra escolhe para quem vai o e-mail)
 
 Quem abre a OS nem sempre é quem pediu: a infra registra pela sede, e o e-mail de

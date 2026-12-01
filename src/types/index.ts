@@ -430,7 +430,15 @@ export interface Ticket {
   executionProgress?: ExecutionProgress;
   orcamento?: OrcamentoDaOs;
   /** O solicitante avalia DEPOIS de encerrar, pelo link (30/11/2026). Uma vez só. */
-  avaliacao?: { resolveu: boolean; comentario: string; em: Date | string | null };
+  avaliacao?: {
+    resolveu: boolean;
+    /** 1 a 5; ausente nas avaliações de antes das notas (01/12/2026). */
+    nota?: number | null;
+    /** Só para a equipe: a página pública não devolve aspectos nem comentário. */
+    aspectos?: Partial<Record<'qualidade' | 'prazo' | 'atendimento' | 'organizacao', number>>;
+    comentario?: string;
+    em: Date | string | null;
+  };
 
   // ——— agenda operacional (versão nova) ———
   /**

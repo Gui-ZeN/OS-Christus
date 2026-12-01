@@ -256,11 +256,15 @@ function sanitizeTicketForPublicTracking(ticket) {
     preliminaryActions,
     closureChecklist,
     executionProgress,
-    // Só o veredito e a data: o comentário fica com a equipe. O link é encaminhável
-    // e chega a quem está em cópia.
+    // Só a nota, o veredito e a data: comentário e aspectos ficam com a equipe. O link
+    // é encaminhável e chega a quem está em cópia.
     avaliacao:
       ticket.avaliacao && typeof ticket.avaliacao.resolveu === 'boolean'
-        ? { resolveu: ticket.avaliacao.resolveu, em: ticket.avaliacao.em ?? null }
+        ? {
+            resolveu: ticket.avaliacao.resolveu,
+            nota: Number.isInteger(ticket.avaliacao.nota) ? ticket.avaliacao.nota : null,
+            em: ticket.avaliacao.em ?? null,
+          }
         : null,
     history,
   };
@@ -2053,8 +2057,14 @@ export default async function handler(req, res) {
             if (data.avaliacao) return { jaAvaliada: true };
             if (!podeAvaliar(data)) return { naoPode: true };
             const agora = new Date();
-            // Objeto montado aqui: nada do cliente passa além de resolveu/comentario.
-            const avaliacao = { resolveu: lida.avaliacao.resolveu, comentario: lida.avaliacao.comentario, em: agora };
+            // Objeto montado aqui: do cliente só passam nota, resolveu, aspectos e comentario.
+            const avaliacao = {
+              nota: lida.avaliacao.nota,
+              resolveu: lida.avaliacao.resolveu,
+              aspectos: lida.avaliacao.aspectos,
+              comentario: lida.avaliacao.comentario,
+              em: agora,
+            };
             // Entrada INTERNA: o comentário é para a equipe, não para quem tiver o link.
             // ⚠️ `internal`, não `system`: system vira pílula de UMA linha cortada, e o
             // texto passa por `cleanForwardedMessageText`, que apaga linha começando com

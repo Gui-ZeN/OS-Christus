@@ -96,11 +96,12 @@ for (const [id, token, status, fechou] of Object.values(OS)) {
 }
 
 // ── o caminho feliz, e o que ele grava
-let r = await avaliar(OS.A[1], { resolveu: false, comentario: COMENTARIO });
+let r = await avaliar(OS.A[1], { nota: 2, resolveu: false, aspectos: { prazo: 1, inventado: 5 }, comentario: COMENTARIO });
 let t = await ler(OS.A[0]);
 check('avaliação sozinha (sem `updates`) é aceita', r.status === 200, `HTTP ${r.status} ${JSON.stringify(r.json).slice(0, 100)}`);
-check('grava só resolveu, comentario e em', JSON.stringify(Object.keys(t.avaliacao || {}).sort()) === '["comentario","em","resolveu"]', JSON.stringify(Object.keys(t.avaliacao || {})));
+check('grava só nota, resolveu, aspectos, comentario e em', JSON.stringify(Object.keys(t.avaliacao || {}).sort()) === '["aspectos","comentario","em","nota","resolveu"]', JSON.stringify(Object.keys(t.avaliacao || {})));
 check('resolveu é o booleano enviado', t.avaliacao?.resolveu === false);
+check('nota e aspecto conhecido gravados; aspecto inventado descartado', t.avaliacao?.nota === 2 && JSON.stringify(t.avaliacao?.aspectos) === '{"prazo":1}', JSON.stringify(t.avaliacao?.aspectos));
 const entrada = (t.history || []).find(h => String(h.id).startsWith('avaliacao-'));
 check('o histórico ganha UMA nota interna (balão, não pílula de sistema) com o comentário', entrada?.type === 'internal' && entrada?.visibility === 'internal' && entrada?.text.includes('SENTINELA-COMENTARIO'), JSON.stringify(entrada || {}).slice(0, 120));
 const notifA = await notificacoes(OS.A[0]);
@@ -108,34 +109,34 @@ check('"não resolveu" gera um aviso preso à OS, sem o comentário', notifA.len
 
 // ── uma vez só
 const emAntes = t.avaliacao.em.toMillis();
-r = await avaliar(OS.A[1], { resolveu: true });
+r = await avaliar(OS.A[1], { nota: 4, resolveu: true });
 t = await ler(OS.A[0]);
 check('segunda avaliação é recusada com 409', r.status === 409, `HTTP ${r.status}`);
 check('e não sobrescreve nada', t.avaliacao.resolveu === false && t.avaliacao.em.toMillis() === emAntes);
 
 // ── o alvo vem do token, nunca de `id`
-r = await avaliar(OS.B[1], { resolveu: true }, {});
+r = await avaliar(OS.B[1], { nota: 4, resolveu: true }, {});
 const rB = await ler(OS.B[0]);
 check('o token de B avalia B', r.status === 200 && rB.avaliacao?.resolveu === true, `HTTP ${r.status}`);
-r = await chamar('PATCH', { body: { trackingToken: OS.B[1], id: OS.A[0], avaliacao: { resolveu: true } } });
+r = await chamar('PATCH', { body: { trackingToken: OS.B[1], id: OS.A[0], avaliacao: { nota: 4, resolveu: true } } });
 check('`id` de outra OS junto com o token não troca o alvo', r.status === 409 && (await ler(OS.A[0])).avaliacao.resolveu === false, `HTTP ${r.status}`);
 
 // ── token inválido
 for (const token of ['trk_que_nao_existe', { x: 1 }]) {
-  r = await avaliar(token, { resolveu: true });
+  r = await avaliar(token, { nota: 4, resolveu: true });
   check(`token ${JSON.stringify(token)} não grava`, r.status === 404, `HTTP ${r.status}`);
 }
 
 // ── status e validade
-r = await avaliar(OS.VENCIDA[1], { resolveu: true });
+r = await avaliar(OS.VENCIDA[1], { nota: 4, resolveu: true });
 check('link vencido (31 dias) dá 410', r.status === 410, `HTTP ${r.status}`);
-r = await avaliar(OS.CANCELADA[1], { resolveu: true });
+r = await avaliar(OS.CANCELADA[1], { nota: 4, resolveu: true });
 check('OS cancelada dá 409', r.status === 409 && !(await ler(OS.CANCELADA[0])).avaliacao, `HTTP ${r.status}`);
-r = await avaliar(OS.ABERTA[1], { resolveu: true });
+r = await avaliar(OS.ABERTA[1], { nota: 4, resolveu: true });
 check('OS aberta dá 409', r.status === 409 && !(await ler(OS.ABERTA[0])).avaliacao, `HTTP ${r.status}`);
 
 // ── corrida: dois envios ao mesmo tempo, um só grava
-const [c1, c2] = await Promise.all([avaliar(OS.CORRIDA[1], { resolveu: true }), avaliar(OS.CORRIDA[1], { resolveu: false })]);
+const [c1, c2] = await Promise.all([avaliar(OS.CORRIDA[1], { nota: 4, resolveu: true }), avaliar(OS.CORRIDA[1], { nota: 4, resolveu: false })]);
 const tc = await ler(OS.CORRIDA[0]);
 const statuses = [c1.status, c2.status].sort().join(',');
 check('na corrida, exatamente um 200 e um 409', statuses === '200,409', statuses);
@@ -144,8 +145,16 @@ check('na corrida, no máximo um aviso', (await notificacoes(OS.CORRIDA[0])).len
 
 // ── tipos errados
 for (const resolveu of ['false', 'true', 1, 0, null, [true]]) {
-  r = await avaliar(OS.TIPOS[1], { resolveu });
+  r = await avaliar(OS.TIPOS[1], { nota: 4, resolveu });
   check(`resolveu=${JSON.stringify(resolveu)} dá 400`, r.status === 400, `HTTP ${r.status}`);
+}
+for (const nota of [0, 6, 4.5, '4', null]) {
+  r = await avaliar(OS.TIPOS[1], { nota, resolveu: true });
+  check(`nota=${JSON.stringify(nota)} dá 400`, r.status === 400, `HTTP ${r.status}`);
+}
+for (const aspectos of [{ prazo: 9 }, { prazo: '3' }, [3]]) {
+  r = await avaliar(OS.TIPOS[1], { nota: 4, resolveu: true, aspectos });
+  check(`aspectos=${JSON.stringify(aspectos)} dá 400`, r.status === 400, `HTTP ${r.status}`);
 }
 r = await chamar('PATCH', { body: { trackingToken: OS.TIPOS[1], avaliacao: {} } });
 check('resolveu ausente dá 400', r.status === 400, `HTTP ${r.status}`);
@@ -153,19 +162,19 @@ for (const avaliacao of [true, 'x', [], null]) {
   r = await avaliar(OS.TIPOS[1], avaliacao);
   check(`avaliacao=${JSON.stringify(avaliacao)} dá 400`, r.status === 400, `HTTP ${r.status}`);
 }
-r = await avaliar(OS.TIPOS[1], { resolveu: true, comentario: 'x'.repeat(501) });
+r = await avaliar(OS.TIPOS[1], { nota: 4, resolveu: true, comentario: 'x'.repeat(501) });
 check('comentário de 501 caracteres dá 400', r.status === 400, `HTTP ${r.status}`);
 
 // ── ação combinada
-r = await avaliar(OS.TIPOS[1], { resolveu: true }, { updates: { closureChecklist: { requesterApproved: true }, status: 'Nova OS' } });
+r = await avaliar(OS.TIPOS[1], { nota: 4, resolveu: true }, { updates: { closureChecklist: { requesterApproved: true }, status: 'Nova OS' } });
 check('avaliação com `updates` junto dá 400', r.status === 400, `HTTP ${r.status}`);
-r = await avaliar(OS.TIPOS[1], { resolveu: true }, { publicMessage: 'oi' });
+r = await avaliar(OS.TIPOS[1], { nota: 4, resolveu: true }, { publicMessage: 'oi' });
 check('avaliação com mensagem junto dá 400', r.status === 400, `HTTP ${r.status}`);
 const tt = await ler(OS.TIPOS[0]);
 check('nenhuma dessas gravou', !tt.avaliacao && tt.status === 'Encerrada' && (tt.history || []).length === 1);
 
 // ── campos que o servidor controla
-r = await avaliar(OS.EXTRAS[1], { resolveu: true, em: '2020-01-01', autor: 'X', comentario: '  ok  ' });
+r = await avaliar(OS.EXTRAS[1], { nota: 4, resolveu: true, em: '2020-01-01', autor: 'X', comentario: '  ok  ' });
 const te = await ler(OS.EXTRAS[0]);
 check('`em` e `autor` do cliente são ignorados', r.status === 200 && te.avaliacao.em.toDate().getFullYear() > 2020 && !('autor' in te.avaliacao));
 check('comentário gravado aparado', te.avaliacao.comentario === 'ok', JSON.stringify(te.avaliacao.comentario));
@@ -174,12 +183,12 @@ check('"resolveu" não gera aviso', (await notificacoes(OS.EXTRAS[0])).length ==
 // ── a página pública não devolve o comentário
 r = await chamar('GET', { query: { tracking: OS.A[1] } });
 check('rastreio responde 200', r.status === 200, `HTTP ${r.status}`);
-check('o rastreio traz só o veredito e a data', JSON.stringify(Object.keys(r.json?.ticket?.avaliacao || {}).sort()) === '["em","resolveu"]', JSON.stringify(r.json?.ticket?.avaliacao));
+check('o rastreio traz só nota, veredito e data (sem aspectos nem comentário)', JSON.stringify(Object.keys(r.json?.ticket?.avaliacao || {}).sort()) === '["em","nota","resolveu"]', JSON.stringify(r.json?.ticket?.avaliacao));
 check('o comentário não aparece em lugar nenhum da resposta', !String(r.raw).includes('SENTINELA-COMENTARIO'));
 
 // ── o painel não forja nem apaga avaliação
 const admin = await login();
-r = await chamar('PATCH', { token: admin, body: { id: OS.TIPOS[0], updates: { avaliacao: { resolveu: true, comentario: 'forjada' }, priority: 'Alta' } } });
+r = await chamar('PATCH', { token: admin, body: { id: OS.TIPOS[0], updates: { avaliacao: { nota: 4, resolveu: true, comentario: 'forjada' }, priority: 'Alta' } } });
 check('Admin mandando `avaliacao` pelo painel: o campo é descartado', !(await ler(OS.TIPOS[0])).avaliacao, `HTTP ${r.status}`);
 
 // ── reabrir apaga a avaliação daquele encerramento

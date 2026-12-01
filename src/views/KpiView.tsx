@@ -45,7 +45,11 @@ import { repairMojibake } from '../utils/text';
 import { bloqueioParaAvancar } from '../utils/statusChangeGuard';
 import { activeSuspension } from '../utils/agenda';
 import { suspensaVigente } from '../../api/_lib/estadoDaOs.js';
-import { lerMarcos } from '../utils/marcos';
+import { lerMarcos } from '../utils/marcos';
+
+/** "4,3" — uma casa, vírgula: a nota média como se lê no Brasil. */
+const formatarNota = (valor: number) =>
+  valor.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 
 /**
  * Rótulo de barra de DINHEIRO. `compactChartValue` arredonda para o milhar mais
@@ -932,17 +936,33 @@ export function KpiView() {
                 {/* Substitui "Aceite final pendente": aquele status saiu do caminho com as
                     seis etapas, e o card contava zero para sempre. A avaliação vem pelo
                     link do e-mail de encerramento — prova quem tinha o link, não a pessoa. */}
+                {/* Nota média (1 a 5) só sobre quem deu nota: avaliação de antes das notas
+                    (01/12/2026) conta no "resolveu", não na média. */}
                 <div className="text-2xl font-medium text-roman-text-main mb-1">
-                  {avaliacoes.avaliadas === 0 ? '—' : `${Math.round((avaliacoes.resolveram / avaliacoes.avaliadas) * 100)}%`}
+                  {avaliacoes.notaMedia === null ? '—' : `${formatarNota(avaliacoes.notaMedia)} de 5`}
                 </div>
                 <div className="text-sm text-roman-text-sub">
                   {avaliacoes.avaliadas === 0
-                    ? `Nenhuma avaliação das ${avaliacoes.encerradas} OS encerradas no período`
-                    : `resolveram, em ${avaliacoes.avaliadas} ${avaliacoes.avaliadas === 1 ? "avaliação" : "avaliações"} de ${avaliacoes.encerradas} OS encerradas`}
+                    ? `Nenhuma avaliação ${avaliacoes.encerradas === 1 ? 'da 1 OS encerrada' : `das ${avaliacoes.encerradas} OS encerradas`} no período`
+                    : `${Math.round((avaliacoes.resolveram / avaliacoes.avaliadas) * 100)}% resolveram · ${avaliacoes.avaliadas} ${avaliacoes.avaliadas === 1 ? 'avaliação' : 'avaliações'} de ${avaliacoes.encerradas} ${avaliacoes.encerradas === 1 ? 'OS encerrada' : 'OS encerradas'}`}
                 </div>
+                {avaliacoes.aspectos.some(aspecto => aspecto.media !== null) && (
+                  <dl className="mt-3 space-y-1 text-xs">
+                    {avaliacoes.aspectos
+                      .filter(aspecto => aspecto.media !== null)
+                      .map(aspecto => (
+                        <div key={aspecto.chave} className="flex justify-between gap-3">
+                          <dt className="text-roman-text-sub">{aspecto.rotulo}</dt>
+                          <dd className="font-medium text-roman-text-main" title={`${aspecto.respostas} ${aspecto.respostas === 1 ? 'resposta' : 'respostas'}`}>
+                            {formatarNota(aspecto.media as number)}
+                          </dd>
+                        </div>
+                      ))}
+                  </dl>
+                )}
                 {avaliacoes.naoResolveram > 0 && (
                   <div className="mt-3 flex items-center gap-2 text-xs font-medium text-roman-danger bg-roman-danger/12 w-fit px-2 py-1 rounded-sm border border-roman-danger/35">
-                    {avaliacoes.naoResolveram} disseram que não resolveu
+                    {avaliacoes.naoResolveram} {avaliacoes.naoResolveram === 1 ? 'disse' : 'disseram'} que não resolveu
                   </div>
                 )}
               </div>
