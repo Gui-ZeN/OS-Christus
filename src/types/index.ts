@@ -17,7 +17,7 @@ export type {
   SuspensionReason,
 };
 
-export type ViewState = 'revisao-semanal' | 'confirmar-visita' | 'landing' | 'login' | 'password-reset' | 'home' | 'today' | 'inbox' | 'os-board' | 'users' | 'kpi' | 'settings' | 'tracking' | 'public-form' | 'finance' | 'email-health' | 'audit-logs';
+export type ViewState = 'avaliar' | 'revisao-semanal' | 'confirmar-visita' | 'landing' | 'login' | 'password-reset' | 'home' | 'today' | 'inbox' | 'os-board' | 'users' | 'kpi' | 'settings' | 'tracking' | 'public-form' | 'finance' | 'email-health' | 'audit-logs';
 
 /**
  * Filtros do quadro de Gestão. Vivem no contexto (e não em `useState` da view)
@@ -439,6 +439,8 @@ export interface Ticket {
     comentario?: string;
     em: Date | string | null;
   };
+  /** Link próprio da avaliação; só vem na página de acompanhamento, e só para OS encerrada sem avaliação. */
+  avaliacaoToken?: string;
 
   // ——— agenda operacional (versão nova) ———
   /**

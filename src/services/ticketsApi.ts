@@ -399,14 +399,30 @@ export async function patchTrackingTicketInApi(trackingToken: string, updates: P
   await expectApiJson(response, 'Falha ao atualizar ticket por acompanhamento.');
 }
 
-export async function postTrackingEvaluationInApi(
-  trackingToken: string,
+/** O que a página do link de avaliação recebe — só o mínimo, sem a OS (01/12/2026). */
+export type AvaliacaoPeloLink = {
+  id: string;
+  subject: string;
+  sede: string;
+  encerrada: boolean;
+  avaliada: boolean;
+  podeAvaliar: boolean;
+};
+
+export async function buscarAvaliacaoPeloLink(avaliacaoToken: string): Promise<AvaliacaoPeloLink> {
+  const response = await fetch(`/api/tickets?avaliar=${encodeURIComponent(avaliacaoToken)}`, { cache: 'no-store' });
+  const json = await expectApiJson<{ ok: boolean; avaliacao: AvaliacaoPeloLink }>(response, 'Não foi possível abrir a avaliação.');
+  return json.avaliacao;
+}
+
+export async function enviarAvaliacaoPeloLink(
+  avaliacaoToken: string,
   avaliacao: { nota: number; resolveu: boolean; aspectos: Record<string, number>; comentario: string }
 ) {
   const response = await fetch('/api/tickets', {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ trackingToken, avaliacao }),
+    body: JSON.stringify({ avaliacaoToken, avaliacao }),
   });
   await expectApiJson(response, 'Falha ao enviar a avaliação.');
 }

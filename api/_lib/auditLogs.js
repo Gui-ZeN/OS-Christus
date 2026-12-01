@@ -12,6 +12,8 @@ const AUDIT_MAX_BYTES = 400 * 1024;
 function compactAuditSnapshot(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
   const compact = { ...value };
+  // O link de avaliação dá escrita a quem o tiver: não vai para o log (01/12/2026).
+  delete compact.avaliacaoToken;
   if (Array.isArray(compact.history) && compact.history.length > AUDIT_HISTORY_KEEP) {
     // Mantém a FORMA (array) — o AuditLogsView lê campos escalares, não o history,
     // então truncar não quebra a UI e ainda captura a mudança recente.

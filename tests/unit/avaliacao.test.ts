@@ -60,7 +60,7 @@ describe('o que vem do cliente', () => {
 describe('texto no histórico', () => {
   it('traz nota, veredito, aspectos respondidos e comentário', () => {
     expect(textoDaAvaliacao({ nota: 5, resolveu: true, aspectos: {}, comentario: '' })).toBe(
-      'Avaliação do solicitante: nota 5/5. O problema foi resolvido.'
+      'Avaliação pelo link: nota 5/5. O problema foi resolvido.'
     );
     const texto = textoDaAvaliacao({ nota: 2, resolveu: false, aspectos: { prazo: 1 }, comentario: 'voltou a vazar' });
     expect(texto).toContain('nota 2/5. O problema NÃO foi resolvido.');

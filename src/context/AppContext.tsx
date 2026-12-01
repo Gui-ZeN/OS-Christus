@@ -39,6 +39,7 @@ interface AppContextType {
   trackingTicketToken: string | null;
   tokenDeConfirmacaoDaVisita: string | null;
   tokenDaRevisaoSemanal: string | null;
+  tokenDeAvaliacao: string | null;
   setTrackingTicketToken: (token: string | null) => void;
   inboxFilter: InboxFilter;
   osBoardFilter: OsBoardFilter;
@@ -193,6 +194,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [trackingTicketToken, setTrackingTicketToken] = useState<string | null>(null);
   const [tokenDeConfirmacaoDaVisita, setTokenDeConfirmacaoDaVisita] = useState<string | null>(null);
   const [tokenDaRevisaoSemanal, setTokenDaRevisaoSemanal] = useState<string | null>(null);
+  const [tokenDeAvaliacao, setTokenDeAvaliacao] = useState<string | null>(null);
   const [inboxFilter, setInboxFilterState] = useState<InboxFilter>(DEFAULT_FILTER);
   const [osBoardFilter, setOsBoardFilter] = useState<OsBoardFilter>(DEFAULT_OS_BOARD_FILTER);
   const [allTickets, setAllTickets] = useState<Ticket[]>([]);
@@ -650,6 +652,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
       return;
     }
 
+    // O link da avaliação (01/12/2026): sem login, sem menu, sem a OS.
+    const tokenDaAvaliacao = params.get('avaliar');
+    if (tokenDaAvaliacao) {
+      setTokenDeAvaliacao(tokenDaAvaliacao);
+      setCurrentView('avaliar');
+      return;
+    }
+
     const tokenDeConfirmacao = params.get('confirmar');
     if (tokenDeConfirmacao) {
       setTokenDeConfirmacaoDaVisita(tokenDeConfirmacao);
@@ -829,6 +839,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         trackingTicketToken,
         tokenDeConfirmacaoDaVisita,
         tokenDaRevisaoSemanal,
+        tokenDeAvaliacao,
         setTrackingTicketToken,
         inboxFilter,
         setInboxFilter,

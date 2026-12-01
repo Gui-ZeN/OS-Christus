@@ -32,6 +32,7 @@ import { canUserAccessTicket, readAccessibleTickets, readTerritoryCatalog, readT
 import { buildListaPdf, descreverRecorte } from './_lib/listaPdf.js';
 import { isPublicTrackingHistoryEntry } from './_lib/historicoPublico.js';
 import { lerAvaliacao, podeAvaliar, textoDaAvaliacao } from './_lib/avaliacao.js';
+import { garantirTokenDeAvaliacao, tokenDeAvaliacaoValido } from './_lib/linkDeAvaliacao.js';
 import {
   boundEmbeddedHistory,
   copyTicketHistoryToSubcollection,
@@ -57,6 +58,9 @@ import { pinServerOnlyAttachmentFields } from './_lib/attachmentAccess.js';
 import { notificationTtlAt } from './_lib/notificationState.js';
 import { handleResumoExecutivo } from './_lib/resumoExecutivo.js';
 import { MENSAGEM_DE_LINK_EXPIRADO, acompanhamentoExpirado } from './_lib/validadeDoAcompanhamento.js';
+
+const MENSAGEM_DE_AVALIACAO_EXPIRADA =
+  'Este link de avaliação expirou: a OS foi encerrada há mais de 30 dias.';
 import { resolverDataDaEtapa } from './_lib/dataDaEtapa.js';
 // A rota /api/report-pdf vive AQUI (relatório gerencial DAS OS). Limite de 12
 // Serverless Functions no plano Hobby: o vercel.json reescreve /api/report-pdf ->
@@ -256,16 +260,9 @@ function sanitizeTicketForPublicTracking(ticket) {
     preliminaryActions,
     closureChecklist,
     executionProgress,
-    // Só a nota, o veredito e a data: comentário e aspectos ficam com a equipe. O link
-    // é encaminhável e chega a quem está em cópia.
-    avaliacao:
-      ticket.avaliacao && typeof ticket.avaliacao.resolveu === 'boolean'
-        ? {
-            resolveu: ticket.avaliacao.resolveu,
-            nota: Number.isInteger(ticket.avaliacao.nota) ? ticket.avaliacao.nota : null,
-            em: ticket.avaliacao.em ?? null,
-          }
-        : null,
+    // Só QUE houve avaliação: o link de acompanhamento é encaminhável e chega a quem está
+    // em cópia, e a nota é de quem avaliou (seguranca, 01/12/2026).
+    avaliacao: ticket.avaliacao ? { em: ticket.avaliacao.em ?? null } : null,
     history,
   };
 }
@@ -1651,6 +1648,7 @@ async function handleRevisaoSemanal(req, res) {
             extrasDoDesfazer.closedAt = null;
             extrasDoDesfazer.closedRegisteredAt = null;
             extrasDoDesfazer.avaliacao = null;
+            extrasDoDesfazer.avaliacaoToken = null;
           }
         }
         await ref.update({
@@ -1691,6 +1689,7 @@ async function handleRevisaoSemanal(req, res) {
           extras.closedAt = null;
           extras.closedRegisteredAt = null;
           extras.avaliacao = null;
+          extras.avaliacaoToken = null;
         }
         const marcos = addStageMarco(ticket.marcos, efeito.status, agora);
         if (marcos) extras.marcos = marcos;
@@ -1766,6 +1765,42 @@ export default async function handler(req, res) {
     const col = db.collection('tickets');
 
     if (req.method === 'GET') {
+      /**
+       * A PÁGINA DO LINK DE AVALIAÇÃO (01/12/2026): o mínimo para o formulário — sem
+       * solicitante, e-mails, histórico, anexos ou valores. Lista fechada, campo a campo.
+       */
+      if (req.query?.avaliar !== undefined) {
+        await enforceRateLimit(req, {
+          bucket: 'avaliacao-get',
+          limit: 60,
+          windowMs: 5 * 60 * 1000,
+          message: 'Muitas consultas. Aguarde alguns instantes e tente novamente.',
+        });
+        if (!tokenDeAvaliacaoValido(req.query.avaliar)) {
+          return sendJson(res, 404, { ok: false, error: 'Link de avaliação não encontrado.' });
+        }
+        const snapDaAvaliacao = await col.where('avaliacaoToken', '==', req.query.avaliar).limit(1).get();
+        if (snapDaAvaliacao.empty) {
+          return sendJson(res, 404, { ok: false, error: 'Link de avaliação não encontrado.' });
+        }
+        const docDaAvaliacao = snapDaAvaliacao.docs[0];
+        const dados = docDaAvaliacao.data() || {};
+        if (acompanhamentoExpirado(dados)) {
+          return sendJson(res, 410, { ok: false, error: MENSAGEM_DE_AVALIACAO_EXPIRADA });
+        }
+        return sendJson(res, 200, {
+          ok: true,
+          avaliacao: {
+            id: docDaAvaliacao.id,
+            subject: String(dados.subject || ''),
+            sede: String(dados.sede || ''),
+            encerrada: dados.status === TICKET_STATUS.CLOSED,
+            avaliada: Boolean(dados.avaliacao),
+            podeAvaliar: podeAvaliar(dados),
+          },
+        });
+      }
+
       const trackingToken = String(req.query?.tracking || '').trim();
       if (trackingToken) {
         // Rate-limit por IP no acompanhamento público. O token tem 64 bits (brute
@@ -1792,6 +1827,12 @@ export default async function handler(req, res) {
           ...trackingDoc.data(),
         }, trackingDoc.ref);
         const ticket = sanitizeTicketForPublicTracking(serializeTicketForApi(hydratedTicket));
+        // O botão "Avaliar o serviço" (01/12/2026): o token só sai aqui quando a OS está
+        // encerrada e sem avaliação — é o caminho de quem recebeu o e-mail antigo.
+        if (podeAvaliar(trackingDoc.data())) {
+          const tokenDeAvaliacao = await garantirTokenDeAvaliacao(db, trackingDoc.ref, trackingDoc.data());
+          if (tokenDeAvaliacao) ticket.avaliacaoToken = tokenDeAvaliacao;
+        }
         const procurement = await readPublicTrackingProcurement(trackingDoc.ref);
 
         return sendJson(res, 200, { ok: true, ticket, procurement });
@@ -2010,6 +2051,121 @@ export default async function handler(req, res) {
         return sendJson(res, 400, { ok: false, error: 'updates são obrigatórios.' });
       }
 
+      /**
+       * AVALIAÇÃO PELO LINK PRÓPRIO (01/12/2026). Ver avaliacao.js e linkDeAvaliacao.js.
+       *
+       * SOZINHA: com o token de acompanhamento, `updates` ou mensagem junto, a ordem
+       * dos `if` decidiria qual ação roda.
+       */
+      if (body?.avaliacaoToken !== undefined) {
+        if (
+          body.trackingToken !== undefined ||
+          body.updates !== undefined ||
+          body.publicMessage !== undefined ||
+          body.historyTimeEdit !== undefined
+        ) {
+          return sendJson(res, 400, { ok: false, error: 'Envie a avaliação sozinha.' });
+        }
+        await enforceRateLimit(req, {
+          bucket: 'avaliacao-patch',
+          limit: 30,
+          windowMs: 10 * 60 * 1000,
+        });
+        // Formato conferido ANTES de consultar; inexistente e malformado respondem igual.
+        if (!tokenDeAvaliacaoValido(body.avaliacaoToken)) {
+          return sendJson(res, 404, { ok: false, error: 'Link de avaliação não encontrado.' });
+        }
+        const lida = lerAvaliacao(body.avaliacao);
+        if (lida.erro) {
+          return sendJson(res, 400, { ok: false, error: lida.erro });
+        }
+        const snapDaAvaliacao = await col.where('avaliacaoToken', '==', body.avaliacaoToken).limit(1).get();
+        if (snapDaAvaliacao.empty) {
+          return sendJson(res, 404, { ok: false, error: 'Link de avaliação não encontrado.' });
+        }
+        const docDaAvaliacao = snapDaAvaliacao.docs[0];
+        if (acompanhamentoExpirado(docDaAvaliacao.data() || {})) {
+          return sendJson(res, 410, { ok: false, error: MENSAGEM_DE_AVALIACAO_EXPIRADA });
+        }
+
+          // Status e "uma vez só" relidos DENTRO da transação: a OS pode ter sido
+          // reaberta, ou outra aba ter avaliado, entre a busca pelo token e aqui.
+          const resultado = await db.runTransaction(async tx => {
+            const snap = await tx.get(docDaAvaliacao.ref);
+            const data = snap.data() || {};
+            // O link ainda é o desta OS? Reaberta e reencerrada entre a busca e aqui, o
+            // token mudou — e o do encerramento anterior não pode avaliar o novo.
+            if (data.avaliacaoToken !== body.avaliacaoToken) return { linkTrocado: true };
+            if (data.avaliacao) return { jaAvaliada: true };
+            if (!podeAvaliar(data)) return { naoPode: true };
+            const agora = new Date();
+            // Objeto montado aqui: do cliente só passam nota, resolveu, aspectos e comentario.
+            const avaliacao = {
+              nota: lida.avaliacao.nota,
+              resolveu: lida.avaliacao.resolveu,
+              aspectos: lida.avaliacao.aspectos,
+              comentario: lida.avaliacao.comentario,
+              em: agora,
+            };
+            // Entrada INTERNA: o comentário é para a equipe, não para quem tiver o link.
+            // ⚠️ `internal`, não `system`: system vira pílula de UMA linha cortada, e o
+            // texto passa por `cleanForwardedMessageText`, que apaga linha começando com
+            // "Para:", "Data:"… — a equipe lia 70 dos 500 caracteres (auditoria, 30/11).
+            const entrada = {
+              id: `avaliacao-${randomUUID()}`,
+              type: 'internal',
+              // Quem avaliou é quem tinha o link — a lista do encerramento é editável, então
+              // atribuir ao solicitante seria autoria falsa.
+              sender: 'Avaliação pelo link',
+              time: agora,
+              text: textoDaAvaliacao(avaliacao),
+              visibility: 'internal',
+            };
+            const history = boundEmbeddedHistory(
+              [...(Array.isArray(data.history) ? data.history : []), entrada],
+              data.historySubcollectionReady === true
+            );
+            writeTicketHistoryEntries(tx, docDaAvaliacao.ref, [entrada]);
+            tx.set(docDaAvaliacao.ref, { avaliacao, history, updatedAt: agora }, { merge: true });
+            if (!avaliacao.resolveu) {
+              // Na MESMA transação: depois dela, uma falha no aviso perdia o "não
+              // resolveu" para sempre — reenviar dá 409. Só o título, sem o comentário:
+              // quem for ler abre a OS, com o escopo dela; o `ticketId` prende ao território.
+              tx.set(db.collection('notifications').doc(), {
+                type: 'requester-evaluation',
+                ticketId: docDaAvaliacao.id,
+                title: `${docDaAvaliacao.id}: a avaliação diz que o serviço não resolveu`,
+                body: '',
+                audienceRoles: ['Admin', 'Gestor'],
+                read: false,
+                createdAt: agora,
+                updatedAt: agora,
+                ttlAt: notificationTtlAt(),
+              });
+            }
+            return { before: data, avaliacao };
+          });
+
+          if (resultado.linkTrocado) {
+            return sendJson(res, 404, { ok: false, error: 'Link de avaliação não encontrado.' });
+          }
+          if (resultado.jaAvaliada) {
+            return sendJson(res, 409, { ok: false, error: 'Esta OS já foi avaliada.' });
+          }
+          if (resultado.naoPode) {
+            return sendJson(res, 409, { ok: false, error: 'Só dá para avaliar uma OS encerrada.' });
+          }
+          await writeAuditLog({
+            actor: 'link-de-avaliacao',
+            action: 'tickets.avaliacao',
+            entity: 'ticket',
+            entityId: docDaAvaliacao.id,
+            before: resultado.before,
+            after: { ...resultado.before, avaliacao: resultado.avaliacao },
+          });
+          return sendJson(res, 200, { ok: true });
+      }
+
       if (body?.trackingToken) {
         const trackingToken = String(body.trackingToken || '').trim();
         if (!trackingToken) {
@@ -2034,89 +2190,10 @@ export default async function handler(req, res) {
         if (acompanhamentoExpirado(beforeData)) {
           return sendJson(res, 410, { ok: false, error: MENSAGEM_DE_LINK_EXPIRADO });
         }
-        /**
-         * AVALIAÇÃO DO SOLICITANTE, depois de encerrar (30/11/2026). Ver avaliacao.js.
-         *
-         * Vem ANTES dos outros ramos e SOZINHA: com `updates` ou mensagem junto, a
-         * ordem dos `if` decidiria qual ação roda.
-         */
+        // A avaliação saiu daqui (01/12/2026): vai pelo link próprio (`avaliacaoToken`),
+        // que não abre a OS. Quem tem o acompanhamento vê um botão que leva a ele.
         if (body?.avaliacao !== undefined) {
-          if (body.updates !== undefined || body.publicMessage !== undefined || body.historyTimeEdit !== undefined) {
-            return sendJson(res, 400, { ok: false, error: 'Envie a avaliação sozinha.' });
-          }
-          const lida = lerAvaliacao(body.avaliacao);
-          if (lida.erro) {
-            return sendJson(res, 400, { ok: false, error: lida.erro });
-          }
-
-          // Status e "uma vez só" relidos DENTRO da transação: a OS pode ter sido
-          // reaberta, ou outra aba ter avaliado, entre a busca pelo token e aqui.
-          const resultado = await db.runTransaction(async tx => {
-            const snap = await tx.get(trackingDoc.ref);
-            const data = snap.data() || {};
-            if (data.avaliacao) return { jaAvaliada: true };
-            if (!podeAvaliar(data)) return { naoPode: true };
-            const agora = new Date();
-            // Objeto montado aqui: do cliente só passam nota, resolveu, aspectos e comentario.
-            const avaliacao = {
-              nota: lida.avaliacao.nota,
-              resolveu: lida.avaliacao.resolveu,
-              aspectos: lida.avaliacao.aspectos,
-              comentario: lida.avaliacao.comentario,
-              em: agora,
-            };
-            // Entrada INTERNA: o comentário é para a equipe, não para quem tiver o link.
-            // ⚠️ `internal`, não `system`: system vira pílula de UMA linha cortada, e o
-            // texto passa por `cleanForwardedMessageText`, que apaga linha começando com
-            // "Para:", "Data:"… — a equipe lia 70 dos 500 caracteres (auditoria, 30/11).
-            const entrada = {
-              id: `avaliacao-${randomUUID()}`,
-              type: 'internal',
-              sender: String(data.requester || '').trim() || 'Solicitante',
-              time: agora,
-              text: textoDaAvaliacao(avaliacao),
-              visibility: 'internal',
-            };
-            const history = boundEmbeddedHistory(
-              [...(Array.isArray(data.history) ? data.history : []), entrada],
-              data.historySubcollectionReady === true
-            );
-            writeTicketHistoryEntries(tx, trackingDoc.ref, [entrada]);
-            tx.set(trackingDoc.ref, { avaliacao, history, updatedAt: agora }, { merge: true });
-            if (!avaliacao.resolveu) {
-              // Na MESMA transação: depois dela, uma falha no aviso perdia o "não
-              // resolveu" para sempre — reenviar dá 409. Só o título, sem o comentário:
-              // quem for ler abre a OS, com o escopo dela; o `ticketId` prende ao território.
-              tx.set(db.collection('notifications').doc(), {
-                type: 'requester-evaluation',
-                ticketId: trackingDoc.id,
-                title: `${trackingDoc.id}: o solicitante disse que o serviço não resolveu`,
-                body: '',
-                audienceRoles: ['Admin', 'Gestor'],
-                read: false,
-                createdAt: agora,
-                updatedAt: agora,
-                ttlAt: notificationTtlAt(),
-              });
-            }
-            return { before: data, avaliacao };
-          });
-
-          if (resultado.jaAvaliada) {
-            return sendJson(res, 409, { ok: false, error: 'Esta OS já foi avaliada.' });
-          }
-          if (resultado.naoPode) {
-            return sendJson(res, 409, { ok: false, error: 'Só dá para avaliar uma OS encerrada.' });
-          }
-          await writeAuditLog({
-            actor: String(resultado.before.requester || 'Solicitante'),
-            action: 'tickets.tracking.avaliacao',
-            entity: 'ticket',
-            entityId: trackingDoc.id,
-            before: resultado.before,
-            after: { ...resultado.before, avaliacao: resultado.avaliacao },
-          });
-          return sendJson(res, 200, { ok: true });
+          return sendJson(res, 400, { ok: false, error: 'A avaliação é feita pelo link de avaliação.' });
         }
 
         const publicMessage = String(body?.publicMessage || '').trim().slice(0, 3000);
@@ -2352,6 +2429,8 @@ export default async function handler(req, res) {
             // A avaliação era do encerramento que deixou de existir: reaberta, ela
             // seria contada no fechamento errado e esconderia os botões do próximo.
             payload.avaliacao = null;
+            // E o link também: quem recebeu o do 1º encerramento não avalia o próximo.
+            payload.avaliacaoToken = null;
           }
 
           // O marco PERMANENTE da etapa, ao lado do relógio que é sobrescrito.

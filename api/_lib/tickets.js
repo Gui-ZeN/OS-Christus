@@ -214,6 +214,8 @@ export function serializeTicketForApi(ticket) {
           )
         : null,
     followUpRequestedAt: serializeDate(ticket.followUpRequestedAt),
+    // O link de avaliação é do e-mail e do botão público; o painel não precisa dele.
+    avaliacaoToken: undefined,
     // Mesma armadilha: a data da avaliação é Timestamp no banco.
     avaliacao:
       ticket.avaliacao && typeof ticket.avaliacao === 'object'

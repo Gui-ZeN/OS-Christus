@@ -4,12 +4,9 @@ import { TICKET_STATUS, type TicketStatus } from '../constants/ticketStatus';
 import { isTicketOpen } from '../constants/ticketLifecycle';
 import { useApp } from '../context/AppContext';
 import { fetchCatalog, type CatalogSite } from '../services/catalogApi';
-import { ASPECTOS_DA_AVALIACAO, LIMITE_DO_COMENTARIO, podeAvaliar } from '../../api/_lib/avaliacao.js';
-import { Estrelas } from '../components/ui/Estrelas';
 import {
   fetchTrackingDetailsFromApi,
   patchTrackingTicketInApi,
-  postTrackingEvaluationInApi,
   postTrackingMessageInApi,
 } from '../services/ticketsApi';
 import type { HistoryItem, Ticket } from '../types';
@@ -457,12 +454,6 @@ export function TrackingView({ ticketToken, onBack }: TrackingViewProps) {
   const [publicMessage, setPublicMessage] = useState('');
   const [isSubmittingMessage, setIsSubmittingMessage] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
-  const [nota, setNota] = useState<number | null>(null);
-  const [resolveu, setResolveu] = useState<boolean | null>(null);
-  const [aspectos, setAspectos] = useState<Record<string, number>>({});
-  const [comentario, setComentario] = useState('');
-  const [isSubmittingAvaliacao, setIsSubmittingAvaliacao] = useState(false);
-  const [erroDaAvaliacao, setErroDaAvaliacao] = useState<string | null>(null);
 
   useEffect(() => {
     latestTicketsRef.current = tickets;
@@ -572,32 +563,6 @@ export function TrackingView({ ticketToken, onBack }: TrackingViewProps) {
       window.setTimeout(() => setFeedback(null), 5000);
     } finally {
       setIsSubmittingValidation(false);
-    }
-  };
-
-  const handleAvaliacao = async () => {
-    if (!ticket || nota === null || resolveu === null || isSubmittingAvaliacao) return;
-    setIsSubmittingAvaliacao(true);
-    setErroDaAvaliacao(null);
-    try {
-      await postTrackingEvaluationInApi(ticket.trackingToken, { nota, resolveu, aspectos, comentario: comentario.trim() });
-      const refreshed = await fetchTrackingDetailsFromApi(ticket.trackingToken);
-      setTicket(refreshed.ticket);
-    } catch (error) {
-      // 409 = já avaliada (outra aba, ou gravou e a releitura falhou): mostra o que vale.
-      if ((error as { status?: number })?.status === 409) {
-        try {
-          setTicket((await fetchTrackingDetailsFromApi(ticket.trackingToken)).ticket);
-          return;
-        } catch {
-          // cai na mensagem de erro abaixo
-        }
-      }
-      // Fica na tela até a próxima tentativa: sumir em 5 s deixava a pessoa sem saber
-      // se a avaliação foi.
-      setErroDaAvaliacao(error instanceof Error ? error.message : 'Não foi possível enviar a avaliação agora.');
-    } finally {
-      setIsSubmittingAvaliacao(false);
     }
   };
 
@@ -739,99 +704,22 @@ export function TrackingView({ ticketToken, onBack }: TrackingViewProps) {
             </div>
           )}
 
-          {(podeAvaliar(ticket) || ticket.avaliacao) && (
+          {(ticket.avaliacaoToken || ticket.avaliacao) && (
             <section aria-labelledby="titulo-avaliacao" className="mb-6 rounded-xl border border-roman-border bg-roman-bg/70 p-4">
               <h2 id="titulo-avaliacao" className="text-sm font-medium text-roman-text-main">Avaliação do serviço</h2>
               {ticket.avaliacao ? (
-                <p className="mt-1 text-sm text-roman-text-sub">
-                  Obrigado.{' '}
-                  {ticket.avaliacao.nota ? `Você deu nota ${ticket.avaliacao.nota} de 5 e disse que o problema ` : 'Você disse que o problema '}
-                  {ticket.avaliacao.resolveu ? 'foi resolvido' : 'não foi resolvido'}.
-                </p>
+                <p className="mt-1 text-sm text-roman-text-sub">Avaliação recebida. Obrigado.</p>
               ) : (
                 <>
+                  {/* O formulário mora no link próprio (01/12/2026). Este botão é o caminho
+                      de quem recebeu o e-mail antigo, com o link de acompanhamento. */}
                   <p className="mt-1 text-sm text-roman-text-sub">A OS foi encerrada. Conte como foi — leva menos de um minuto.</p>
-
-                  <div className="mt-4 text-sm font-medium text-roman-text-main">Como foi o serviço?</div>
-                  <Estrelas rotulo="Nota do serviço, de 1 a 5" valor={nota} aoMudar={setNota} desabilitado={isSubmittingAvaliacao} obrigatorio />
-
-                  <div className="mt-4 text-sm font-medium text-roman-text-main">O problema foi resolvido?</div>
-                  <div className="mt-2 flex flex-wrap gap-2" role="group" aria-label="O problema foi resolvido?">
-                    {([
-                      [true, 'Sim'],
-                      [false, 'Não'],
-                    ] as const).map(([valor, rotulo]) => (
-                      <button
-                        key={rotulo}
-                        type="button"
-                        aria-pressed={resolveu === valor}
-                        onClick={() => setResolveu(valor)}
-                        disabled={isSubmittingAvaliacao}
-                        className={`min-w-20 rounded-full border px-4 py-2 text-sm font-medium transition-colors ${
-                          resolveu === valor
-                            ? 'border-roman-sidebar bg-roman-sidebar text-white'
-                            : 'border-roman-border bg-roman-surface text-roman-text-sub hover:text-roman-text-main'
-                        }`}
-                      >
-                        {rotulo}
-                      </button>
-                    ))}
-                  </div>
-
-                  <div className="mt-5 text-sm font-medium text-roman-text-main">
-                    Avalie também <span className="font-normal text-roman-text-sub">(opcional)</span>
-                  </div>
-                  <div className="mt-1 divide-y divide-roman-border/60">
-                    {ASPECTOS_DA_AVALIACAO.map(([chave, rotulo]) => (
-                      <div key={chave} className="flex flex-col py-1 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
-                        <span className="text-sm text-roman-text-sub">{rotulo}</span>
-                        <Estrelas
-                          rotulo={`${rotulo}, de 1 a 5`}
-                          valor={aspectos[chave] ?? null}
-                          aoMudar={valor =>
-                            setAspectos(atual => {
-                              const { [chave]: _, ...resto } = atual;
-                              return valor === null ? resto : { ...resto, [chave]: valor };
-                            })
-                          }
-                          desabilitado={isSubmittingAvaliacao}
-                          tamanho={20}
-                          limpavel
-                        />
-                      </div>
-                    ))}
-                  </div>
-
-                  <label htmlFor="comentario-avaliacao" className="mt-4 block text-sm text-roman-text-main">
-                    {resolveu === false ? 'O que faltou? (opcional)' : 'Quer deixar um comentário? (opcional)'}
-                  </label>
-                  <textarea
-                    id="comentario-avaliacao"
-                    value={comentario}
-                    onChange={event => setComentario(event.target.value)}
-                    maxLength={LIMITE_DO_COMENTARIO}
-                    className="mt-2 min-h-20 w-full resize-y rounded-xl border border-roman-border bg-roman-surface px-3 py-2 text-sm text-roman-text-main outline-none focus:border-roman-primary"
-                    disabled={isSubmittingAvaliacao}
-                  />
-                  <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
-                    <span className="text-xs text-roman-text-sub">
-                      {nota === null || resolveu === null
-                        ? 'Dê a nota e diga se o problema foi resolvido para enviar.'
-                        : `${comentario.length}/${LIMITE_DO_COMENTARIO}`}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => void handleAvaliacao()}
-                      disabled={isSubmittingAvaliacao || nota === null || resolveu === null}
-                      className="inline-flex items-center gap-2 rounded-full bg-roman-sidebar px-4 py-2 text-sm font-medium text-white hover:text-roman-on-primary transition-colors hover:bg-roman-primary-hover disabled:opacity-50"
-                    >
-                      {isSubmittingAvaliacao && <Loader2 size={14} className="animate-spin" />}
-                      Enviar avaliação
-                    </button>
-                  </div>
-                  {erroDaAvaliacao && (
-                    <p role="alert" className="mt-2 text-sm text-roman-danger">{erroDaAvaliacao}</p>
-                  )}
+                  <a
+                    href={`/?avaliar=${encodeURIComponent(ticket.avaliacaoToken || '')}`}
+                    className="mt-3 inline-flex items-center gap-2 rounded-full bg-roman-sidebar px-4 py-2 text-sm font-medium text-white hover:text-roman-on-primary transition-colors hover:bg-roman-primary-hover"
+                  >
+                    Avaliar o serviço
+                  </a>
                 </>
               )}
             </section>

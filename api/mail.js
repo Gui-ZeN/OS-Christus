@@ -66,6 +66,7 @@ import {
   mergeEmailLists,
   parseEmailList,
 } from './_lib/email.js';
+import { garantirTokenDeAvaliacao, linkDeAvaliacao } from './_lib/linkDeAvaliacao.js';
 import { toDateOrNull } from './_lib/dates.js';
 import {
   claimEmailOutbox,
@@ -1727,7 +1728,7 @@ async function handleSend(req, res) {
     const trigger = body.trigger ? String(body.trigger) : null;
     let templateData = body.templateData && typeof body.templateData === 'object' ? body.templateData : {};
     let variables = body.variables && typeof body.variables === 'object' ? body.variables : {};
-    const trackingToken = body.trackingToken ? String(body.trackingToken) : null;
+    let trackingToken = body.trackingToken ? String(body.trackingToken) : null;
     const skipThread = body.skipThread === true;
     const internalCopy = body.internalCopy === true;
     const allowThreadRecipientFallback = body.allowThreadRecipientFallback !== false;
@@ -1749,10 +1750,12 @@ async function handleSend(req, res) {
       trigger === 'EMAIL-NOVA-OS' &&
       (await canSendPublicCreationEmail(db, ticketId, firstEmail(toEmailInput) || '', internalCopy));
 
+    let quemEnvia = null;
     if (!isPublicCreationEmail) {
       const user = automatedOutboxDelivery
         ? null
         : preauthenticatedUser || await requireAuthenticatedUser(req);
+      quemEnvia = user;
       // Perfis não-Admin só disparam e-mail de OS dentro do seu escopo
       // territorial — evita usar o remetente corporativo como relay para OS de
       // outra região (texto/destinatário controlados pelo chamador).
@@ -1765,6 +1768,49 @@ async function handleSend(req, res) {
           return sendJson(res, 403, { ok: false, error: 'Sem acesso a esta OS.' });
         }
       }
+    }
+
+    /**
+     * ⚠️ O E-MAIL DE ENCERRAMENTO É MONTADO AQUI (01/12/2026).
+     *
+     * Ele vai para a lista que quem encerra escolhe — às vezes não é o solicitante — e
+     * leva o link próprio da avaliação, que abre só o formulário. Trocar só o botão não
+     * bastava: o link de acompanhamento também saía no cabeçalho `X-OS-Tracking-Token`,
+     * em `{{tracking.url}}` do modelo editável e no html que o cliente manda. Então,
+     * para este gatilho, o conteúdo do cliente não vale e o token de acompanhamento sai.
+     *
+     * O link só nasce para Admin ou Gestor e com a OS Encerrada (relido aqui). Fora
+     * disso o e-mail sai sem botão — nunca com o link de acompanhamento.
+     */
+    let linkDoEncerramento = null;
+    // `.trim()` como o que escolhe o modelo: com espaço sobrando, o modelo seria o de
+    // encerramento e a trava não valeria (seguranca, 01/12/2026).
+    if (String(trigger || '').trim() === 'EMAIL-OS-ENCERRADA' && !isPublicCreationEmail && !internalCopy) {
+      html = '';
+      text = '';
+      trackingToken = null;
+      let link = null;
+      const podeGerar =
+        quemEnvia &&
+        (quemEnvia.role === 'Admin' || quemEnvia.role === 'Gestor') &&
+        ticketDataForSend?.status === 'Encerrada';
+      if (podeGerar) {
+        const token = await garantirTokenDeAvaliacao(db, ticketSnapForSend.ref, ticketDataForSend);
+        link = token ? linkDeAvaliacao(token) : null;
+        linkDoEncerramento = link;
+      }
+      variables = { ...variables, tracking: { url: link || '' } };
+      templateData = {
+        ...templateData,
+        // Corpo vindo do cliente também não vale neste e-mail.
+        bodyText: '',
+        useBodyOnly: false,
+        ctaUrl: link,
+        ctaLabel: 'Avaliar o serviço',
+        intro: link
+          ? 'Sua solicitação foi concluída. Conte para a gente: o serviço resolveu?'
+          : 'Sua solicitação foi concluída.',
+      };
     }
 
     // Fluxo público (SEM autenticação): a caixa corporativa assina DKIM, então
@@ -2036,7 +2082,13 @@ async function handleSend(req, res) {
       detailCards: Array.isArray(templateData.detailCards) ? templateData.detailCards : [],
     });
 
-    const finalText = repairMojibake(personalizedBody || text || fallbackTemplate.text);
+    const textoBase = repairMojibake(personalizedBody || text || fallbackTemplate.text);
+    // O modelo de encerramento (editável) não tem `{{tracking.url}}`: sem isto, quem lê só
+    // o texto puro não recebia o link da avaliação — só o botão do HTML levava.
+    const finalText =
+      linkDoEncerramento && !textoBase.includes(linkDoEncerramento)
+        ? `${textoBase}\n\nAvalie o serviço: ${linkDoEncerramento}`
+        : textoBase;
     const finalHtml = html || fallbackTemplate.html;
 
     let sendResult;

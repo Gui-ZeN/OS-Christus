@@ -70,6 +70,7 @@ const SettingsView = lazyWithAutoRecovery(async () => ({ default: (await import(
 const TrackingView = lazyWithAutoRecovery(async () => ({ default: (await import('./views/TrackingView')).TrackingView }));
 const ConfirmacaoDaVisitaView = lazyWithAutoRecovery(() => import('./views/ConfirmacaoDaVisitaView'));
 const RevisaoSemanalView = lazyWithAutoRecovery(() => import('./views/RevisaoSemanalView'));
+const AvaliacaoView = lazyWithAutoRecovery(() => import('./views/AvaliacaoView'));
 const FinanceView = lazyWithAutoRecovery(async () => ({ default: (await import('./views/FinanceView')).FinanceView }));
 const HomeView = lazyWithAutoRecovery(async () => ({ default: (await import('./views/HomeView')).HomeView }));
 const InboxView = lazyWithAutoRecovery(async () => ({ default: (await import('./views/InboxView')).InboxView }));
@@ -96,6 +97,7 @@ export const VIEWS = {
   TRACKING: 'tracking',
   CONFIRMAR_VISITA: 'confirmar-visita',
   REVISAO_SEMANAL: 'revisao-semanal',
+  AVALIAR: 'avaliar',
   FINANCE: 'finance',
   EMAIL_HEALTH: 'email-health',
   AUDIT_LOGS: 'audit-logs',
@@ -179,6 +181,7 @@ export default function App() {
     trackingTicketToken,
     tokenDeConfirmacaoDaVisita,
     tokenDaRevisaoSemanal,
+    tokenDeAvaliacao,
     setActiveTicketId,
     tickets,
     ticketsError,
@@ -402,7 +405,7 @@ export default function App() {
   }, [currentView, navigateTo]);
 
   useEffect(() => {
-    const publicViews = new Set<ViewState>([VIEWS.LANDING, VIEWS.LOGIN, VIEWS.PASSWORD_RESET, VIEWS.PUBLIC_FORM, VIEWS.TRACKING, VIEWS.CONFIRMAR_VISITA, VIEWS.REVISAO_SEMANAL]);
+    const publicViews = new Set<ViewState>([VIEWS.LANDING, VIEWS.LOGIN, VIEWS.PASSWORD_RESET, VIEWS.PUBLIC_FORM, VIEWS.TRACKING, VIEWS.CONFIRMAR_VISITA, VIEWS.REVISAO_SEMANAL, VIEWS.AVALIAR]);
     if (authEnabled && (!authResolved || (currentUserEmail && !authorizationResolved))) {
       return;
     }
@@ -485,6 +488,14 @@ export default function App() {
     return (
       <Suspense fallback={<ViewLoader fullScreen />}>
         <PasswordResetView onBack={() => navigateTo(VIEWS.LOGIN)} />
+      </Suspense>
+    );
+  }
+
+  if (currentView === VIEWS.AVALIAR && tokenDeAvaliacao) {
+    return (
+      <Suspense fallback={<ViewLoader fullScreen />}>
+        <AvaliacaoView token={tokenDeAvaliacao} />
       </Suspense>
     );
   }

@@ -65,7 +65,7 @@ export function lerAvaliacao(bruto) {
 /** A entrada de histórico: quem lê a OS vê a avaliação na conversa. */
 export function textoDaAvaliacao({ nota, resolveu, aspectos = {}, comentario }) {
   const linhas = [
-    `Avaliação do solicitante: nota ${nota}/5. ${resolveu ? 'O problema foi resolvido.' : 'O problema NÃO foi resolvido.'}`,
+    `Avaliação pelo link: nota ${nota}/5. ${resolveu ? 'O problema foi resolvido.' : 'O problema NÃO foi resolvido.'}`,
   ];
   const detalhes = ASPECTOS_DA_AVALIACAO.filter(([chave]) => aspectos[chave]).map(
     ([chave, rotulo]) => `${rotulo}: ${aspectos[chave]}/5`

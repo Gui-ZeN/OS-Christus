@@ -3,6 +3,25 @@
 Registro consolidado das mudanças. O histórico granular (com o "porquê") está
 nas mensagens de commit; este arquivo agrupa por tema para leitura rápida.
 
+## 2026-12-01 (a avaliação ganha link próprio)
+
+O e-mail de encerramento vai para a lista que quem encerra escolhe — às vezes não é o
+solicitante. Com o link de acompanhamento, essa pessoa via a OS inteira.
+
+- Link próprio `/?avaliar=<token>` (`api/_lib/linkDeAvaliacao.js`): abre SÓ o formulário,
+  com número, sede e assunto da OS. Os dois tokens não se trocam.
+- O servidor monta o e-mail de encerramento: descarta html/texto do cliente, tira o token
+  de acompanhamento (inclusive do cabeçalho `X-OS-Tracking-Token` e de `{{tracking.url}}`) e
+  põe o link de avaliação. O link só nasce para Admin ou Gestor, com a OS Encerrada;
+  fora disso o e-mail sai sem botão.
+- Avaliar pela página de acompanhamento deixou de existir; ela mostra o botão "Avaliar o
+  serviço" (caminho de quem recebeu o e-mail antigo) e, depois, só "Avaliação recebida" —
+  sem a nota.
+- Reabrir a OS troca o link. O token não aparece no painel nem na auditoria. A avaliação
+  fica no histórico como "Avaliação pelo link" (quem avaliou tinha o link; pode não ser o
+  solicitante).
+- Testes: `avaliacao-publica.mjs` (82) e `avaliacao-link-email.mjs` (15, com Gmail falso).
+
 ## 2026-12-01 (a avaliação ganha notas)
 
 - Formulário: "Como foi o serviço?" de 1 a 5 estrelas (obrigatório), "O problema foi
