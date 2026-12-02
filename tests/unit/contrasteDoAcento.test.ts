@@ -19,7 +19,7 @@ import { join } from 'node:path';
  * claro que o rótulo branco em cima dele reprovava. São pares opostos — não
  * existe valor de azul que satisfaça os dois. Por isso `on-primary` existe.
  *
- * Este teste relê o CSS e refaz a conta nos quatro temas. Se alguém trocar um
+ * Este teste relê o CSS e refaz a conta nos temas. Se alguém trocar um
  * acento "só para ficar mais bonito", a conta quebra aqui, e não em produção.
  */
 
@@ -28,7 +28,8 @@ const CSS = readFileSync(join(process.cwd(), 'src/index.css'), 'utf8');
 /** WCAG 2.1 — 1.4.3, texto normal. A UI é densa e cheia de 11/12px. */
 const MINIMO = 4.5;
 
-const TEMAS = ['official', 'blue-orange', 'dark', 'athletico'] as const;
+// Horizonte Solar e Rubronegro saíram no remodelamento (12/2026).
+const TEMAS = ['official', 'dark'] as const;
 
 function canal(valor: number): number {
   const c = valor / 255;

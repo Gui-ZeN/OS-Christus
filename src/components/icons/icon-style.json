@@ -1,0 +1,49 @@
+{
+  "name": "sinalizacao",
+  "grid": 24,
+  "live": 20,
+  "paint": "stroke",
+  "prefix": "sv",
+  "stroke": { "width": 2.25, "linecap": "butt", "linejoin": "miter" },
+  "radius": { "outer": 1, "inner": 0.5 },
+  "tones": { "line": { "fallbackOpacity": 1 } },
+  "palette": {
+    "light": {
+      "default": { "line": "#15171A" },
+      "hover": { "line": "#15171A" },
+      "active": { "line": "#0057B8" },
+      "disabled": { "line": "#A4A7AB" }
+    },
+    "dark": {
+      "default": { "line": "#ECECE8" },
+      "hover": { "line": "#FFFFFF" },
+      "active": { "line": "#4D8DFF" },
+      "disabled": { "line": "#5A5E64" }
+    }
+  },
+  "sizes": [14, 16, 20, 24],
+  "darkMode": "class",
+  "darkSelector": ["[data-theme=\"dark\"]", "[data-tema=\"escuro\"]"],
+  "context": {
+    "font": "Barlow, 'Segoe UI', sans-serif",
+    "radius": 3,
+    "brand": "#0057B8",
+    "onBrand": "#FFFFFF",
+    "surface": "#FFFFFF",
+    "sidebar": "#F4F4F1",
+    "text": "#15171A",
+    "border": "#15171A",
+    "surfaceDark": "#1A1D21",
+    "sidebarDark": "#111315",
+    "textDark": "#ECECE8",
+    "borderDark": "#2C3036"
+  },
+  "rationale": [
+    { "decision": "line style, one tone, currentColor", "because": "the Sinalização world keeps color for state only (yellow/red/green/blue); the icon inherits the text around it", "source": ".impeccable/surfaces/src-views-osboardview-tsx.md (OWN-WORLD)" },
+    { "decision": "stroke 2.25", "because": "signage plates use heavier lines than Lucide's 2; 14 px is the most used size (148 uses) and 2.25 still renders ~1.3 px there", "source": ".icon-work/scan.json (size props 14px x148)" },
+    { "decision": "butt caps, miter joins", "because": "safety-sign pictograms have straight terminals and square corners; rounded caps read as the generic UI set being replaced", "source": "direction contract, FORM" },
+    { "decision": "radius outer 1, inner 0.5", "because": "plates have 3 px corners on 30+ px elements; scaled to the icon this is almost square", "source": "direction contract, OWN-WORLD (cantos de 3px)" },
+    { "decision": "replace the whole Lucide set", "because": "owner decision 02/12/2026: one family across generic and Serv3-specific icons", "source": "conversation with the owner" },
+    { "decision": "sizes 14/16/20/24", "because": "current usage: 14 px x148, 16 px x79, 20 px x24", "source": ".icon-work/scan.json" }
+  ]
+}

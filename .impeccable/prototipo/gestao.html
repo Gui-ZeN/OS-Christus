@@ -1,0 +1,795 @@
+<!doctype html>
+<html lang="pt-BR" data-tema="claro">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gestão de OS · Serv3 (protótipo v2)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Condensed:wght@500;600;700;800&display=swap" rel="stylesheet">
+<style>
+  :root, [data-tema="claro"] {
+    --chao: #F4F4F1; --placa: #FFFFFF; --tinta: #15171A; --tinta-2: #4E5258; --tinta-3: #6E7277;
+    --regua: #D6D6D1; --regua-forte: #15171A; --topo: #15171A; --topo-tinta: #F4F4F1;
+    --amarelo: #FFC400; --sobre-amarelo: #15171A;
+    --vermelho: #C8102E; --sobre-vermelho: #FFFFFF;
+    --verde: #00843D; --sobre-verde: #FFFFFF;
+    --azul: #0057B8; --sobre-azul: #FFFFFF; --azul-claro: #E6EEF8;
+    --recuo: #7A7E83; --selecao: #FFE28A; --borda-topo: #4A4E55; --sombra: rgb(0 0 0 / .2); --zebra-escura: #15171A;
+  }
+  [data-tema="escuro"] {
+    --chao: #111315; --placa: #1A1D21; --tinta: #ECECE8; --tinta-2: #B9BCC0; --tinta-3: #969A9F;
+    --regua: #2C3036; --regua-forte: #ECECE8; --topo: #08090A; --topo-tinta: #ECECE8;
+    --amarelo: #FFC400; --sobre-amarelo: #15171A;
+    --vermelho: #E5384F; --sobre-vermelho: #FFFFFF;
+    --verde: #2DB36A; --sobre-verde: #0B1A10;
+    --azul: #4D8DFF; --sobre-azul: #0A1424; --azul-claro: #1B2A42;
+    --recuo: #7E8288; --selecao: #6B5200; --borda-topo: #4A4E55; --sombra: rgb(0 0 0 / .45); --zebra-escura: #15171A;
+  }
+  * { box-sizing: border-box; margin: 0; }
+  html, body { height: 100%; }
+  body { background: var(--chao); color: var(--tinta); font: 400 14px/1.45 "Barlow", sans-serif; overflow: hidden; }
+  ::selection { background: var(--selecao); color: var(--tinta); }
+  :focus-visible { outline: 3px solid var(--azul); outline-offset: 2px; }
+  * { scrollbar-width: thin; scrollbar-color: var(--regua) transparent; }
+  button { font: inherit; color: inherit; cursor: pointer; }
+  input, textarea, select { font: inherit; color: var(--tinta); caret-color: var(--azul); }
+  .num { font-variant-numeric: tabular-nums; }
+  svg.ic { width: 16px; height: 16px; flex: none; }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+  .app { display: grid; grid-template-rows: 52px auto 1fr 30px; height: 100vh; }
+
+  .topo { display: flex; align-items: center; gap: 22px; padding: 0 18px; background: var(--topo); color: var(--topo-tinta); }
+  .topo img { height: 26px; }
+  .busca { flex: 1; max-width: 600px; display: flex; align-items: center; gap: 10px; background: var(--chao); color: var(--tinta); border-radius: 3px; padding: 0 12px; height: 34px; }
+  .busca input { flex: 1; border: 0; background: transparent; outline: none; font-size: 15px; }
+  .busca input::placeholder { color: var(--tinta-3); }
+  .busca kbd { font: 700 11px "Barlow Condensed"; letter-spacing: .06em; background: var(--tinta); color: var(--chao); padding: 2px 6px; border-radius: 2px; }
+  .nav { display: flex; gap: 20px; }
+  .nav a { color: var(--topo-tinta); opacity: .6; text-decoration: none; font-size: 15px; padding: 4px 0; border-bottom: 3px solid transparent; }
+  .nav a[aria-current] { opacity: 1; border-color: var(--amarelo); }
+  .topo-dir { margin-left: auto; display: flex; gap: 8px; align-items: center; }
+  .botao-topo { display: inline-flex; align-items: center; gap: 6px; background: transparent; border: 1.5px solid var(--borda-topo); color: var(--topo-tinta); border-radius: 3px; height: 30px; padding: 0 10px; font-size: 13px; }
+  .botao-topo:hover { border-color: var(--topo-tinta); }
+
+  .placas { display: flex; gap: 6px; padding: 12px 18px; flex-wrap: wrap; align-items: center; border-bottom: 1px solid var(--regua); }
+  .placa { display: inline-flex; gap: 8px; height: 32px; align-items: center; padding: 0 11px; background: var(--placa); color: var(--tinta); border: 2px solid var(--regua-forte); border-radius: 3px; font: 700 14px "Barlow Condensed"; letter-spacing: .05em; text-transform: uppercase; }
+  .placa .n { font: 600 14px "Barlow"; font-variant-numeric: tabular-nums; letter-spacing: 0; }
+  .placa:hover { background: var(--chao); }
+  .placa[aria-pressed="true"] { background: var(--tinta); color: var(--chao); }
+  .placa.vermelha { border-color: var(--vermelho); color: var(--vermelho); }
+  .placa.vermelha[aria-pressed="true"] { background: var(--vermelho); color: var(--sobre-vermelho); }
+  .placa.azul { border-color: var(--azul); color: var(--azul); }
+  .placa.azul[aria-pressed="true"] { background: var(--azul); color: var(--sobre-azul); }
+  .placa.amarela[aria-pressed="true"] { background: var(--amarelo); color: var(--sobre-amarelo); }
+  .placa.leve { border-width: 1.5px; border-color: var(--regua); }
+  .placa.leve[aria-pressed="true"] { border-color: var(--regua-forte); }
+  .placas.buscando .placa[data-filtro] { opacity: .45; }
+  .separador { width: 1px; align-self: stretch; background: var(--regua); margin: 2px 4px; }
+  .placas-dir { margin-left: auto; display: flex; gap: 6px; position: relative; }
+  .menu-sedes { position: absolute; top: 38px; right: 0; z-index: 5; background: var(--placa); border: 2px solid var(--regua-forte); border-radius: 3px; padding: 8px; display: grid; gap: 4px; min-width: 180px; box-shadow: 0 8px 20px var(--sombra); }
+  .menu-sedes[hidden] { display: none; }
+  .menu-sedes label { display: flex; gap: 8px; align-items: center; font-size: 14px; }
+  .menu-sedes input { width: 16px; height: 16px; accent-color: var(--azul); }
+
+  .aviso-busca { padding: 6px 18px; font-size: 13px; color: var(--tinta-2); border-bottom: 1px solid var(--regua); background: var(--placa); }
+  .aviso-busca[hidden] { display: none; }
+
+  .corpo { display: grid; grid-template-columns: minmax(0, 1fr); min-height: 0; }
+  .corpo.com-painel { grid-template-columns: minmax(0, 1fr) clamp(360px, 32vw, 460px); }
+  .corpo.cheia { grid-template-columns: 0 1fr; }
+  .corpo.cheia .lista { visibility: hidden; }
+  .lista { overflow: auto; min-height: 0; }
+  table { border-collapse: collapse; width: 100%; }
+  thead th { position: sticky; top: 0; z-index: 1; background: var(--chao); text-align: left; padding: 8px 8px 6px; font: 600 12px "Barlow"; color: var(--tinta-2); border-bottom: 2px solid var(--regua-forte); white-space: nowrap; }
+  thead th:first-child, tbody td:first-child { padding-left: 18px; }
+  tbody td { height: 38px; padding: 0 8px; border-bottom: 1px solid var(--regua); white-space: nowrap; vertical-align: middle; }
+  tbody tr { cursor: pointer; }
+  tbody tr:hover td { background: color-mix(in srgb, var(--placa) 70%, transparent); }
+  tbody tr.foco td { background: var(--placa); }
+  .corpo.com-painel tbody tr:not(.aberta) td { color: var(--recuo); }
+  .corpo.com-painel tbody tr:not(.aberta) .faixa, .corpo.com-painel tbody tr:not(.aberta) .dias { opacity: .7; }
+  tbody tr.aberta td { background: var(--azul-claro); color: var(--tinta); }
+  tbody tr.concluida td { color: var(--tinta-3); }
+  .id { display: inline-flex; align-items: center; gap: 6px; font: 700 16px "Barlow Condensed"; letter-spacing: .02em; }
+  .marcador { width: 14px; display: inline-flex; color: var(--azul); }
+  /* Vaga fixa da zebra: com ou sem ela, o número da OS começa no mesmo lugar. */
+  .vaga-zebra { width: 16px; display: inline-flex; flex: none; }
+  .zebra { width: 16px; height: 16px; border-radius: 2px; background: repeating-linear-gradient(-45deg, var(--amarelo) 0 4px, var(--zebra-escura) 4px 8px); display: inline-block; flex: none; }
+  .assunto { max-width: 330px; overflow: hidden; text-overflow: ellipsis; display: inline-block; vertical-align: middle; }
+  .etq { font: 700 11px "Barlow Condensed"; letter-spacing: .08em; text-transform: uppercase; padding: 1px 5px; border-radius: 2px; margin-left: 6px; vertical-align: middle; }
+  .etq.solto { background: var(--tinta); color: var(--chao); }
+  .etq.nova { background: var(--amarelo); color: var(--sobre-amarelo); }
+  /* Água tem coluna própria: a gota não empurra o assunto e as linhas ficam alinhadas. */
+  th.col-agua, td.col-agua { width: 30px; padding: 0 2px; text-align: center; }
+  .agua-btn { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; border: 0; border-radius: 3px; background: transparent; color: var(--tinta-3); vertical-align: middle; }
+  .agua-btn:hover { background: var(--chao); color: var(--tinta); }
+  .agua-btn[aria-pressed="true"] { color: var(--azul); }
+  .agua-btn svg { width: 18px; height: 18px; }
+  /* Só a OS marcada mostra a gota; nas outras ela aparece ao passar o mouse ou no foco. */
+  .agua-btn[aria-pressed="false"] { opacity: 0; }
+  tr:hover .agua-btn, tr.foco .agua-btn, .agua-btn:focus-visible { opacity: 1; }
+  .secundario { color: var(--tinta-2); }
+  .faixa { display: inline-flex; gap: 2px; vertical-align: middle; }
+  .faixa i { width: 13px; height: 10px; background: var(--regua); }
+  .faixa i.feito { background: var(--tinta); }
+  .faixa i.atual { background: var(--amarelo); box-shadow: 0 0 0 1.5px var(--regua-forte); }
+  .faixa.encerrada i { background: var(--verde); }
+  .dias { display: inline-block; min-width: 34px; text-align: center; margin-left: 8px; padding: 1px 6px; border-radius: 2px; font: 700 14px "Barlow Condensed"; vertical-align: middle; color: var(--tinta-2); }
+  .dias.sem-andamento { background: var(--amarelo); color: var(--sobre-amarelo); }
+  .dias.suspensa { border: 1.5px dashed var(--tinta-3); color: var(--tinta-2); }
+  .nome-etapa { font: 600 14px "Barlow Condensed"; color: var(--tinta-2); margin-left: 8px; }
+  .travada-txt { font: 700 12px "Barlow Condensed"; letter-spacing: .06em; text-transform: uppercase; color: var(--vermelho); margin-left: 6px; }
+  .vazio { padding: 48px 18px; color: var(--tinta-2); font-size: 15px; }
+  .vazio b { display: block; color: var(--tinta); font-size: 18px; margin-bottom: 4px; }
+  .vazio[hidden] { display: none; }
+
+  .painel { background: var(--placa); border-left: 2px solid var(--regua-forte); display: flex; flex-direction: column; min-height: 0; }
+  .painel[hidden] { display: none; }
+  .p-rolo { flex: 1; overflow: auto; min-height: 0; display: flex; flex-direction: column; }
+  .p-cab { padding: 14px 16px 12px; border-bottom: 1px solid var(--regua); }
+  .p-linha1 { display: flex; align-items: center; gap: 8px; }
+  .p-id { font: 800 32px/1 "Barlow Condensed"; letter-spacing: .01em; }
+  .icone-btn { display: inline-flex; background: transparent; border: 0; padding: 6px; border-radius: 3px; color: var(--tinta-2); }
+  .icone-btn:hover { background: var(--chao); color: var(--tinta); }
+  .p-linha1 .icone-btn:first-of-type { margin-left: auto; }
+  .p-assunto { font-size: 16px; font-weight: 600; margin-top: 6px; }
+  .p-meta { font-size: 13px; color: var(--tinta-2); margin-top: 4px; }
+  .p-estado { display: flex; gap: 6px; margin-top: 10px; flex-wrap: wrap; }
+  .sinal { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border: 2px solid var(--regua-forte); border-radius: 3px; font: 800 14px "Barlow Condensed"; letter-spacing: .06em; text-transform: uppercase; background: var(--placa); }
+  .sinal.amarelo { background: var(--amarelo); color: var(--sobre-amarelo); }
+  .sinal.vermelho { background: var(--vermelho); color: var(--sobre-vermelho); border-color: var(--vermelho); }
+  .sinal.verde { background: var(--verde); color: var(--sobre-verde); border-color: var(--verde); }
+  .sinal.azul { color: var(--azul); border-color: var(--azul); }
+  .p-proxima { margin-top: 10px; display: flex; align-items: center; gap: 8px; font-size: 14px; }
+  .p-proxima b { font: 600 12px "Barlow"; color: var(--tinta-2); }
+  .link-btn { border: 0; background: transparent; color: var(--azul); font-weight: 600; padding: 0; text-decoration: underline; text-underline-offset: 3px; }
+  .p-acoes { display: grid; grid-template-columns: 1.25fr 1fr 1fr; gap: 6px; padding: 10px 16px; border-bottom: 1px solid var(--regua); }
+  .acao { display: inline-flex; justify-content: center; align-items: center; gap: 6px; height: 36px; padding: 0 6px; border: 2px solid var(--regua-forte); background: var(--placa); border-radius: 3px; font: 700 13px "Barlow Condensed"; letter-spacing: .05em; text-transform: uppercase; white-space: nowrap; }
+  .acao:hover { background: var(--chao); }
+  .acao:active, .placa:active, .escolha:active, .modo:active, .botao-topo:active { transform: translateY(1px); }
+  .acao.pri:active { filter: brightness(.92); }
+  .acao.pri { background: var(--azul); border-color: var(--azul); color: var(--sobre-azul); }
+  .acao.pri:hover { filter: brightness(1.08); }
+  .acao.perigo { color: var(--vermelho); border-color: var(--vermelho); }
+  .acao[aria-expanded="true"]:not(.pri) { background: var(--tinta); color: var(--chao); }
+  .acao:disabled { opacity: .45; cursor: not-allowed; }
+  .gaveta { padding: 12px 16px; border-bottom: 1px solid var(--regua); background: var(--chao); display: grid; gap: 10px; }
+  .gaveta[hidden] { display: none; }
+  .gaveta h3 { font: 600 14px "Barlow"; color: var(--tinta); }
+  .escolhas { display: flex; flex-wrap: wrap; gap: 5px; }
+  .escolha { height: 30px; padding: 0 9px; border: 2px solid var(--regua-forte); background: var(--placa); border-radius: 3px; font: 700 13px "Barlow Condensed"; letter-spacing: .05em; text-transform: uppercase; }
+  .escolha[aria-pressed="true"] { background: var(--amarelo); color: var(--sobre-amarelo); }
+  .escolha.atual { border-style: dashed; color: var(--tinta-3); cursor: default; }
+  .campo { display: grid; gap: 4px; }
+  .campo label, .campo .rot { font: 600 12px "Barlow"; color: var(--tinta-2); }
+  .campo input, .campo textarea, .campo select { border: 2px solid var(--regua-forte); border-radius: 3px; background: var(--placa); padding: 6px 8px; min-width: 0; }
+  .campo input:focus-visible, .campo textarea:focus-visible, .campo select:focus-visible { border-color: var(--azul); outline: 3px solid var(--azul); outline-offset: 1px; }
+  .campo.erro input { border-color: var(--vermelho); }
+  .linha-campos { display: grid; grid-template-columns: 140px 1fr; gap: 8px; }
+  .marcar { display: flex; align-items: center; gap: 8px; font-size: 14px; }
+  .marcar input { width: 18px; height: 18px; accent-color: var(--azul); }
+  .chips { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+  .chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 4px 2px 8px; border: 1.5px solid var(--regua-forte); border-radius: 3px; font-size: 13px; background: var(--placa); }
+  .chip button { border: 0; background: transparent; display: inline-flex; padding: 2px; }
+  .chip-add { border: 1.5px dashed var(--regua); border-radius: 3px; padding: 2px 8px; font-size: 13px; background: transparent; color: var(--tinta-2); width: 150px; }
+  .regra { font-size: 13px; color: var(--tinta-2); }
+  .regra.alerta { color: var(--vermelho); font-weight: 600; }
+  .botoes { display: flex; gap: 6px; flex-wrap: wrap; }
+
+  details.detalhe { border-bottom: 1px solid var(--regua); }
+  details.detalhe summary { list-style: none; cursor: pointer; padding: 10px 16px; display: flex; align-items: center; gap: 8px; font: 600 13px "Barlow"; color: var(--tinta-2); }
+  details.detalhe summary::-webkit-details-marker { display: none; }
+  details.detalhe[open] summary svg { transform: rotate(90deg); }
+  .grade-det { display: grid; grid-template-columns: 120px 1fr; gap: 4px 10px; padding: 0 16px 12px; font-size: 13px; }
+  .grade-det dt { color: var(--tinta-2); }
+  .marcos { display: flex; gap: 0; padding: 0 16px 12px; }
+  .marco { flex: 1; border-top: 3px solid var(--regua); padding-top: 4px; font-size: 11px; color: var(--tinta-3); }
+  .marco b { display: block; font: 600 11px "Barlow"; color: var(--tinta-2); }
+  .marco.feito { border-color: var(--tinta); color: var(--tinta); }
+  .marco.atual { border-color: var(--amarelo); }
+
+  .conversa { padding: 14px 16px; display: flex; flex-direction: column; gap: 14px; }
+  .msg .quem { font: 600 12px "Barlow"; color: var(--tinta-2); display: flex; gap: 6px; align-items: center; }
+  .msg .texto { margin-top: 2px; font-size: 14px; max-width: 62ch; }
+  .msg.sistema .texto { color: var(--tinta-2); font-size: 13px; }
+  .msg .tag { padding: 0 5px; border-radius: 2px; }
+  .msg.interna .tag { background: var(--amarelo); color: var(--sobre-amarelo); }
+  .msg.diretoria .tag { background: var(--tinta); color: var(--chao); }
+  .msg .anexo { display: inline-flex; align-items: center; gap: 4px; margin-top: 4px; font-size: 13px; border: 1.5px solid var(--regua); border-radius: 3px; padding: 1px 6px; }
+  .compor { border-top: 2px solid var(--regua-forte); padding: 10px 16px 12px; display: grid; gap: 8px; }
+  .compor[hidden] { display: none; }
+  .modos { display: flex; gap: 4px; align-items: center; }
+  .modo { height: 26px; padding: 0 8px; border: 1.5px solid var(--regua); background: transparent; border-radius: 3px; font: 700 12px "Barlow Condensed"; letter-spacing: .06em; text-transform: uppercase; color: var(--tinta-2); }
+  .modo[aria-pressed="true"] { border-color: var(--regua-forte); background: var(--tinta); color: var(--chao); }
+  .modo[data-modo="interna"][aria-pressed="true"] { background: var(--amarelo); color: var(--sobre-amarelo); }
+  .modo[data-modo="solicitante"][aria-pressed="true"] { background: var(--azul); border-color: var(--azul); color: var(--sobre-azul); }
+  .compor textarea { width: 100%; min-height: 60px; resize: vertical; border: 2px solid var(--regua-forte); border-radius: 3px; background: var(--placa); padding: 8px 10px; }
+  .compor textarea:focus-visible { border-color: var(--azul); outline: 3px solid var(--azul); outline-offset: 1px; }
+  .compor-pe { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--tinta-2); }
+  .compor-pe .acao { margin-left: auto; height: 32px; padding: 0 14px; }
+  .para { font-size: 13px; }
+  .para[hidden] { display: none; }
+
+  .rodape { display: flex; align-items: center; gap: 16px; padding: 0 18px; border-top: 1px solid var(--regua); font-size: 12px; color: var(--tinta-2); }
+  .rodape kbd { font: 700 11px "Barlow Condensed"; border: 1.5px solid var(--regua); border-radius: 2px; padding: 0 4px; color: var(--tinta); }
+  .rodape .ficticio { margin-left: auto; }
+
+  .toast { position: fixed; left: 18px; bottom: 44px; display: flex; align-items: center; gap: 10px; background: var(--tinta); color: var(--chao); padding: 10px 14px; border-radius: 3px; font-size: 14px; box-shadow: 0 6px 18px var(--sombra); transform: translateY(12px); opacity: 0; transition: transform .25s cubic-bezier(.16,1,.3,1), opacity .25s; pointer-events: none; }
+  .toast.ver { transform: none; opacity: 1; }
+  .toast svg { color: var(--amarelo); }
+
+  @media (max-width: 1440px) {
+    .col-class { display: none; }
+    .corpo.com-painel .local { display: none; }
+    /* Com a OS aberta, o nome da etapa fica e a faixa sai: o nome não obriga a contar. */
+    .corpo.com-painel .faixa { display: none; }
+    .corpo.com-painel .dias { margin-left: 0; }
+    .corpo.com-painel .assunto { max-width: 210px; }
+    .corpo.com-painel tbody td:last-child { max-width: 200px; overflow: hidden; text-overflow: ellipsis; }
+  }
+  @media (prefers-reduced-motion: reduce) { .toast { transition: none; } }
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="topo">
+    <img src="logo-serv3.svg" alt="Serv3 — Grupo Christus">
+    <label class="busca"><svg class="ic" aria-hidden="true"><use href="sprite.svg#buscar"/></svg><input id="busca" type="search" placeholder="Buscar em todas as OS: número, assunto, sede, solicitante, responsável…" autocomplete="off" aria-label="Buscar OS"><kbd>CTRL K</kbd></label>
+    <nav class="nav" aria-label="Telas"><a href="#" aria-current="page">Gestão</a><a href="#">Financeiro</a><a href="#">Indicadores</a></nav>
+    <div class="topo-dir"><button class="botao-topo" id="tema" type="button"><svg class="ic" aria-hidden="true"><use href="sprite.svg#lua"/></svg><span>Escuro</span></button></div>
+  </header>
+
+  <div>
+    <div class="placas" id="placas" role="toolbar" aria-label="Filtrar a lista"></div>
+    <div class="aviso-busca" id="aviso-busca" hidden></div>
+  </div>
+
+  <main class="corpo" id="corpo">
+    <div class="lista" id="lista" tabindex="-1">
+      <table>
+        <thead><tr><th>OS</th><th class="col-agua"><span class="sr">Água</span></th><th>Assunto</th><th>Sede<span class="local"> · local</span></th><th class="col-class">Classificação</th><th>Etapa · sem andamento</th><th>Responsável · próxima ação</th></tr></thead>
+        <tbody id="linhas"></tbody>
+      </table>
+      <div class="vazio" id="vazio" hidden><b>Nenhuma OS aqui.</b><span id="vazio-dica">Tire um filtro ou busque pelo número.</span></div>
+    </div>
+
+    <aside class="painel" id="painel" hidden aria-label="Detalhe da OS">
+      <div class="p-rolo">
+        <div class="p-cab">
+          <div class="p-linha1"><span class="p-id" id="p-id"></span>
+            <button class="icone-btn" id="cheia" type="button" aria-label="Abrir a OS em tela cheia" title="Tela cheia"><svg class="ic" aria-hidden="true"><use href="sprite.svg#expandir"/></svg></button>
+            <button class="icone-btn" id="fechar" type="button" aria-label="Fechar a OS (Esc)" title="Fechar (Esc)"><svg class="ic" aria-hidden="true"><use href="sprite.svg#fechar"/></svg></button></div>
+          <div class="p-assunto" id="p-assunto"></div>
+          <div class="p-meta" id="p-meta"></div>
+          <div class="p-estado" id="p-estado"></div>
+          <div class="p-proxima" id="p-proxima"></div>
+        </div>
+        <div class="p-acoes" id="p-acoes"></div>
+        <section class="gaveta" id="g-etapa" hidden></section>
+        <section class="gaveta" id="g-atribuir" hidden></section>
+        <section class="gaveta" id="g-proxima" hidden></section>
+        <section class="gaveta" id="g-triar" hidden></section>
+        <section class="gaveta" id="g-vincular" hidden></section>
+        <details class="detalhe" id="detalhe"><summary><svg class="ic" aria-hidden="true"><use href="sprite.svg#seta-direita"/></svg>Detalhe da OS</summary><div id="detalhe-corpo"></div></details>
+        <div class="conversa" id="conversa" aria-live="polite"></div>
+      </div>
+      <form class="compor" id="compor">
+        <div class="modos" role="group" aria-label="Para quem">
+          <button type="button" class="modo" data-modo="interna" aria-pressed="true">Nota interna</button>
+          <button type="button" class="modo" data-modo="solicitante" aria-pressed="false">Solicitante</button>
+          <button type="button" class="modo" data-modo="diretoria" aria-pressed="false">Diretoria</button>
+        </div>
+        <div class="para" id="para" hidden></div>
+        <textarea id="texto" aria-label="Mensagem"></textarea>
+        <div class="compor-pe">
+          <button type="button" class="icone-btn" id="anexar" aria-label="Anexar arquivo" title="Anexar"><svg class="ic" aria-hidden="true"><use href="sprite.svg#anexo"/></svg></button>
+          <span id="anexos"></span><span id="vai-para"></span>
+          <button class="acao" type="submit" id="enviar"><svg class="ic" aria-hidden="true"><use href="sprite.svg#enviar"/></svg>Registrar</button>
+        </div>
+      </form>
+    </aside>
+  </main>
+
+  <footer class="rodape">
+    <span><kbd>CTRL K</kbd> busca em tudo</span><span><kbd>J</kbd> <kbd>K</kbd> anda</span><span><kbd>ENTER</kbd> abre</span><span><kbd>E</kbd> etapa</span><span><kbd>R</kbd> escreve</span><span><kbd>ESC</kbd> fecha</span>
+    <span class="ficticio">Protótipo v2 · dados fictícios · você é o Ricardo (Gestor)</span>
+  </footer>
+</div>
+<div class="toast" id="toast" role="status"><svg class="ic" aria-hidden="true"><use href="sprite.svg#ok"/></svg><span></span></div>
+
+<script>
+  const ic = n => `<svg class="ic" aria-hidden="true"><use href="sprite.svg#${n}"/></svg>`;
+  // ── Dados fictícios ─────────────────────────────────────────────────────────────
+  const ETAPAS = ['Nova OS', 'Em análise', 'Em orçamento', 'Contratação', 'Aguardando Execução', 'Em execução', 'Concluída'];
+  const EU = 'Ricardo';
+  const RESP = ['Ricardo', 'Joana', 'Paulo', 'Sérgio'];
+  const SEDES = ['ALD', 'BN', 'DL', 'PJF', 'PQL3', 'SUL3'];
+  const CLASSES = ['Civil › Esquadrias', 'Civil › Impermeabilização', 'Civil › Pintura', 'Climatização › Split', 'Elétrica › Iluminação', 'Elétrica › Quadro', 'Hidráulica › Calha', 'Hidráulica › Telhado'];
+  const SEM_ANDAMENTO = 7; // a regra que o sistema já usa (operationalAttention: IDLE_WITH_OWNER_DAYS)
+  const os = [
+    { id: 'OS-0288', assunto: 'Quadro elétrico desarmando no bloco C', sede: 'PJF', local: 'Bloco C, térreo', cls: null, etapa: 0, dias: 1, resp: null, solicitante: 'Carla Nunes', email: 'carla.nunes@escola.example', cc: [] },
+    { id: 'OS-0287', assunto: 'Torneira do banheiro masculino quebrada', sede: 'ALD', local: 'Banheiro 2º andar', cls: null, etapa: 0, dias: 0, resp: null, solicitante: 'Coordenação ALD', email: 'coord.ald@escola.example', cc: [] },
+    { id: 'OS-0281', assunto: 'Ar-condicionado da sala 204 não gela', sede: 'ALD', local: 'Bloco A, sala 204', cls: 'Climatização › Split', etapa: 1, dias: 2, resp: 'Joana', prox: 'Visita técnica', quando: '05/12', solicitante: 'Pedro Alves', email: 'pedro.alves@escola.example', cc: ['coord.ald@escola.example'] },
+    { id: 'OS-0274', assunto: 'Goteira sobre o laboratório de química', sede: 'PQL3', local: 'Bloco B, 2º andar', cls: 'Hidráulica › Telhado', etapa: 2, dias: 23, resp: 'Ricardo', prox: 'Fechar 3 cotações', quando: '04/12', agua: true, solicitante: 'Marta Lima', email: 'marta.lima@faculdade.example', cc: ['lab.quimica@faculdade.example'], orcado: 'R$ 18.400', realizado: '—' },
+    { id: 'OS-0269', assunto: 'Porta corta-fogo emperrada', sede: 'PJF', local: 'Escada leste', cls: 'Civil › Esquadrias', etapa: 5, dias: 6, resp: 'Ricardo', prox: 'Equipe em campo', quando: '03/12', solicitante: 'Segurança PJF', email: 'seguranca.pjf@escola.example', cc: [] },
+    { id: 'OS-0263', assunto: 'Infiltração no muro do estacionamento', sede: 'BN', local: 'Estacionamento', cls: null, etapa: 1, dias: 41, resp: null, agua: true, solicitante: 'Admin BN', email: 'admin.bn@escola.example', cc: [] },
+    { id: 'OS-0258', assunto: 'Troca de lâmpadas do auditório', sede: 'DL', local: 'Auditório', cls: 'Elétrica › Iluminação', etapa: 4, dias: 3, resp: 'Paulo', prox: 'Material chega', quando: '04/12', solicitante: 'Eventos DL', email: 'eventos.dl@escola.example', cc: [] },
+    { id: 'OS-0251', assunto: 'Bebedouro do pátio vazando', sede: 'ALD', local: 'Pátio central', cls: 'Hidráulica › Bebedouro', etapa: 1, dias: 12, resp: 'Joana', prox: 'Aguardo retorno da sede', agua: true, solicitante: 'Coordenação ALD', email: 'coord.ald@escola.example', cc: [] },
+    { id: 'OS-0247', assunto: 'Reforma do vestiário feminino', sede: 'PQL3', local: 'Ginásio', cls: 'Civil › Reforma', etapa: 3, dias: 9, resp: 'Ricardo', prox: 'Contrato com fornecedor', solicitante: 'Esportes PQL3', email: 'esportes.pql3@faculdade.example', cc: [], suspensa: 'até 15/01, férias escolares' },
+    { id: 'OS-0240', assunto: 'Forro solto na biblioteca', sede: 'SUL3', local: 'Biblioteca', cls: null, etapa: 1, dias: 19, resp: 'Sérgio', prox: 'Parecer técnico', solicitante: 'Biblioteca SUL3', email: 'biblioteca.sul3@escola.example', cc: [] },
+    { id: 'OS-0233', assunto: 'Pintura da fachada principal', sede: 'BN', local: 'Fachada', cls: 'Civil › Pintura', etapa: 2, dias: 18, resp: 'Paulo', prox: 'Aprovação do orçamento', solicitante: 'Direção BN', email: 'direcao.bn@escola.example', cc: [] },
+    { id: 'OS-0229', assunto: 'Calha entupida na cantina', sede: 'DL', local: 'Cantina', cls: 'Hidráulica › Calha', etapa: 5, dias: 2, resp: 'Joana', prox: 'Execução', quando: 'hoje', agua: true, solicitante: 'Cantina DL', email: 'cantina.dl@escola.example', cc: [] },
+    { id: 'OS-0214', assunto: 'Rachadura na rampa de acesso', sede: 'SUL3', local: 'Entrada principal', cls: 'Civil › Acessibilidade', etapa: 4, dias: 11, resp: 'Ricardo', prox: 'Equipe agendada', quando: '09/12', solicitante: 'Direção SUL3', email: 'direcao.sul3@escola.example', cc: [] },
+    { id: 'OS-0206', assunto: 'Ventilador de teto barulhento', sede: 'DL', local: 'Sala 12', cls: 'Elétrica › Ventilação', etapa: 6, dias: 0, resp: 'Joana', prox: 'Concluída em 28/11', solicitante: 'Prof. Ana', email: 'ana@escola.example', cc: [] },
+    { id: 'OS-0198', assunto: 'Vazamento no banheiro da diretoria', sede: 'PJF', local: 'Diretoria', cls: 'Hidráulica › Tubulação', etapa: 6, dias: 0, resp: 'Ricardo', prox: 'Concluída em 20/11', solicitante: 'Direção PJF', email: 'direcao.pjf@escola.example', cc: [] },
+  ];
+  const soltos = [
+    { id: 'E-0091', assunto: 'RE: Vazamento na copa (sem sede no assunto)', remetente: 'joao.silva@escola.example', quando: 'hoje 08:41', texto: 'Bom dia, a pia da copa está vazando por baixo desde ontem. Podem verificar?' },
+    { id: 'E-0090', assunto: 'Fwd: orçamento da pintura', remetente: 'fornecedor@pinturas.example', quando: 'ontem 17:10', texto: 'Segue em anexo o orçamento revisado da pintura da fachada.' },
+  ];
+  const conversas = {
+    'OS-0274': [
+      { tipo: 'solicitante', quem: 'Marta Lima', quando: '14/10 09:12', texto: 'Está pingando em cima da bancada 3, colocamos um balde.', anexo: 'foto-bancada.jpg' },
+      { tipo: 'sistema', quem: 'Ricardo', quando: '15/10', texto: 'Etapa: Nova OS → Em análise. Solicitante avisado.' },
+      { tipo: 'interna', quem: 'Ricardo', quando: '18/10', texto: 'Calha entupida e manta rompida. Pedir três cotações.' },
+      { tipo: 'gestor', quem: 'Ricardo', quando: '02/11', texto: 'Estamos fechando o orçamento da manta; previsão de visita na próxima semana.' },
+    ],
+  };
+
+  // ── Estado ──────────────────────────────────────────────────────────────────────
+  let filtro = 'todas';
+  let minhas = false;
+  let concluidas = false;
+  let sedes = new Set();
+  let busca = '';
+  let aberta = null;
+  let foco = 0;
+  const rascunhos = {};   // por OS: { modo, texto, anexos, cc }
+  const gavetas = {};     // por OS: { destino, motivo, data, cls }
+  const $ = id => document.getElementById(id);
+  const ativa = o => o.etapa < 6;
+  const travada = o => o.etapa >= 1 && o.etapa < 6 && !o.cls; // o sentido de hoje: falta classificação
+  const semAndamento = o => ativa(o) && o.etapa > 0 && !o.suspensa && o.dias >= SEM_ANDAMENTO;
+
+  const PLACAS = [
+    { id: 'entrada', rotulo: 'Entrada', cor: 'amarela', conta: () => os.filter(o => o.etapa === 0).length + soltos.length },
+    { id: 'todas', rotulo: 'Todas', conta: () => os.filter(ativa).length },
+    ...ETAPAS.slice(1, 6).map((e, i) => ({ id: 'e' + (i + 1), rotulo: e, conta: () => os.filter(o => o.etapa === i + 1).length })),
+    { sep: true },
+    { id: 'travadas', rotulo: 'Travadas', cor: 'vermelha', conta: () => os.filter(travada).length },
+    { id: 'suspensas', rotulo: 'Suspensas', conta: () => os.filter(o => o.suspensa && ativa(o)).length },
+    { id: 'agua', rotulo: 'Água', cor: 'azul', conta: () => os.filter(o => o.agua && ativa(o)).length },
+  ];
+
+  function recorte() {
+    const q = busca.trim().toLowerCase();
+    const casa = o => [o.id, o.assunto, o.sede, o.local, o.cls || '', o.resp || '', o.solicitante, o.email].join(' ').toLowerCase().includes(q);
+    let base;
+    if (q) {
+      // Busca em TUDO: ignora placa, inclui concluídas e procura pelo solicitante.
+      base = os.filter(casa);
+    } else {
+      base = os.filter(o => concluidas || ativa(o));
+      if (filtro === 'entrada') base = os.filter(o => o.etapa === 0);
+      else if (filtro === 'travadas') base = base.filter(travada);
+      else if (filtro === 'suspensas') base = base.filter(o => o.suspensa);
+      else if (filtro === 'agua') base = base.filter(o => o.agua);
+      else if (filtro.startsWith('e')) base = base.filter(o => o.etapa === Number(filtro.slice(1)));
+      if (minhas) base = base.filter(o => o.resp === EU);
+      if (sedes.size) base = base.filter(o => sedes.has(o.sede));
+    }
+    const linhas = base.map(o => ({ ...o, tipo: 'os' }));
+    if (filtro === 'entrada' && !q) linhas.push(...soltos.map(s => ({ ...s, tipo: 'solto' })));
+    const peso = o => (o.tipo === 'solto' ? -1 : travada(o) ? 3 : semAndamento(o) ? 2 : o.etapa === 6 ? -2 : 1);
+    return linhas.sort((a, b) => peso(b) - peso(a) || (b.dias || 0) - (a.dias || 0));
+  }
+
+  function desenharPlacas() {
+    const q = busca.trim();
+    $('placas').classList.toggle('buscando', Boolean(q));
+    $('placas').innerHTML = PLACAS.map(p => p.sep ? '<span class="separador"></span>' :
+      `<button class="placa ${p.cor || ''}" data-filtro="${p.id}" aria-pressed="${!q && filtro === p.id}">${p.rotulo}<span class="n">${p.conta()}</span></button>`).join('') +
+      `<div class="placas-dir">
+        <button class="placa leve" id="minhas" aria-pressed="${minhas}">${ic('pessoa')}Minhas</button>
+        <button class="placa leve" id="sedes-btn" aria-expanded="false" aria-pressed="${sedes.size > 0}">${ic('local')}Sedes${sedes.size ? ` <span class="n">${sedes.size}</span>` : ''}</button>
+        <button class="placa leve" id="concluidas" aria-pressed="${concluidas}">${ic('ok-circulo')}Concluídas</button>
+        <button class="placa leve" id="pdf">${ic('baixar-documento')}PDF da lista</button>
+        <div class="menu-sedes" id="menu-sedes" hidden>${SEDES.map(s => `<label><input type="checkbox" value="${s}" ${sedes.has(s) ? 'checked' : ''}>${s}</label>`).join('')}</div>
+      </div>`;
+    const aviso = $('aviso-busca');
+    if (q) {
+      const n = recorte().length;
+      aviso.hidden = false;
+      aviso.innerHTML = `Buscando <b>“${q}”</b> em todas as OS, inclusive concluídas: ${n} resultado${n === 1 ? '' : 's'}. <kbd style="font:700 11px Barlow Condensed">ENTER</kbd> abre o primeiro · <button class="link-btn" id="limpar-busca">limpar busca</button>`;
+    } else aviso.hidden = true;
+  }
+
+  function faixa(o) {
+    if (o.etapa === 6) return '<span class="faixa encerrada">' + ETAPAS.slice(1).map(() => '<i></i>').join('') + '</span>';
+    return '<span class="faixa">' + ETAPAS.slice(1).map((_, i) => `<i class="${i + 1 < o.etapa ? 'feito' : i + 1 === o.etapa ? 'atual' : ''}"></i>`).join('') + '</span>';
+  }
+  const dias = o => (o.etapa === 0 || o.etapa === 6) ? '' : o.suspensa
+    ? `<span class="dias suspensa" title="Suspensa: não conta dias">${ic('pausa')}</span>`
+    : `<span class="dias ${semAndamento(o) ? 'sem-andamento' : ''} num" title="${semAndamento(o) ? 'Sem andamento há ' + o.dias + ' dias' : o.dias + ' dias nesta etapa'}">${o.dias}d</span>`;
+
+  function desenharLista() {
+    const linhas = recorte();
+    $('vazio').hidden = linhas.length > 0;
+    $('vazio-dica').textContent = busca.trim() ? 'Nenhuma OS com esse texto, nem entre as concluídas.' : 'Tire um filtro ou busque pelo número (Ctrl K).';
+    foco = Math.min(foco, Math.max(0, linhas.length - 1));
+    $('linhas').innerHTML = linhas.map((o, i) => o.tipo === 'solto' ? `
+      <tr data-id="${o.id}" class="${aberta === o.id ? 'aberta' : ''} ${i === foco ? 'foco' : ''}">
+        <td><span class="id"><span class="marcador">${aberta === o.id ? ic('seta-direita') : ''}</span><span class="vaga-zebra"></span>${o.id}</span></td>
+        <td class="col-agua"></td><td><span class="assunto">${o.assunto}</span><span class="etq solto">e-mail solto</span></td>
+        <td class="secundario">${o.remetente}</td><td class="col-class secundario">—</td>
+        <td class="secundario">chegou ${o.quando}</td><td class="secundario">Criar OS, vincular ou descartar</td>
+      </tr>` : `
+      <tr data-id="${o.id}" class="${aberta === o.id ? 'aberta' : ''} ${i === foco ? 'foco' : ''} ${o.etapa === 6 ? 'concluida' : ''}">
+        <td><span class="id"><span class="marcador">${aberta === o.id ? ic('seta-direita') : ''}</span><span class="vaga-zebra">${travada(o) ? '<span class="zebra" title="Travada: falta classificação"></span>' : ''}</span>${o.id}</span></td>
+        <td class="col-agua"><button class="agua-btn" data-agua="${o.id}" aria-pressed="${Boolean(o.agua)}" aria-label="${o.agua ? 'Tirar' : 'Marcar'} água (goteira) em ${o.id}" title="Água / goteira. Alimenta o aviso de chuva.">${ic('agua')}</button></td>
+        <td><span class="assunto">${o.assunto}</span>${o.etapa === 0 ? '<span class="etq nova">nova</span>' : ''}</td>
+        <td>${o.sede}<span class="local secundario"> · ${o.local}</span></td>
+        <td class="col-class">${o.cls ? `<span class="secundario">${o.cls}</span>` : (o.etapa > 0 ? '<span class="travada-txt">classificar</span>' : '<span class="secundario">—</span>')}</td>
+        <td>${o.etapa === 0 ? '<span class="nome-etapa">a triar</span>' : faixa(o)}${dias(o)}<span class="nome-etapa">${o.etapa > 0 ? ETAPAS[o.etapa] : ''}</span></td>
+        <td>${o.resp ? o.resp : '<b style="color:var(--vermelho)">Sem responsável</b>'} <span class="secundario">· ${o.suspensa ? 'Suspensa ' + o.suspensa : o.prox ? o.prox + (o.quando ? ' · ' + o.quando : '') : 'sem próxima ação'}</span></td>
+      </tr>`).join('');
+  }
+
+  // ── Painel ──────────────────────────────────────────────────────────────────────
+  function guardarRascunho() {
+    if (!aberta) return;
+    const r = rascunhos[aberta] ||= { modo: 'interna', anexos: [], cc: null };
+    r.texto = $('texto').value;
+  }
+
+  function abrir(id) {
+    guardarRascunho();
+    aberta = id;
+    $('corpo').classList.add('com-painel');
+    $('painel').hidden = false;
+    fecharGavetas();
+    const solto = soltos.find(s => s.id === id);
+    if (solto) { desenharSolto(solto); desenharLista(); return; }
+    const o = os.find(x => x.id === id);
+    $('p-id').textContent = o.id;
+    $('p-assunto').textContent = o.assunto;
+    $('p-meta').textContent = `${o.sede} · ${o.local} · ${o.cls || 'sem classificação'} · ${o.solicitante}`;
+    const etapaSinal = o.etapa === 0 ? '<span class="sinal amarelo">Nova · a triar</span>'
+      : o.etapa === 6 ? '<span class="sinal verde">Concluída</span>'
+      : `<span class="sinal ${semAndamento(o) ? 'amarelo' : ''}">${ETAPAS[o.etapa]}${o.suspensa ? '' : ` · ${o.dias} dias`}</span>`;
+    $('p-estado').innerHTML = etapaSinal +
+      (travada(o) ? `<span class="sinal vermelho"><span class="zebra"></span>Travada · classificar</span>` : '') +
+      (o.suspensa ? `<span class="sinal">${ic('pausa')}Suspensa</span>` : '') +
+      `<span class="sinal">${o.resp ? 'Com ' + o.resp : 'Sem responsável'}</span>` +
+      `<button class="sinal azul" data-agua="${o.id}" aria-pressed="${Boolean(o.agua)}" style="cursor:pointer;${o.agua ? '' : 'opacity:.55'}">${ic('agua')}${o.agua ? 'Água' : 'Sem água'}</button>`;
+    $('p-proxima').innerHTML = o.etapa === 6 ? '' : `<b>Quando anda</b><span>${o.suspensa ? 'Suspensa ' + o.suspensa : o.prox ? o.prox + (o.quando ? ' · ' + o.quando : '') : '<span class="secundario">nada combinado</span>'}</span><button class="link-btn" data-acao="proxima">${o.prox || o.suspensa ? 'mudar' : 'combinar'}</button>`;
+    $('p-acoes').innerHTML = o.etapa === 0
+      ? `<button class="acao pri" data-acao="triar" aria-expanded="false">${ic('triar')}Triar</button><button class="acao" data-acao="responder">${ic('responder')}Escrever</button><button class="acao" data-acao="atribuir" aria-expanded="false">${ic('pessoa')}Atribuir</button>`
+      : `<button class="acao pri" data-acao="etapa" aria-expanded="false">${ic('trocar-etapa')}Trocar etapa</button><button class="acao" data-acao="responder">${ic('responder')}Escrever</button><button class="acao" data-acao="atribuir" aria-expanded="false">${ic('pessoa')}Atribuir</button>`;
+    $('detalhe').hidden = false;
+    $('detalhe-corpo').innerHTML = `
+      <div class="marcos">${ETAPAS.map((e, i) => `<div class="marco ${i < o.etapa ? 'feito' : i === o.etapa ? 'atual' : ''}"><b>${e.replace('Aguardando ', 'Aguard. ')}</b>${i < o.etapa ? ['14/10', '15/10', '21/10', '—', '—', '—', '—'][i] : i === o.etapa ? 'agora' : ''}</div>`).join('')}</div>
+      <dl class="grade-det"><dt>Orçado</dt><dd>${o.orcado || '—'}</dd><dt>Realizado</dt><dd>${o.realizado || '—'}</dd>
+      <dt>Diretores</dt><dd>—</dd><dt>Reincidência</dt><dd>${o.agua ? '2ª goteira no Bloco B em 6 meses' : '—'}</dd>
+      <dt>Aguardando retorno</dt><dd>${o.prox && /retorno/i.test(o.prox) ? 'sim, desde 25/11' : 'não'}</dd>
+      <dt>PDF</dt><dd><button class="link-btn">Estado da OS em PDF</button></dd></dl>`;
+    $('compor').hidden = false;
+    desenharConversa(o);
+    restaurarRascunho(o);
+    desenharLista();
+  }
+
+  function desenharSolto(s) {
+    $('p-id').textContent = s.id;
+    $('p-assunto').textContent = s.assunto;
+    $('p-meta').textContent = `De ${s.remetente} · chegou ${s.quando} · não virou OS`;
+    $('p-estado').innerHTML = '<span class="sinal amarelo">E-mail solto</span>';
+    $('p-proxima').innerHTML = '';
+    $('p-acoes').innerHTML = `<button class="acao pri" data-acao="criar">${ic('criar-os')}Criar OS</button><button class="acao" data-acao="vincular" aria-expanded="false">${ic('vincular')}Vincular</button><button class="acao perigo" data-acao="descartar">${ic('lixeira')}Descartar</button><span></span>`;
+    $('detalhe').hidden = true;
+    $('conversa').innerHTML = `<div class="msg"><div class="quem">${s.remetente} · ${s.quando}</div><div class="texto">${s.texto}</div></div>`;
+    $('compor').hidden = true;
+  }
+
+  function desenharConversa(o) {
+    const lista = conversas[o.id] || [{ tipo: 'solicitante', quem: o.solicitante, quando: 'abertura', texto: o.assunto + '.' }];
+    $('conversa').innerHTML = lista.map(m => `
+      <div class="msg ${m.tipo}">
+        <div class="quem">${m.tipo === 'interna' ? '<span class="tag">Nota interna</span>' : m.tipo === 'diretoria' ? '<span class="tag">Diretoria</span>' : m.tipo === 'sistema' ? ic('trocar-etapa') + 'Sistema' : ''}${m.tipo === 'gestor' ? m.quem + ' → solicitante' : m.tipo === 'sistema' ? '' : m.quem} · ${m.quando}${m.tipo === 'sistema' ? ' · ' + m.quem : ''}</div>
+        <div class="texto">${m.texto}</div>${m.anexo ? `<span class="anexo">${ic('anexo')}${m.anexo}</span>` : ''}
+      </div>`).join('');
+  }
+
+  function fechar() {
+    guardarRascunho();
+    aberta = null;
+    $('corpo').classList.remove('com-painel', 'cheia');
+    $('painel').hidden = true;
+    desenharLista();
+    $('lista').focus();
+  }
+
+  function fecharGavetas() {
+    ['g-etapa', 'g-atribuir', 'g-proxima', 'g-triar', 'g-vincular'].forEach(g => { $(g).hidden = true; });
+    document.querySelectorAll('.p-acoes [aria-expanded]').forEach(b => b.setAttribute('aria-expanded', 'false'));
+  }
+
+  // Avisa o solicitante? A regra do servidor: etapas internas não avisam.
+  const avisa = (de, para) => (para === 1 ? de === 0 : [5, 6, 7].includes(para));
+
+  function gavetaEtapa(o) {
+    const g = $('g-etapa');
+    const d = gavetas[o.id] ||= { destino: null, motivo: '', data: '2026-12-02', cls: '' };
+    const desenhar = () => {
+      const n = d.destino;
+      const avanca = n === o.etapa + 1;
+      const pedeMotivo = n !== null && !avanca;          // voltar, pular ou cancelar
+      const pedeClasse = n !== null && n > 1 && n !== 7 && !o.cls;
+      const temAviso = n !== null && avisa(o.etapa, n);
+      const lista = [o.email, ...o.cc];
+      g.innerHTML = `
+        <h3>Mover ${o.id} para</h3>
+        <div class="escolhas">${ETAPAS.slice(1).map((e, i) => {
+          const k = i + 1;
+          return k === o.etapa ? `<button class="escolha atual" disabled>${e} · agora</button>` : `<button class="escolha" data-destino="${k}" aria-pressed="${n === k}">${e}</button>`;
+        }).join('')}<button class="escolha" data-destino="7" aria-pressed="${n === 7}">Cancelada</button></div>
+        ${n === null ? '' : `
+        <div class="linha-campos">
+          <div class="campo"><label for="data-etapa">Quando</label><input id="data-etapa" type="date" value="${d.data}" max="2026-12-02"></div>
+          <div class="campo" id="campo-motivo"><label for="motivo">Por quê ${pedeMotivo ? '(obrigatório)' : '(opcional)'}</label><input id="motivo" type="text" value="${d.motivo}" placeholder="${n === 7 ? 'Motivo do cancelamento (vai ao solicitante)' : pedeMotivo ? 'Está voltando ou pulando etapa: diga o porquê' : 'Avançou para a próxima etapa'}"></div>
+        </div>
+        ${pedeClasse ? `<div class="campo"><label for="cls">Classificação (obrigatória para sair da análise)</label><select id="cls"><option value="">Escolher…</option>${CLASSES.map(c => `<option ${d.cls === c ? 'selected' : ''}>${c}</option>`).join('')}</select></div>` : ''}
+        ${temAviso ? `<label class="marcar"><input type="checkbox" id="avisar" ${n === 6 ? 'checked' : ''}> Avisar o solicitante por e-mail</label>
+          ${n === 6 ? `<div class="campo"><span class="rot">O aviso vai para</span><div class="chips">${lista.map(e => `<span class="chip">${e}<button type="button" aria-label="Tirar ${e}">${ic('fechar')}</button></span>`).join('')}</div><span class="regra">Leva o link para avaliar o serviço.</span></div>` : ''}`
+          : `<span class="regra">Etapa interna: o solicitante não é avisado.</span>`}
+        <div class="botoes"><button class="acao pri" data-confirmar>${ic('ok')}Mover para ${n === 7 ? 'Cancelada' : ETAPAS[n]}</button><span class="regra">Enter confirma</span></div>`}`;
+      if (n !== null) setTimeout(() => $('motivo')?.focus(), 0);
+    };
+    g.oninput = ev => { if (ev.target.id === 'motivo') d.motivo = ev.target.value; if (ev.target.id === 'data-etapa') d.data = ev.target.value; if (ev.target.id === 'cls') d.cls = ev.target.value; };
+    const confirmar = () => {
+      const n = d.destino; const avanca = n === o.etapa + 1;
+      if (!avanca && !d.motivo.trim()) { $('campo-motivo').classList.add('erro'); $('motivo').focus(); return; }
+      if (n > 1 && n !== 7 && !o.cls && !d.cls) { $('cls').focus(); return; }
+      if (d.cls) o.cls = d.cls;
+      const avisou = $('avisar')?.checked;
+      const de = ETAPAS[o.etapa];
+      o.etapa = n === 7 ? 6 : n; o.dias = 0;
+      (conversas[o.id] ||= []).push({ tipo: 'sistema', quem: EU, quando: 'agora', texto: `Etapa: ${de} → ${n === 7 ? 'Cancelada' : ETAPAS[o.etapa]}.${d.motivo ? ' ' + d.motivo : ''}` });
+      delete gavetas[o.id];
+      avisar(avisou ? 'Etapa trocada · aviso ao solicitante na fila' : 'Etapa trocada · sem aviso');
+      desenharPlacas(); abrir(o.id);
+    };
+    g.onclick = ev => {
+      const b = ev.target.closest('[data-destino]');
+      if (b) { d.destino = Number(b.dataset.destino); desenhar(); return; }
+      if (ev.target.closest('[data-confirmar]')) confirmar();
+    };
+    g.onkeydown = ev => { if (ev.key === 'Enter' && ev.target.tagName !== 'SELECT' && d.destino !== null) { ev.preventDefault(); confirmar(); } };
+    desenhar();
+  }
+
+  function gavetaAtribuir(o) {
+    const g = $('g-atribuir');
+    g.innerHTML = `<h3>Responsável por ${o.id}</h3><div class="escolhas">${o.resp !== EU ? `<button class="escolha" data-resp="${EU}">Assumir eu</button>` : ''}${RESP.filter(r => r !== EU).map(r => `<button class="escolha" data-resp="${r}" aria-pressed="${o.resp === r}">${r}</button>`).join('')}${o.resp ? '<button class="escolha" data-resp="">Tirar responsável</button>' : ''}</div>`;
+    g.onclick = ev => {
+      const b = ev.target.closest('[data-resp]'); if (!b) return;
+      o.resp = b.dataset.resp || null;
+      avisar(o.resp ? `${o.id} agora está com ${o.resp === EU ? 'você' : o.resp}` : `${o.id} ficou sem responsável`); desenharPlacas(); abrir(o.id);
+    };
+  }
+
+  function gavetaProxima(o) {
+    const g = $('g-proxima');
+    g.innerHTML = `<h3>Quando ${o.id} anda</h3>
+      <div class="linha-campos"><div class="campo"><label for="px-data">Data</label><input id="px-data" type="date"></div>
+      <div class="campo"><label for="px-texto">O que acontece</label><input id="px-texto" type="text" value="${o.prox || ''}" placeholder="Ex.: visita técnica, material chega, fornecedor responde"></div></div>
+      <div class="botoes"><button class="acao pri" data-salvar>${ic('ok')}Salvar</button><button class="acao" data-suspender>${ic('pausa')}${o.suspensa ? 'Retomar' : 'Suspender'}</button></div>
+      <span class="regra">Suspensa não conta dias e sai do "sem andamento".</span>`;
+    setTimeout(() => $('px-texto').focus(), 0);
+    g.onclick = ev => {
+      if (ev.target.closest('[data-salvar]')) {
+        o.prox = $('px-texto').value.trim() || null;
+        const v = $('px-data').value; o.quando = v ? v.split('-').reverse().slice(0, 2).join('/') : null;
+        avisar('Próxima ação combinada'); abrir(o.id);
+      }
+      if (ev.target.closest('[data-suspender]')) {
+        o.suspensa = o.suspensa ? null : `até ${$('px-data').value ? $('px-data').value.split('-').reverse().slice(0, 2).join('/') : 'nova ordem'}`;
+        avisar(o.suspensa ? `${o.id} suspensa` : `${o.id} retomada`); desenharPlacas(); abrir(o.id);
+      }
+    };
+  }
+
+  function gavetaTriar(o) {
+    const g = $('g-triar');
+    const escolha = { urg: null, resp: null, cls: '' };
+    const desenhar = () => {
+      g.innerHTML = `<h3>Triar ${o.id}</h3>
+        <div class="campo"><span class="rot">Urgência</span><div class="escolhas" data-grupo="urg">${['Urgente', 'Alta', 'Trivial'].map(u => `<button class="escolha" data-v="${u}" aria-pressed="${escolha.urg === u}">${u}</button>`).join('')}</div></div>
+        <div class="campo"><span class="rot">Responsável</span><div class="escolhas" data-grupo="resp">${RESP.map(r => `<button class="escolha" data-v="${r}" aria-pressed="${escolha.resp === r}">${r === EU ? 'Eu' : r}</button>`).join('')}</div></div>
+        <div class="campo"><label for="tr-cls">Classificação (agora, para a OS não travar depois)</label><select id="tr-cls"><option value="">Classificar depois</option>${CLASSES.map(c => `<option ${escolha.cls === c ? 'selected' : ''}>${c}</option>`).join('')}</select></div>
+        <label class="marcar"><input type="checkbox" id="tr-avisar"> Avisar o solicitante que a OS foi aceita</label>
+        <div class="botoes"><button class="acao pri" data-aceitar ${escolha.urg && escolha.resp ? '' : 'disabled'}>${ic('ok')}Aceitar · Em análise</button><button class="acao perigo" data-recusar>Recusar</button></div>
+        ${escolha.urg && escolha.resp ? '' : '<span class="regra">Escolha a urgência e o responsável.</span>'}`;
+    };
+    g.onchange = ev => { if (ev.target.id === 'tr-cls') escolha.cls = ev.target.value; };
+    g.onclick = ev => {
+      const b = ev.target.closest('.escolha');
+      if (b) { escolha[b.parentElement.dataset.grupo] = b.dataset.v; desenhar(); return; }
+      if (ev.target.closest('[data-aceitar]')) {
+        o.etapa = 1; o.resp = escolha.resp; o.cls = escolha.cls || null; o.prox = 'Visita técnica'; o.dias = 0;
+        avisar(`${o.id} aceita${$('tr-avisar').checked ? ' · aviso ao solicitante na fila' : ''}`); desenharPlacas(); abrir(o.id);
+      }
+    };
+    desenhar();
+  }
+
+  function gavetaVincular(s) {
+    const g = $('g-vincular');
+    g.innerHTML = `<h3>Vincular ${s.id} a uma OS</h3>
+      <div class="campo"><label for="vin-q">OS</label><input id="vin-q" type="text" placeholder="Número ou assunto (ex.: 0274 ou copa)"></div>
+      <div class="escolhas" id="vin-res"></div>`;
+    const res = () => {
+      const q = $('vin-q').value.trim().toLowerCase();
+      $('vin-res').innerHTML = (q ? os.filter(o => (o.id + ' ' + o.assunto + ' ' + o.sede).toLowerCase().includes(q)) : []).slice(0, 5)
+        .map(o => `<button class="escolha" data-vin="${o.id}">${o.id} · ${o.sede}</button>`).join('') || (q ? '<span class="regra">Nenhuma OS com esse texto.</span>' : '');
+    };
+    g.oninput = res;
+    g.onclick = ev => {
+      const b = ev.target.closest('[data-vin]'); if (!b) return;
+      soltos.splice(soltos.findIndex(x => x.id === s.id), 1);
+      avisar(`${s.id} entrou na conversa da ${b.dataset.vin}`); desenharPlacas(); abrir(b.dataset.vin);
+    };
+    setTimeout(() => $('vin-q').focus(), 0);
+  }
+
+  $('p-acoes').addEventListener('click', ev => {
+    const b = ev.target.closest('[data-acao]'); if (b) acao(b.dataset.acao, b);
+  });
+  $('p-proxima').addEventListener('click', ev => {
+    const b = ev.target.closest('[data-acao]'); if (b) acao('proxima', b);
+  });
+
+  function acao(nome, b) {
+    if (nome === 'responder') { $('texto').focus(); return; }
+    const s = soltos.find(x => x.id === aberta);
+    if (nome === 'criar') { soltos.splice(soltos.indexOf(s), 1); avisar(`${s.id} virou OS-0289 · vai para a triagem`); desenharPlacas(); fechar(); return; }
+    if (nome === 'descartar') {
+      if (b.dataset.confirma !== '1') { b.dataset.confirma = '1'; b.innerHTML = `${ic('lixeira')}Confirmar descarte`; setTimeout(() => { if (b.isConnected) { b.dataset.confirma = ''; b.innerHTML = `${ic('lixeira')}Descartar`; } }, 4000); return; }
+      soltos.splice(soltos.indexOf(s), 1); avisar(`${s.id} descartado · fica no registro de e-mails`); desenharPlacas(); fechar(); return;
+    }
+    const gaveta = { etapa: 'g-etapa', atribuir: 'g-atribuir', proxima: 'g-proxima', triar: 'g-triar', vincular: 'g-vincular' }[nome];
+    const jaAberta = !$(gaveta).hidden;
+    fecharGavetas();
+    if (jaAberta) return;
+    b?.setAttribute('aria-expanded', 'true');
+    $(gaveta).hidden = false;
+    const o = os.find(x => x.id === aberta);
+    ({ etapa: () => gavetaEtapa(o), atribuir: () => gavetaAtribuir(o), proxima: () => gavetaProxima(o), triar: () => gavetaTriar(o), vincular: () => gavetaVincular(s) })[nome]();
+  }
+
+  // ── Escrever: nota interna é o padrão; rascunho e modo ficam presos à OS ────────
+  function restaurarRascunho(o) {
+    const r = rascunhos[o.id] ||= { modo: 'interna', texto: '', anexos: [], cc: null };
+    if (r.cc === null) r.cc = [...o.cc];
+    $('texto').value = r.texto || '';
+    atualizarModo();
+  }
+  function atualizarModo() {
+    const o = os.find(x => x.id === aberta); if (!o) return;
+    const r = rascunhos[o.id];
+    document.querySelectorAll('.modo').forEach(m => m.setAttribute('aria-pressed', String(m.dataset.modo === r.modo)));
+    $('texto').placeholder = { interna: 'Nota interna… só a equipe vê', solicitante: `Escrever a ${o.solicitante}… vai por e-mail, na mesma conversa`, diretoria: 'Mensagem à Diretoria…' }[r.modo];
+    $('para').hidden = r.modo !== 'solicitante';
+    $('para').innerHTML = `<div class="chips"><span class="secundario">Para</span><span class="chip">${o.email}</span><span class="secundario">Cc</span>${r.cc.map(e => `<span class="chip">${e}<button type="button" data-tira-cc="${e}" aria-label="Tirar ${e} da cópia">${ic('fechar')}</button></span>`).join('')}<input class="chip-add" id="cc-add" placeholder="+ cópia (Enter)"></div>`;
+    $('anexos').innerHTML = r.anexos.map(a => `<span class="chip">${ic('anexo')}${a}</span>`).join(' ');
+    $('vai-para').textContent = r.modo === 'interna' ? 'Não sai do Serv3' : r.modo === 'diretoria' ? 'Vai aos diretores designados' : '';
+    $('enviar').className = r.modo === 'solicitante' ? 'acao pri' : 'acao';
+    $('enviar').innerHTML = `${ic(r.modo === 'interna' ? 'ok' : 'enviar')}${r.modo === 'interna' ? 'Registrar' : 'Enviar e-mail'}`;
+  }
+  document.querySelector('.modos').addEventListener('click', ev => {
+    const b = ev.target.closest('.modo'); if (!b || !aberta) return; rascunhos[aberta].modo = b.dataset.modo; atualizarModo(); $('texto').focus();
+  });
+  $('para').addEventListener('click', ev => {
+    const b = ev.target.closest('[data-tira-cc]'); if (!b) return;
+    const r = rascunhos[aberta]; r.cc = r.cc.filter(e => e !== b.dataset.tiraCc); atualizarModo();
+  });
+  $('para').addEventListener('keydown', ev => {
+    if (ev.target.id !== 'cc-add' || ev.key !== 'Enter') return;
+    ev.preventDefault(); const v = ev.target.value.trim(); if (!v.includes('@')) return;
+    rascunhos[aberta].cc.push(v); atualizarModo(); $('cc-add').focus();
+  });
+  $('anexar').addEventListener('click', () => { rascunhos[aberta].anexos.push('foto-' + (rascunhos[aberta].anexos.length + 1) + '.jpg'); atualizarModo(); });
+  $('texto').addEventListener('input', guardarRascunho);
+  $('compor').addEventListener('submit', ev => {
+    ev.preventDefault();
+    const r = rascunhos[aberta]; const t = $('texto').value.trim();
+    if (!t && !r.anexos.length) { $('texto').focus(); return; }
+    const o = os.find(x => x.id === aberta);
+    (conversas[o.id] ||= [{ tipo: 'solicitante', quem: o.solicitante, quando: 'abertura', texto: o.assunto + '.' }])
+      .push({ tipo: r.modo === 'solicitante' ? 'gestor' : r.modo, quem: EU, quando: 'agora', texto: t || 'Arquivo anexado.', anexo: r.anexos[0] });
+    const modo = r.modo;
+    rascunhos[o.id] = { modo: 'interna', texto: '', anexos: [], cc: [...o.cc] };
+    $('texto').value = '';
+    desenharConversa(o); atualizarModo();
+    avisar(modo === 'solicitante' ? `E-mail enviado a ${o.solicitante}` : modo === 'interna' ? 'Nota interna registrada' : 'Enviado à Diretoria');
+  });
+  $('texto').addEventListener('keydown', ev => { if (ev.key === 'Enter' && (ev.ctrlKey || ev.metaKey)) $('compor').requestSubmit(); });
+
+  // ── Lista, filtros, busca, teclado ─────────────────────────────────────────────
+  $('placas').addEventListener('click', ev => {
+    if (ev.target.closest('#menu-sedes')) return;
+    const b = ev.target.closest('button'); if (!b) return;
+    if (b.dataset.filtro) { filtro = b.dataset.filtro; busca = ''; $('busca').value = ''; }
+    else if (b.id === 'minhas') minhas = !minhas;
+    else if (b.id === 'concluidas') concluidas = !concluidas;
+    else if (b.id === 'pdf') { avisar(`PDF da lista com ${recorte().length} OS gerado`); return; }
+    else if (b.id === 'sedes-btn') { const m = $('menu-sedes'); m.hidden = !m.hidden; b.setAttribute('aria-expanded', String(!m.hidden)); return; }
+    else if (b.id === 'limpar-busca') { busca = ''; $('busca').value = ''; }
+    foco = 0; desenharPlacas(); desenharLista();
+  });
+  $('placas').addEventListener('change', ev => {
+    if (!ev.target.matches('#menu-sedes input')) return;
+    ev.target.checked ? sedes.add(ev.target.value) : sedes.delete(ev.target.value);
+    desenharPlacas(); $('menu-sedes').hidden = false; desenharLista();
+  });
+  $('aviso-busca').addEventListener('click', ev => { if (ev.target.id === 'limpar-busca') { busca = ''; $('busca').value = ''; desenharPlacas(); desenharLista(); } });
+  $('linhas').addEventListener('click', ev => {
+    const agua = ev.target.closest('[data-agua]');
+    if (agua) { ev.stopPropagation(); alternarAgua(agua.dataset.agua); return; }
+    const tr = ev.target.closest('tr[data-id]'); if (!tr) return;
+    foco = [...$('linhas').children].indexOf(tr); abrir(tr.dataset.id);
+  });
+  $('p-estado').addEventListener('click', ev => { const a = ev.target.closest('[data-agua]'); if (a) alternarAgua(a.dataset.agua); });
+  function alternarAgua(id) {
+    const o = os.find(x => x.id === id); o.agua = !o.agua;
+    avisar(o.agua ? `${id} marcada com água · entra no aviso de chuva` : `${id} sem água`);
+    desenharPlacas(); if (aberta === id) abrir(id); else desenharLista();
+  }
+  $('busca').addEventListener('input', ev => { busca = ev.target.value; foco = 0; desenharPlacas(); desenharLista(); });
+  $('busca').addEventListener('keydown', ev => {
+    if (ev.key === 'Enter') { const primeira = $('linhas').firstElementChild; if (primeira) { foco = 0; abrir(primeira.dataset.id); } }
+  });
+  $('fechar').addEventListener('click', fechar);
+  $('cheia').addEventListener('click', () => {
+    const cheia = $('corpo').classList.toggle('cheia');
+    $('cheia').innerHTML = ic(cheia ? 'reduzir' : 'expandir');
+    $('cheia').setAttribute('aria-label', cheia ? 'Voltar para a lista' : 'Abrir a OS em tela cheia');
+  });
+
+  document.addEventListener('keydown', ev => {
+    const digitando = ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName);
+    if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'k') { ev.preventDefault(); $('busca').focus(); $('busca').select(); return; }
+    if (ev.key === 'Escape') { if (digitando) document.activeElement.blur(); else if (aberta) fechar(); return; }
+    if (digitando) return;
+    const linhas = [...$('linhas').children];
+    if (['j', 'ArrowDown'].includes(ev.key)) { ev.preventDefault(); foco = Math.min(foco + 1, linhas.length - 1); aberta ? abrir(linhas[foco].dataset.id) : desenharLista(); }
+    if (['k', 'ArrowUp'].includes(ev.key)) { ev.preventDefault(); foco = Math.max(foco - 1, 0); aberta ? abrir(linhas[foco].dataset.id) : desenharLista(); }
+    // Enter num botão é do botão; o Enter da lista só vale fora de controles.
+    if (ev.key === 'Enter' && linhas[foco] && !document.activeElement.closest('button, a, summary')) abrir(linhas[foco].dataset.id);
+    if (ev.key === 'e' && aberta) document.querySelector('[data-acao="etapa"]')?.click();
+    if (ev.key === 'r' && aberta) { ev.preventDefault(); $('texto').focus(); }
+    $('linhas').children[foco]?.scrollIntoView({ block: 'nearest' });
+  });
+
+  // ── Tema e aviso ────────────────────────────────────────────────────────────────
+  $('tema').addEventListener('click', () => {
+    const escuro = document.documentElement.dataset.tema !== 'escuro';
+    document.documentElement.dataset.tema = escuro ? 'escuro' : 'claro';
+    $('tema').innerHTML = `${ic(escuro ? 'sol' : 'lua')}<span>${escuro ? 'Claro' : 'Escuro'}</span>`;
+  });
+  let tempo;
+  function avisar(texto) {
+    $('toast').querySelector('span').textContent = texto;
+    $('toast').classList.add('ver');
+    clearTimeout(tempo); tempo = setTimeout(() => $('toast').classList.remove('ver'), 2600);
+  }
+
+  desenharPlacas();
+  desenharLista();
+  abrir('OS-0274');
+  foco = [...$('linhas').children].findIndex(tr => tr.dataset.id === 'OS-0274');
+  desenharLista();
+</script>
+</body>
+</html>

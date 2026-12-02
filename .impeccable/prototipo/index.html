@@ -1,0 +1,366 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Serv3 — prévia das direções</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Condensed:wght@500;600;700;800&family=Hind:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  body { font-family: system-ui, "Segoe UI", sans-serif; background: #e9e9e6; color: #111; }
+  .seletor { position: sticky; top: 0; z-index: 10; display: flex; gap: 6px; align-items: center; padding: 10px 16px; background: #111; color: #fff; font-size: 13px; }
+  .seletor span { margin-right: 8px; opacity: .7; }
+  .seletor button { font: inherit; padding: 7px 12px; border-radius: 6px; border: 1px solid #444; background: #222; color: #fff; cursor: pointer; }
+  .seletor button[aria-pressed="true"] { background: #fff; color: #111; }
+  .seletor .aviso { margin-left: auto; opacity: .6; }
+  .mundo { display: none; min-height: calc(100vh - 47px); }
+  .mundo.ativo { display: grid; grid-template-rows: auto 1fr; }
+  .corpo { display: grid; grid-template-columns: minmax(0, 1fr) 420px; min-height: 0; }
+  table { border-collapse: collapse; width: 100%; }
+  td, th { text-align: left; vertical-align: middle; white-space: nowrap; }
+  .num { font-variant-numeric: tabular-nums; }
+  /* Em tela estreita (painel do app), o painel encolhe e a classificação sai da linha. */
+  @media (max-width: 1400px) {
+    .corpo { grid-template-columns: minmax(0, 1fr) 330px; }
+    .sin th:nth-child(4), .sin td:nth-child(4) { display: none; }
+    .met th:nth-child(3), .met td:nth-child(3) { display: none; }
+    .sin td:nth-child(2), .met td:nth-child(2) { max-width: 230px; overflow: hidden; text-overflow: ellipsis; }
+  }
+
+  /* ───────── 1. SINALIZAÇÃO DE OBRA ───────── */
+  .sin { background: #F4F4F1; color: #15171A; font-family: "Barlow", sans-serif; }
+  .sin .topo { display: flex; align-items: center; gap: 20px; padding: 12px 20px; background: #15171A; color: #F4F4F1; }
+  .sin .marca { font-family: "Barlow Condensed"; font-weight: 800; font-size: 22px; letter-spacing: .02em; }
+  .sin .marca small { font-weight: 500; font-size: 12px; opacity: .65; letter-spacing: .08em; margin-left: 6px; }
+  .sin .busca { flex: 1; max-width: 560px; display: flex; align-items: center; gap: 10px; background: #F4F4F1; color: #15171A; padding: 9px 14px; border-radius: 3px; font-size: 15px; }
+  .sin .busca b { font-family: "Barlow Condensed"; font-weight: 700; letter-spacing: .06em; font-size: 12px; background: #15171A; color: #F4F4F1; padding: 2px 6px; border-radius: 2px; }
+  .sin .nav { display: flex; gap: 18px; font-family: "Barlow Condensed"; font-weight: 600; font-size: 15px; letter-spacing: .04em; text-transform: uppercase; }
+  .sin .nav a { color: #F4F4F1; opacity: .6; text-decoration: none; }
+  .sin .nav a.on { opacity: 1; border-bottom: 3px solid #FFC400; padding-bottom: 2px; }
+  .sin .lista { padding: 16px 20px; overflow: auto; }
+  .sin .placas { display: flex; gap: 6px; margin-bottom: 14px; flex-wrap: wrap; }
+  .sin .placa { font-family: "Barlow Condensed"; font-weight: 700; font-size: 14px; letter-spacing: .05em; text-transform: uppercase; padding: 6px 10px; border: 2px solid #15171A; border-radius: 3px; background: #fff; display: flex; gap: 8px; align-items: baseline; }
+  .sin .placa .n { font-family: "Barlow"; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .sin .placa.on { background: #15171A; color: #F4F4F1; }
+  .sin .placa.alerta { background: #C8102E; border-color: #C8102E; color: #fff; }
+  .sin th { font-family: "Barlow Condensed"; font-weight: 700; font-size: 12px; letter-spacing: .1em; text-transform: uppercase; color: #55595f; padding: 6px 8px; border-bottom: 2px solid #15171A; }
+  .sin td { padding: 0 8px; height: 38px; border-bottom: 1px solid #d6d6d1; font-size: 14px; }
+  .sin tr.aberta td { background: #fff; box-shadow: inset 0 0 0 0 #000; }
+  .sin tr.aberta td:first-child { box-shadow: inset 5px 0 0 #0057B8; }
+  .sin tbody:has(tr.aberta) tr:not(.aberta) td { color: #6b6e73; }
+  .sin .os { font-family: "Barlow Condensed"; font-weight: 700; font-size: 16px; }
+  .sin .faixa { display: inline-flex; gap: 2px; vertical-align: middle; }
+  .sin .faixa i { width: 14px; height: 10px; background: #d6d6d1; }
+  .sin .faixa i.feito { background: #15171A; }
+  .sin .faixa i.atual { background: #FFC400; outline: 2px solid #15171A; }
+  .sin .dias { font-family: "Barlow Condensed"; font-weight: 700; font-size: 14px; padding: 1px 7px; border-radius: 2px; margin-left: 8px; }
+  .sin .d1 { background: transparent; color: #15171A; }
+  .sin .d2 { background: #FFC400; color: #15171A; }
+  .sin .d3 { background: #C8102E; color: #fff; }
+  .sin .zebra { background: repeating-linear-gradient(-45deg, #FFC400 0 6px, #15171A 6px 12px); width: 6px; height: 22px; display: inline-block; vertical-align: middle; margin-right: 6px; }
+  .sin .agua { font-family: "Barlow Condensed"; font-weight: 700; font-size: 12px; color: #0057B8; border: 1.5px solid #0057B8; padding: 0 4px; border-radius: 2px; margin-left: 6px; }
+  .sin .painel { background: #fff; border-left: 3px solid #15171A; display: flex; flex-direction: column; }
+  .sin .cab { padding: 16px 18px 12px; border-bottom: 1px solid #d6d6d1; }
+  .sin .cab .id { font-family: "Barlow Condensed"; font-weight: 800; font-size: 34px; line-height: 1; }
+  .sin .cab .assunto { font-size: 16px; font-weight: 500; margin-top: 4px; }
+  .sin .cab .meta { font-size: 13px; color: #55595f; margin-top: 6px; }
+  .sin .etapa-placa { display: inline-flex; margin-top: 10px; font-family: "Barlow Condensed"; font-weight: 800; font-size: 15px; letter-spacing: .06em; text-transform: uppercase; background: #FFC400; color: #15171A; padding: 6px 12px; border: 2px solid #15171A; border-radius: 3px; }
+  .sin .acoes { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; padding: 12px 18px; border-bottom: 1px solid #d6d6d1; }
+  .sin .acoes button { font-family: "Barlow Condensed"; font-weight: 700; font-size: 14px; letter-spacing: .05em; text-transform: uppercase; padding: 9px 6px; border-radius: 3px; border: 2px solid #15171A; background: #fff; cursor: pointer; }
+  .sin .acoes button.pri { background: #0057B8; border-color: #0057B8; color: #fff; }
+  .sin .conversa { padding: 14px 18px; display: flex; flex-direction: column; gap: 12px; overflow: auto; flex: 1; }
+  .sin .msg { font-size: 14px; line-height: 1.45; }
+  .sin .msg .q { font-family: "Barlow Condensed"; font-weight: 700; font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: #55595f; }
+  .sin .msg.int { border-left: 3px solid #FFC400; padding-left: 10px; }
+  .sin .msg.sis { font-size: 13px; color: #55595f; }
+  .sin .compor { margin: 0 18px 16px; border: 2px solid #15171A; border-radius: 3px; padding: 10px 12px; font-size: 14px; color: #8a8d92; }
+
+  /* ───────── 2. PLANILHA DA COORDENAÇÃO ───────── */
+  .pla { background: #fff; color: #1F2933; font-family: "Segoe UI", system-ui, sans-serif; }
+  .pla .topo { display: flex; align-items: center; gap: 14px; padding: 8px 14px; border-bottom: 1px solid #D9DDE3; background: #F7F8FA; }
+  .pla .marca { font-weight: 700; font-size: 16px; color: #1E7F4F; }
+  .pla .busca { flex: 1; max-width: 480px; border: 1px solid #C4CAD2; background: #fff; padding: 6px 10px; border-radius: 4px; font-size: 13px; color: #6B7480; }
+  .pla .abas { display: flex; gap: 2px; font-size: 13px; }
+  .pla .abas a { padding: 5px 10px; color: #4B5563; text-decoration: none; border-radius: 4px 4px 0 0; }
+  .pla .abas a.on { background: #fff; border: 1px solid #D9DDE3; border-bottom-color: #fff; color: #1E7F4F; font-weight: 600; }
+  .pla .barra { display: flex; gap: 8px; padding: 8px 14px; font-size: 12px; color: #4B5563; border-bottom: 1px solid #D9DDE3; }
+  .pla .barra span { border: 1px solid #D9DDE3; border-radius: 4px; padding: 3px 8px; background: #fff; }
+  .pla .lista { overflow: auto; }
+  .pla th { position: sticky; top: 0; background: #EEF1F4; font-weight: 600; font-size: 12px; color: #374151; padding: 6px 8px; border: 1px solid #D9DDE3; }
+  .pla th.rn, .pla td.rn { width: 34px; text-align: center; color: #8A929C; background: #F4F6F8; font-size: 11px; }
+  .pla td { font-size: 13px; padding: 0 8px; height: 28px; border: 1px solid #E5E8EC; }
+  .pla tr.aberta td { outline: 2px solid #1E7F4F; outline-offset: -2px; background: #F1FAF5; }
+  .pla .e-orc { background: #FDE68A; }
+  .pla .e-ana { background: #DBEAFE; }
+  .pla .e-exe { background: #BBF7D0; }
+  .pla .e-nova { background: #F3F4F6; }
+  .pla .parada { background: #FECACA; font-weight: 600; }
+  .pla .painel { border-left: 1px solid #D9DDE3; background: #FBFCFD; display: flex; flex-direction: column; font-size: 13px; }
+  .pla .cab { padding: 12px 14px; border-bottom: 1px solid #D9DDE3; }
+  .pla .cab .id { font-weight: 700; font-size: 18px; }
+  .pla .cab .assunto { margin-top: 2px; }
+  .pla .grade-prop { display: grid; grid-template-columns: 120px 1fr; border-bottom: 1px solid #D9DDE3; }
+  .pla .grade-prop div { padding: 5px 14px; border-bottom: 1px solid #EEF1F4; }
+  .pla .grade-prop div:nth-child(odd) { color: #6B7480; background: #F4F6F8; }
+  .pla .acoes { display: flex; gap: 6px; padding: 10px 14px; border-bottom: 1px solid #D9DDE3; }
+  .pla .acoes button { font: inherit; padding: 5px 10px; border: 1px solid #C4CAD2; background: #fff; border-radius: 4px; }
+  .pla .acoes button.pri { background: #1E7F4F; color: #fff; border-color: #1E7F4F; }
+  .pla .conversa { padding: 10px 14px; display: flex; flex-direction: column; gap: 8px; overflow: auto; flex: 1; }
+  .pla .msg .q { font-size: 11px; color: #6B7480; }
+  .pla .msg.int { background: #FFF7D6; padding: 6px 8px; border-radius: 4px; }
+  .pla .compor { margin: 0 14px 12px; border: 1px solid #C4CAD2; border-radius: 4px; padding: 8px 10px; color: #8A929C; background: #fff; }
+
+  /* ───────── 3. MAPA DE LINHA ───────── */
+  .met { background: #F7F7F2; color: #14213D; font-family: "Hind", sans-serif; }
+  .met .topo { display: flex; align-items: center; gap: 18px; padding: 12px 22px; border-bottom: 3px solid #14213D; }
+  .met .marca { font-weight: 600; font-size: 20px; display: flex; align-items: center; gap: 8px; }
+  .met .marca i { width: 22px; height: 22px; border-radius: 50%; border: 5px solid #14213D; background: #fff; }
+  .met .busca { flex: 1; max-width: 520px; border: 2px solid #14213D; border-radius: 999px; padding: 7px 16px; font-size: 15px; color: #5b6478; background: #fff; }
+  .met .nav { display: flex; gap: 16px; font-weight: 500; }
+  .met .nav a { color: #14213D; opacity: .55; text-decoration: none; }
+  .met .nav a.on { opacity: 1; }
+  .met .lista { padding: 14px 22px; overflow: auto; }
+  .met .legenda { display: flex; gap: 18px; font-size: 13px; margin-bottom: 12px; align-items: center; }
+  .met .legenda b { display: inline-block; width: 22px; height: 5px; border-radius: 3px; vertical-align: middle; margin-right: 6px; }
+  .met th { font-size: 12px; font-weight: 600; color: #5b6478; padding: 6px 8px; border-bottom: 1px solid #c9ccd6; }
+  .met td { height: 44px; padding: 0 8px; border-bottom: 1px solid #e3e4dd; font-size: 14px; }
+  .met tr.aberta td { background: #fff; }
+  .met .os { font-weight: 600; }
+  .met .linha { display: inline-flex; align-items: center; }
+  .met .linha .est { width: 12px; height: 12px; border-radius: 50%; border: 3px solid #14213D; background: #fff; }
+  .met .linha .est.feito { background: #14213D; }
+  .met .linha .est.atual { width: 16px; height: 16px; border-color: var(--c); background: #fff; box-shadow: 0 0 0 3px color-mix(in srgb, var(--c) 30%, transparent); }
+  .met .linha .tr { width: 16px; height: 4px; background: #14213D; }
+  .met .linha .tr.fut { background: #c9ccd6; }
+  .met .linha .tr.atraso { background: repeating-linear-gradient(90deg, #D62828 0 4px, transparent 4px 7px); }
+  .met .atraso-txt { color: #D62828; font-weight: 600; font-size: 13px; margin-left: 8px; }
+  .met .painel { background: #fff; border-left: 3px solid #14213D; display: flex; flex-direction: column; }
+  .met .cab { padding: 16px 20px; }
+  .met .cab .id { font-size: 26px; font-weight: 600; }
+  .met .cab .meta { color: #5b6478; font-size: 13px; }
+  .met .diagrama { padding: 8px 20px 16px; border-bottom: 1px solid #e3e4dd; }
+  .met .diagrama ol { list-style: none; padding: 0; position: relative; }
+  .met .diagrama ol::before { content: ""; position: absolute; left: 9px; top: 10px; bottom: 10px; width: 5px; background: #1D4ED8; border-radius: 3px; }
+  .met .diagrama li { position: relative; padding: 4px 0 4px 34px; font-size: 14px; display: flex; justify-content: space-between; }
+  .met .diagrama li::before { content: ""; position: absolute; left: 2px; top: 6px; width: 14px; height: 14px; border-radius: 50%; border: 4px solid #1D4ED8; background: #fff; }
+  .met .diagrama li.feito::before { background: #1D4ED8; }
+  .met .diagrama li.atual { font-weight: 600; }
+  .met .diagrama li.atual::before { border-color: #F59E0B; width: 18px; height: 18px; left: 0; top: 4px; }
+  .met .diagrama li.fut { color: #9aa0ae; }
+  .met .diagrama li span { color: #5b6478; font-weight: 400; font-size: 13px; }
+  .met .acoes { display: flex; gap: 8px; padding: 12px 20px; border-bottom: 1px solid #e3e4dd; }
+  .met .acoes button { font: inherit; font-weight: 600; padding: 7px 14px; border-radius: 999px; border: 2px solid #14213D; background: #fff; }
+  .met .acoes button.pri { background: #14213D; color: #fff; }
+  .met .conversa { padding: 12px 20px; display: flex; flex-direction: column; gap: 10px; overflow: auto; flex: 1; font-size: 14px; }
+  .met .msg .q { font-size: 12px; color: #5b6478; font-weight: 600; }
+  .met .msg.int { border-left: 4px solid #F59E0B; padding-left: 10px; }
+  .met .compor { margin: 0 20px 14px; border: 2px solid #14213D; border-radius: 12px; padding: 9px 12px; color: #9aa0ae; }
+
+  /* ───────── 4. PADRÃO DA CATEGORIA ───────── */
+  .can { background: #F3F4F6; color: #111827; font-family: system-ui, "Segoe UI", sans-serif; grid-template-columns: 220px 1fr !important; grid-template-rows: 1fr !important; }
+  .can .lado { background: #111827; color: #D1D5DB; padding: 16px 12px; font-size: 14px; }
+  .can .lado .marca { color: #fff; font-weight: 700; font-size: 17px; margin-bottom: 18px; }
+  .can .lado a { display: block; padding: 8px 10px; border-radius: 6px; color: inherit; text-decoration: none; }
+  .can .lado a.on { background: #1F2937; color: #fff; }
+  .can .principal { display: grid; grid-template-rows: auto auto 1fr; min-width: 0; }
+  .can .topo { display: flex; justify-content: space-between; align-items: center; padding: 14px 20px; background: #fff; border-bottom: 1px solid #E5E7EB; }
+  .can .topo h1 { font-size: 20px; }
+  .can .busca { border: 1px solid #D1D5DB; border-radius: 8px; padding: 7px 12px; width: 320px; color: #9CA3AF; font-size: 14px; }
+  .can .cartoes { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; padding: 16px 20px 0; }
+  .can .cartao { background: #fff; border: 1px solid #E5E7EB; border-radius: 10px; padding: 12px 14px; }
+  .can .cartao b { display: block; font-size: 24px; }
+  .can .cartao span { font-size: 13px; color: #6B7280; }
+  .can .corpo { padding: 16px 20px; gap: 16px; }
+  .can .lista { background: #fff; border: 1px solid #E5E7EB; border-radius: 10px; overflow: auto; }
+  .can th { font-size: 12px; color: #6B7280; font-weight: 600; padding: 10px 12px; border-bottom: 1px solid #E5E7EB; }
+  .can td { padding: 0 12px; height: 46px; border-bottom: 1px solid #F3F4F6; font-size: 14px; }
+  .can tr.aberta td { background: #EFF6FF; }
+  .can .pill { font-size: 12px; padding: 2px 8px; border-radius: 999px; background: #EEF2FF; color: #3730A3; }
+  .can .pill.r { background: #FEE2E2; color: #991B1B; }
+  .can .painel { background: #fff; border: 1px solid #E5E7EB; border-radius: 10px; display: flex; flex-direction: column; font-size: 14px; }
+  .can .cab { padding: 16px; border-bottom: 1px solid #E5E7EB; }
+  .can .cab .id { font-weight: 700; font-size: 18px; }
+  .can .acoes { display: flex; gap: 8px; padding: 12px 16px; border-bottom: 1px solid #E5E7EB; }
+  .can .acoes button { font: inherit; padding: 7px 12px; border-radius: 8px; border: 1px solid #D1D5DB; background: #fff; }
+  .can .acoes button.pri { background: #2563EB; color: #fff; border-color: #2563EB; }
+  .can .conversa { padding: 12px 16px; display: flex; flex-direction: column; gap: 10px; flex: 1; overflow: auto; }
+  .can .msg .q { font-size: 12px; color: #6B7280; }
+  .can .msg.int { background: #FEF9C3; padding: 8px; border-radius: 8px; }
+  .can .compor { margin: 0 16px 16px; border: 1px solid #D1D5DB; border-radius: 8px; padding: 9px 12px; color: #9CA3AF; }
+</style>
+</head>
+<body>
+<div class="seletor" role="tablist">
+  <span>Prévia (dados fictícios):</span>
+  <button data-alvo="sin" aria-pressed="true">Sinalização de Obra · sorteio</button>
+  <button data-alvo="pla" aria-pressed="false">Planilha da Coordenação</button>
+  <button data-alvo="met" aria-pressed="false">Mapa de Linha</button>
+  <button data-alvo="can" aria-pressed="false">Padrão da categoria</button>
+  <em class="aviso">esboço de direção, não a tela final</em>
+</div>
+
+<!-- 1 -->
+<section class="mundo sin ativo" id="sin">
+  <header class="topo">
+    <div class="marca">SERV3<small>GRUPO CHRISTUS</small></div>
+    <div class="busca"><b>CTRL K</b> Buscar OS, sede, solicitante…</div>
+    <nav class="nav"><a class="on">Gestão</a><a>Financeiro</a><a>Indicadores</a></nav>
+  </header>
+  <div class="corpo">
+    <div class="lista">
+      <div class="placas">
+        <span class="placa on">Todas <span class="n">212</span></span>
+        <span class="placa">Entrada <span class="n">9</span></span>
+        <span class="placa">Em análise <span class="n">41</span></span>
+        <span class="placa">Orçamento <span class="n">37</span></span>
+        <span class="placa">Contratação <span class="n">18</span></span>
+        <span class="placa">Execução <span class="n">52</span></span>
+        <span class="placa alerta">Travadas <span class="n">14</span></span>
+      </div>
+      <table><thead><tr><th>OS</th><th>Assunto</th><th>Sede · local</th><th>Classificação</th><th>Etapa</th><th>Responsável · próxima ação</th></tr></thead>
+      <tbody id="sin-linhas"></tbody></table>
+    </div>
+    <aside class="painel">
+      <div class="cab">
+        <div class="id">OS-0274</div>
+        <div class="assunto">Goteira sobre o laboratório de química</div>
+        <div class="meta">PQL3 · Bloco B, 2º andar · Hidráulica › Telhado · aberta por e-mail em 14/10</div>
+        <div class="etapa-placa">Orçamento · 23 dias</div>
+      </div>
+      <div class="acoes"><button class="pri">Trocar etapa</button><button>Responder</button><button>Atribuir</button></div>
+      <div class="conversa">
+        <div class="msg"><div class="q">Solicitante · Marta Lima · 14/10 09:12</div>Está pingando em cima da bancada 3, colocamos um balde.</div>
+        <div class="msg sis"><div class="q">Sistema · Ricardo · 15/10</div>Etapa: Nova → Em análise. Solicitante avisado.</div>
+        <div class="msg int"><div class="q">Nota interna · Ricardo · 18/10</div>Calha entupida + manta rompida. Pedir 3 cotações.</div>
+        <div class="msg"><div class="q">Ricardo → solicitante · 02/11</div>Estamos fechando o orçamento da manta; previsão de visita na próxima semana.</div>
+      </div>
+      <div class="compor">Escrever ao solicitante… (Ctrl+Enter envia)</div>
+    </aside>
+  </div>
+</section>
+
+<!-- 2 -->
+<section class="mundo pla" id="pla">
+  <header class="topo">
+    <div class="marca">Serv3</div>
+    <div class="busca">Buscar OS, sede, solicitante…</div>
+    <nav class="abas"><a class="on">Gestão</a><a>Financeiro</a><a>Indicadores</a></nav>
+  </header>
+  <div class="corpo">
+    <div class="lista">
+      <div class="barra"><span>Etapa: todas ▾</span><span>Sede: todas ▾</span><span>Responsável ▾</span><span>212 OS</span></div>
+      <table><thead><tr><th class="rn"></th><th>OS</th><th>Assunto</th><th>Sede</th><th>Local</th><th>Classificação</th><th>Etapa</th><th>Parada</th><th>Responsável</th><th>Próxima ação</th></tr></thead>
+      <tbody id="pla-linhas"></tbody></table>
+    </div>
+    <aside class="painel">
+      <div class="cab"><div class="id">OS-0274</div><div class="assunto">Goteira sobre o laboratório de química</div></div>
+      <div class="grade-prop">
+        <div>Etapa</div><div>Orçamento (23 dias)</div><div>Sede / local</div><div>PQL3 · Bloco B, 2º andar</div>
+        <div>Classificação</div><div>Hidráulica › Telhado</div><div>Responsável</div><div>Ricardo</div>
+      </div>
+      <div class="acoes"><button class="pri">Trocar etapa</button><button>Responder</button><button>Atribuir</button></div>
+      <div class="conversa">
+        <div class="msg"><div class="q">Marta Lima · 14/10 09:12</div>Está pingando em cima da bancada 3, colocamos um balde.</div>
+        <div class="msg int"><div class="q">Nota interna · Ricardo · 18/10</div>Calha entupida + manta rompida. Pedir 3 cotações.</div>
+        <div class="msg"><div class="q">Ricardo → solicitante · 02/11</div>Estamos fechando o orçamento da manta.</div>
+      </div>
+      <div class="compor">Escrever ao solicitante…</div>
+    </aside>
+  </div>
+</section>
+
+<!-- 3 -->
+<section class="mundo met" id="met">
+  <header class="topo">
+    <div class="marca"><i></i>Serv3</div>
+    <div class="busca">Buscar OS, sede, solicitante…</div>
+    <nav class="nav"><a class="on">Gestão</a><a>Financeiro</a><a>Indicadores</a></nav>
+  </header>
+  <div class="corpo">
+    <div class="lista">
+      <div class="legenda"><span><b style="background:#14213D"></b>percorrido</span><span><b style="background:repeating-linear-gradient(90deg,#D62828 0 4px,transparent 4px 7px)"></b>trecho parado</span><span>Estações: Nova · Análise · Orçamento · Contratação · Execução · Concluída</span></div>
+      <table><thead><tr><th>OS</th><th>Assunto</th><th>Sede · local</th><th>Linha da OS</th><th>Responsável · próxima ação</th></tr></thead>
+      <tbody id="met-linhas"></tbody></table>
+    </div>
+    <aside class="painel">
+      <div class="cab"><div class="id">OS-0274</div><div>Goteira sobre o laboratório de química</div><div class="meta">PQL3 · Bloco B, 2º andar · Hidráulica › Telhado</div></div>
+      <div class="diagrama"><ol>
+        <li class="feito">Nova <span>14/10</span></li><li class="feito">Em análise <span>15/10</span></li>
+        <li class="atual">Orçamento <span>há 23 dias</span></li><li class="fut">Contratação</li><li class="fut">Execução</li><li class="fut">Concluída</li>
+      </ol></div>
+      <div class="acoes"><button class="pri">Avançar estação</button><button>Responder</button><button>Atribuir</button></div>
+      <div class="conversa">
+        <div class="msg"><div class="q">Marta Lima · 14/10</div>Está pingando em cima da bancada 3, colocamos um balde.</div>
+        <div class="msg int"><div class="q">Nota interna · Ricardo · 18/10</div>Calha entupida + manta rompida. Pedir 3 cotações.</div>
+      </div>
+      <div class="compor">Escrever ao solicitante…</div>
+    </aside>
+  </div>
+</section>
+
+<!-- 4 -->
+<section class="mundo can" id="can">
+  <aside class="lado"><div class="marca">Serv3</div><a class="on">Gestão</a><a>Financeiro</a><a>Indicadores</a><a>Configurações</a></aside>
+  <div class="principal">
+    <header class="topo"><h1>Gestão de OS</h1><div class="busca">Buscar…</div></header>
+    <div class="cartoes"><div class="cartao"><b>212</b><span>OS abertas</span></div><div class="cartao"><b>9</b><span>Na entrada</span></div><div class="cartao"><b>14</b><span>Travadas</span></div><div class="cartao"><b>52</b><span>Em execução</span></div></div>
+    <div class="corpo">
+      <div class="lista"><table><thead><tr><th>OS</th><th>Assunto</th><th>Sede</th><th>Etapa</th><th>Responsável</th></tr></thead><tbody id="can-linhas"></tbody></table></div>
+      <aside class="painel">
+        <div class="cab"><div class="id">OS-0274</div><div>Goteira sobre o laboratório de química</div></div>
+        <div class="acoes"><button class="pri">Trocar etapa</button><button>Responder</button><button>Atribuir</button></div>
+        <div class="conversa"><div class="msg"><div class="q">Marta Lima · 14/10</div>Está pingando em cima da bancada 3.</div><div class="msg int"><div class="q">Nota interna · Ricardo</div>Calha entupida + manta rompida.</div></div>
+        <div class="compor">Escrever ao solicitante…</div>
+      </aside>
+    </div>
+  </div>
+</section>
+
+<script>
+  // Dados fictícios — só para a prévia.
+  const ETAPAS = ['Nova', 'Em análise', 'Orçamento', 'Contratação', 'Execução', 'Concluída'];
+  const OS = [
+    ['OS-0281', 'Ar-condicionado sala 204 não gela', 'ALD', 'Bloco A, sala 204', 'Climatização › Split', 1, 2, 'Joana', 'Visita técnica 05/12'],
+    ['OS-0274', 'Goteira sobre o laboratório de química', 'PQL3', 'Bloco B, 2º andar', 'Hidráulica › Telhado', 2, 23, 'Ricardo', 'Fechar 3 cotações', true, true],
+    ['OS-0269', 'Porta corta-fogo emperrada', 'PJF', 'Escada leste', 'Civil › Esquadrias', 4, 6, 'Ricardo', 'Equipe agendada 03/12'],
+    ['OS-0263', 'Infiltração no muro do estacionamento', 'BN', 'Estacionamento', 'Civil › Impermeabilização', 2, 41, '—', 'Sem responsável', false, true, true],
+    ['OS-0258', 'Troca de lâmpadas do auditório', 'DL', 'Auditório', 'Elétrica › Iluminação', 4, 3, 'Paulo', 'Material chega 04/12'],
+    ['OS-0251', 'Bebedouro vazando', 'ALD', 'Pátio central', 'Hidráulica › Bebedouro', 1, 12, 'Joana', 'Aguardando retorno'],
+    ['OS-0247', 'Reforma do vestiário feminino', 'PQL3', 'Ginásio', 'Civil › Reforma', 3, 9, 'Ricardo', 'Contrato com fornecedor'],
+    ['OS-0240', 'Quadro elétrico desarmando', 'PJF', 'Bloco C', 'Elétrica › Quadro', 0, 1, '—', 'Triar'],
+    ['OS-0233', 'Pintura da fachada principal', 'BN', 'Fachada', 'Civil › Pintura', 3, 18, 'Paulo', 'Aprovar orçamento'],
+    ['OS-0229', 'Calha entupida na cantina', 'DL', 'Cantina', 'Hidráulica › Calha', 4, 2, 'Joana', 'Execução hoje'],
+  ];
+  const nivel = d => (d >= 20 ? 'd3' : d >= 8 ? 'd2' : 'd1');
+
+  document.getElementById('sin-linhas').innerHTML = OS.map(([id, ass, sede, local, cls, et, d, resp, prox, aberta, agua, travada]) => `
+    <tr class="${aberta ? 'aberta' : ''}">
+      <td class="os">${travada ? '<span class="zebra" title="Travada"></span>' : ''}${id}</td>
+      <td>${ass}${agua ? '<span class="agua">ÁGUA</span>' : ''}</td>
+      <td>${sede} · ${local}</td><td>${cls}</td>
+      <td><span class="faixa">${ETAPAS.map((_, i) => `<i class="${i < et ? 'feito' : i === et ? 'atual' : ''}"></i>`).join('')}</span><span class="dias ${nivel(d)} num">${d}d</span></td>
+      <td>${resp} · <span style="color:#55595f">${prox}</span></td>
+    </tr>`).join('');
+
+  const cls = ['e-nova', 'e-ana', 'e-orc', 'e-orc', 'e-exe', 'e-exe'];
+  document.getElementById('pla-linhas').innerHTML = OS.map(([id, ass, sede, local, c, et, d, resp, prox, aberta], i) => `
+    <tr class="${aberta ? 'aberta' : ''}"><td class="rn">${i + 2}</td><td>${id}</td><td>${ass}</td><td>${sede}</td><td>${local}</td><td>${c}</td>
+    <td class="${cls[et]}">${ETAPAS[et]}</td><td class="num ${d >= 20 ? 'parada' : ''}">${d}</td><td>${resp}</td><td>${prox}</td></tr>`).join('');
+
+  const cor = ['#5b6478', '#1D4ED8', '#F59E0B', '#F59E0B', '#2A9D8F', '#2A9D8F'];
+  document.getElementById('met-linhas').innerHTML = OS.map(([id, ass, sede, local, c, et, d, resp, prox, aberta]) => `
+    <tr class="${aberta ? 'aberta' : ''}"><td class="os">${id}</td><td>${ass}</td><td>${sede} · ${local}</td>
+    <td><span class="linha" style="--c:${cor[et]}">${ETAPAS.map((_, k) => `${k ? `<span class="tr ${k > et ? 'fut' : k === et && d >= 20 ? 'atraso' : ''}"></span>` : ''}<span class="est ${k < et ? 'feito' : k === et ? 'atual' : ''}"></span>`).join('')}</span>${d >= 20 ? `<span class="atraso-txt">${d} dias</span>` : ''}</td>
+    <td>${resp} · <span style="color:#5b6478">${prox}</span></td></tr>`).join('');
+
+  document.getElementById('can-linhas').innerHTML = OS.map(([id, ass, sede, l, c, et, d, resp, p, aberta]) => `
+    <tr class="${aberta ? 'aberta' : ''}"><td>${id}</td><td>${ass}</td><td>${sede}</td><td><span class="pill ${d >= 20 ? 'r' : ''}">${ETAPAS[et]}</span></td><td>${resp}</td></tr>`).join('');
+
+  document.querySelectorAll('.seletor button').forEach(b => b.addEventListener('click', () => {
+    document.querySelectorAll('.seletor button').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+    document.querySelectorAll('.mundo').forEach(m => m.classList.toggle('ativo', m.id === b.dataset.alvo));
+  }));
+</script>
+</body>
+</html>

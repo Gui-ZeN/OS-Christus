@@ -1,0 +1,754 @@
+{
+  "name": "serv3-icons",
+  "style": "sinalizacao",
+  "framework": "react",
+  "grid": 24,
+  "icons": [
+    {
+      "name": "buscar",
+      "label": "Buscar",
+      "group": "acoes",
+      "tags": [
+        "busca",
+        "procurar",
+        "lupa"
+      ],
+      "component": "BuscarIcon"
+    },
+    {
+      "name": "trocar-etapa",
+      "label": "Trocar etapa",
+      "group": "acoes",
+      "tags": [
+        "etapa",
+        "mover",
+        "transição"
+      ],
+      "component": "TrocarEtapaIcon"
+    },
+    {
+      "name": "fechar",
+      "label": "Fechar",
+      "group": "acoes",
+      "tags": [
+        "x",
+        "cancelar",
+        "sair"
+      ],
+      "component": "FecharIcon"
+    },
+    {
+      "name": "adicionar",
+      "label": "Adicionar",
+      "group": "acoes",
+      "tags": [
+        "mais",
+        "novo",
+        "criar"
+      ],
+      "component": "AdicionarIcon"
+    },
+    {
+      "name": "lixeira",
+      "label": "Excluir",
+      "group": "acoes",
+      "tags": [
+        "apagar",
+        "remover",
+        "lixo"
+      ],
+      "component": "LixeiraIcon"
+    },
+    {
+      "name": "atualizar",
+      "label": "Atualizar",
+      "group": "acoes",
+      "tags": [
+        "recarregar",
+        "sincronizar"
+      ],
+      "component": "AtualizarIcon"
+    },
+    {
+      "name": "anexo",
+      "label": "Anexo",
+      "group": "acoes",
+      "tags": [
+        "clipe",
+        "arquivo",
+        "anexar"
+      ],
+      "component": "AnexoIcon"
+    },
+    {
+      "name": "baixar",
+      "label": "Baixar",
+      "group": "acoes",
+      "tags": [
+        "download",
+        "salvar"
+      ],
+      "component": "BaixarIcon"
+    },
+    {
+      "name": "abrir-fora",
+      "label": "Abrir em outra aba",
+      "group": "acoes",
+      "tags": [
+        "link externo",
+        "abrir"
+      ],
+      "component": "AbrirForaIcon"
+    },
+    {
+      "name": "copiar",
+      "label": "Copiar",
+      "group": "acoes",
+      "tags": [
+        "duplicar",
+        "copiar link"
+      ],
+      "component": "CopiarIcon"
+    },
+    {
+      "name": "filtros",
+      "label": "Filtros",
+      "group": "acoes",
+      "tags": [
+        "filtrar",
+        "ajustes",
+        "recorte"
+      ],
+      "component": "FiltrosIcon"
+    },
+    {
+      "name": "mais-opcoes",
+      "label": "Mais opções",
+      "group": "acoes",
+      "tags": [
+        "menu",
+        "reticências"
+      ],
+      "component": "MaisOpcoesIcon"
+    },
+    {
+      "name": "expandir",
+      "label": "Expandir",
+      "group": "acoes",
+      "tags": [
+        "tela cheia",
+        "maximizar"
+      ],
+      "component": "ExpandirIcon"
+    },
+    {
+      "name": "reduzir",
+      "label": "Reduzir",
+      "group": "acoes",
+      "tags": [
+        "minimizar",
+        "recolher"
+      ],
+      "component": "ReduzirIcon"
+    },
+    {
+      "name": "enviar",
+      "label": "Enviar",
+      "group": "acoes",
+      "tags": [
+        "mandar",
+        "e-mail",
+        "resposta"
+      ],
+      "component": "EnviarIcon"
+    },
+    {
+      "name": "responder",
+      "label": "Responder",
+      "group": "acoes",
+      "tags": [
+        "resposta",
+        "voltar"
+      ],
+      "component": "ResponderIcon"
+    },
+    {
+      "name": "vincular",
+      "label": "Vincular",
+      "group": "acoes",
+      "tags": [
+        "link",
+        "ligar",
+        "associar"
+      ],
+      "component": "VincularIcon"
+    },
+    {
+      "name": "triar",
+      "label": "Triar",
+      "group": "acoes",
+      "tags": [
+        "triagem",
+        "aceitar",
+        "prancheta"
+      ],
+      "component": "TriarIcon"
+    },
+    {
+      "name": "criar-os",
+      "label": "Criar OS",
+      "group": "acoes",
+      "tags": [
+        "nova os",
+        "documento novo"
+      ],
+      "component": "CriarOsIcon"
+    },
+    {
+      "name": "seta-baixo",
+      "label": "Abrir abaixo",
+      "group": "navegacao",
+      "tags": [
+        "chevron",
+        "expandir"
+      ],
+      "component": "SetaBaixoIcon"
+    },
+    {
+      "name": "seta-cima",
+      "label": "Recolher",
+      "group": "navegacao",
+      "tags": [
+        "chevron",
+        "subir"
+      ],
+      "component": "SetaCimaIcon"
+    },
+    {
+      "name": "seta-esquerda",
+      "label": "Anterior",
+      "group": "navegacao",
+      "tags": [
+        "chevron",
+        "voltar"
+      ],
+      "component": "SetaEsquerdaIcon"
+    },
+    {
+      "name": "seta-direita",
+      "label": "Próximo",
+      "group": "navegacao",
+      "tags": [
+        "chevron",
+        "avançar"
+      ],
+      "component": "SetaDireitaIcon"
+    },
+    {
+      "name": "seta-longa-direita",
+      "label": "Seguir",
+      "group": "navegacao",
+      "tags": [
+        "seta",
+        "avançar",
+        "próximo"
+      ],
+      "component": "SetaLongaDireitaIcon"
+    },
+    {
+      "name": "seta-longa-esquerda",
+      "label": "Voltar",
+      "group": "navegacao",
+      "tags": [
+        "seta",
+        "voltar",
+        "anterior"
+      ],
+      "component": "SetaLongaEsquerdaIcon"
+    },
+    {
+      "name": "quadro",
+      "label": "Gestão",
+      "group": "navegacao",
+      "tags": [
+        "quadro de obras",
+        "kanban",
+        "colunas"
+      ],
+      "component": "QuadroIcon"
+    },
+    {
+      "name": "grafico",
+      "label": "Indicadores",
+      "group": "navegacao",
+      "tags": [
+        "gráfico",
+        "barras",
+        "kpi"
+      ],
+      "component": "GraficoIcon"
+    },
+    {
+      "name": "dinheiro",
+      "label": "Financeiro",
+      "group": "navegacao",
+      "tags": [
+        "custo",
+        "orçamento",
+        "valor"
+      ],
+      "component": "DinheiroIcon"
+    },
+    {
+      "name": "lista",
+      "label": "Lista",
+      "group": "navegacao",
+      "tags": [
+        "itens",
+        "linhas"
+      ],
+      "component": "ListaIcon"
+    },
+    {
+      "name": "historico",
+      "label": "Histórico",
+      "group": "navegacao",
+      "tags": [
+        "auditoria",
+        "registro",
+        "passado"
+      ],
+      "component": "HistoricoIcon"
+    },
+    {
+      "name": "lua",
+      "label": "Tema escuro",
+      "group": "navegacao",
+      "tags": [
+        "escuro",
+        "noite"
+      ],
+      "component": "LuaIcon"
+    },
+    {
+      "name": "sol",
+      "label": "Tema claro",
+      "group": "navegacao",
+      "tags": [
+        "claro",
+        "dia"
+      ],
+      "component": "SolIcon"
+    },
+    {
+      "name": "carregando",
+      "label": "Carregando",
+      "group": "estados",
+      "tags": [
+        "loader",
+        "aguarde",
+        "processando"
+      ],
+      "component": "CarregandoIcon"
+    },
+    {
+      "name": "ok",
+      "label": "Feito",
+      "group": "estados",
+      "tags": [
+        "check",
+        "confirmar",
+        "certo"
+      ],
+      "component": "OkIcon"
+    },
+    {
+      "name": "ok-duplo",
+      "label": "Lido",
+      "group": "estados",
+      "tags": [
+        "check duplo",
+        "entregue"
+      ],
+      "component": "OkDuploIcon"
+    },
+    {
+      "name": "ok-circulo",
+      "label": "Concluída",
+      "group": "estados",
+      "tags": [
+        "sucesso",
+        "check",
+        "pronto"
+      ],
+      "component": "OkCirculoIcon"
+    },
+    {
+      "name": "caixa-marcada",
+      "label": "Marcado",
+      "group": "estados",
+      "tags": [
+        "checkbox",
+        "selecionado"
+      ],
+      "component": "CaixaMarcadaIcon"
+    },
+    {
+      "name": "aviso",
+      "label": "Aviso",
+      "group": "estados",
+      "tags": [
+        "alerta",
+        "atenção",
+        "perigo"
+      ],
+      "component": "AvisoIcon"
+    },
+    {
+      "name": "alerta-circulo",
+      "label": "Alerta",
+      "group": "estados",
+      "tags": [
+        "erro",
+        "atenção",
+        "informação"
+      ],
+      "component": "AlertaCirculoIcon"
+    },
+    {
+      "name": "pausa",
+      "label": "Suspensa",
+      "group": "estados",
+      "tags": [
+        "pausar",
+        "parada",
+        "suspender"
+      ],
+      "component": "PausaIcon"
+    },
+    {
+      "name": "ampulheta",
+      "label": "Parada",
+      "group": "estados",
+      "tags": [
+        "espera",
+        "aguardando",
+        "tempo"
+      ],
+      "component": "AmpulhetaIcon"
+    },
+    {
+      "name": "agua",
+      "label": "Água / goteira",
+      "group": "estados",
+      "tags": [
+        "goteira",
+        "vazamento",
+        "infiltração"
+      ],
+      "component": "AguaIcon"
+    },
+    {
+      "name": "chuva",
+      "label": "Chuva",
+      "group": "estados",
+      "tags": [
+        "aviso de chuva",
+        "tempo",
+        "goteira"
+      ],
+      "component": "ChuvaIcon"
+    },
+    {
+      "name": "cadeado",
+      "label": "Restrito",
+      "group": "estados",
+      "tags": [
+        "bloqueado",
+        "permissão",
+        "segurança"
+      ],
+      "component": "CadeadoIcon"
+    },
+    {
+      "name": "escudo-ok",
+      "label": "Verificado",
+      "group": "estados",
+      "tags": [
+        "seguro",
+        "garantia",
+        "aprovado"
+      ],
+      "component": "EscudoOkIcon"
+    },
+    {
+      "name": "estrela",
+      "label": "Nota (cheia)",
+      "group": "estados",
+      "tags": [
+        "avaliação",
+        "nota",
+        "favorito"
+      ],
+      "component": "EstrelaIcon"
+    },
+    {
+      "name": "estrela-vazia",
+      "label": "Nota (vazia)",
+      "group": "estados",
+      "tags": [
+        "avaliação",
+        "nota"
+      ],
+      "component": "EstrelaVaziaIcon"
+    },
+    {
+      "name": "atividade",
+      "label": "Atividade",
+      "group": "estados",
+      "tags": [
+        "pulso",
+        "monitoramento",
+        "saúde"
+      ],
+      "component": "AtividadeIcon"
+    },
+    {
+      "name": "tendencia",
+      "label": "Tendência",
+      "group": "estados",
+      "tags": [
+        "subindo",
+        "crescimento"
+      ],
+      "component": "TendenciaIcon"
+    },
+    {
+      "name": "documento",
+      "label": "Documento",
+      "group": "objetos",
+      "tags": [
+        "arquivo",
+        "pdf",
+        "texto"
+      ],
+      "component": "DocumentoIcon"
+    },
+    {
+      "name": "baixar-documento",
+      "label": "Baixar PDF",
+      "group": "objetos",
+      "tags": [
+        "download",
+        "pdf",
+        "exportar"
+      ],
+      "component": "BaixarDocumentoIcon"
+    },
+    {
+      "name": "email",
+      "label": "E-mail",
+      "group": "objetos",
+      "tags": [
+        "mensagem",
+        "correio"
+      ],
+      "component": "EmailIcon"
+    },
+    {
+      "name": "email-solto",
+      "label": "E-mail solto",
+      "group": "objetos",
+      "tags": [
+        "sem os",
+        "entrada",
+        "não vinculado"
+      ],
+      "component": "EmailSoltoIcon"
+    },
+    {
+      "name": "mensagem",
+      "label": "Conversa",
+      "group": "objetos",
+      "tags": [
+        "chat",
+        "comentário",
+        "nota"
+      ],
+      "component": "MensagemIcon"
+    },
+    {
+      "name": "telefone",
+      "label": "Telefone",
+      "group": "objetos",
+      "tags": [
+        "ligar",
+        "contato"
+      ],
+      "component": "TelefoneIcon"
+    },
+    {
+      "name": "calendario",
+      "label": "Data",
+      "group": "objetos",
+      "tags": [
+        "data",
+        "agenda",
+        "prazo"
+      ],
+      "component": "CalendarioIcon"
+    },
+    {
+      "name": "calendario-hora",
+      "label": "Agendado",
+      "group": "objetos",
+      "tags": [
+        "data e hora",
+        "prazo",
+        "visita"
+      ],
+      "component": "CalendarioHoraIcon"
+    },
+    {
+      "name": "relogio",
+      "label": "Hora",
+      "group": "objetos",
+      "tags": [
+        "tempo",
+        "horário",
+        "prazo"
+      ],
+      "component": "RelogioIcon"
+    },
+    {
+      "name": "imagem",
+      "label": "Foto",
+      "group": "objetos",
+      "tags": [
+        "imagem",
+        "foto",
+        "anexo"
+      ],
+      "component": "ImagemIcon"
+    },
+    {
+      "name": "local",
+      "label": "Local",
+      "group": "objetos",
+      "tags": [
+        "sede",
+        "endereço",
+        "mapa"
+      ],
+      "component": "LocalIcon"
+    },
+    {
+      "name": "diretoria",
+      "label": "Diretoria",
+      "group": "objetos",
+      "tags": [
+        "instituição",
+        "prédio",
+        "direção"
+      ],
+      "component": "DiretoriaIcon"
+    },
+    {
+      "name": "ferramenta",
+      "label": "Manutenção",
+      "group": "objetos",
+      "tags": [
+        "chave",
+        "serviço",
+        "reparo"
+      ],
+      "component": "FerramentaIcon"
+    },
+    {
+      "name": "maleta",
+      "label": "Fornecedor",
+      "group": "objetos",
+      "tags": [
+        "terceiro",
+        "empresa",
+        "contrato"
+      ],
+      "component": "MaletaIcon"
+    },
+    {
+      "name": "caixas",
+      "label": "Catálogo",
+      "group": "objetos",
+      "tags": [
+        "material",
+        "itens",
+        "estoque"
+      ],
+      "component": "CaixasIcon"
+    },
+    {
+      "name": "banco-dados",
+      "label": "Dados",
+      "group": "objetos",
+      "tags": [
+        "base",
+        "banco",
+        "armazenamento"
+      ],
+      "component": "BancoDadosIcon"
+    },
+    {
+      "name": "notificacao",
+      "label": "Notificações",
+      "group": "objetos",
+      "tags": [
+        "sino",
+        "aviso",
+        "alerta"
+      ],
+      "component": "NotificacaoIcon"
+    },
+    {
+      "name": "italico",
+      "label": "Itálico",
+      "group": "objetos",
+      "tags": [
+        "texto",
+        "formatação"
+      ],
+      "component": "ItalicoIcon"
+    },
+    {
+      "name": "negrito",
+      "label": "Negrito",
+      "group": "objetos",
+      "tags": [
+        "texto",
+        "formatação"
+      ],
+      "component": "NegritoIcon"
+    },
+    {
+      "name": "pessoa",
+      "label": "Responsável",
+      "group": "pessoas",
+      "tags": [
+        "usuário",
+        "atribuir",
+        "responsável"
+      ],
+      "component": "PessoaIcon"
+    },
+    {
+      "name": "pessoas",
+      "label": "Equipe",
+      "group": "pessoas",
+      "tags": [
+        "usuários",
+        "time",
+        "equipe"
+      ],
+      "component": "PessoasIcon"
+    }
+  ]
+}

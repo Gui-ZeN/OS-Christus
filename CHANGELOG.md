@@ -3,6 +3,25 @@
 Registro consolidado das mudanças. O histórico granular (com o "porquê") está
 nas mensagens de commit; este arquivo agrupa por tema para leitura rápida.
 
+## 2026-12-02 (remodelamento, Fase 1: a base visual da Sinalização de Obra)
+
+- **Direção visual escolhida pelo dono:** Sinalização de Obra. A cor é o estado (amarelo
+  atenção, vermelho travada, verde concluída, azul ação), placas de borda 2 px, Barlow e
+  Barlow Condensed. Contrato em `.impeccable/surfaces/`, produto em `PRODUCT.md`.
+- **Tokens `sv-*`** em `src/index.css`, ao lado dos `roman-*`: as telas refeitas usam só
+  os novos; as antigas seguem até chegar a vez delas. Contraste dos 11 pares medido nos
+  dois temas em `contrasteDaSinalizacao.test.ts` (no escuro, o vermelho clareou e o rótulo
+  em cima dele escureceu: mesma lição do dourado).
+- **Dois temas:** Claro e Escuro. Horizonte Solar e Rubronegro saíram; quem estava neles
+  cai no Claro.
+- **70 ícones próprios** em `src/components/icons`, desenhados com a skill generate-icons
+  no estilo da Sinalização (traço 2,25, pontas retas, cantos de placa), substituindo os 64
+  conceitos do Lucide. Ainda não ligados às telas: o Lucide sai quando cada tela for refeita.
+- **Protótipo aprovado** da Gestão com o detalhe da OS em `.impeccable/prototipo/`,
+  revisado pelo `operacao` (busca em tudo, escrever começa em nota interna, motivo opcional
+  ao avançar e obrigatório ao voltar, pular ou cancelar) e pelo lint do Hallmark.
+- Verificado: unitários 1562, E2E 31/31, typecheck e build.
+
 ## 2026-12-02 (remodelamento, Fase 0 fechada: o worker da outbox sem HTTP)
 
 - O worker entregava cada item chamando a PRÓPRIA rota por HTTP (`APP_BASE_URL/api/
