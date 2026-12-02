@@ -1,5 +1,5 @@
 import { initializeApp } from 'firebase-admin/app';
-import { getFirestore } from 'firebase-admin/firestore';
+import { FieldValue, getFirestore } from 'firebase-admin/firestore';
 // O extrator que os testes de PDF já usam, importado como está: o Node 24 remove as
 // anotações de tipo sozinho. Copiar as ~60 linhas dele para cá seria um segundo
 // extrator, e o dia em que o pdfkit mudar de codificação só um dos dois é corrigido.
@@ -114,32 +114,64 @@ async function main() {
 
 
   // --- Dados financeiros fechados para `Usuario` NO BACKEND ------------------
-  // O gate existia so no cliente (KpiView escondia a aba), enquanto o GET de
-  // compras entregava contrato e pagamento do territorio para qualquer
-  // autenticado — uma requisicao de distancia.
-  for (const [papel, email, esperado] of [
-    ['Usuario', 'usuario.pe@test.local', 403],
-    ['Gestor', 'gestor.e2e@test.local', 200],
-    ['Diretor', 'diretor.e2e@test.local', 200],
-    ['Admin', 'admin@test.local', 200],
+  // Era garantido sondando GET /api/procurement. A rota foi apagada em set/2026, o
+  // orcado/realizado passou a morar na propria OS (`orcamento`) e a listagem fazia
+  // `...ticket`: de 10/09 a 02/12/2026 o Usuario recebeu o custo de todas as OS da
+  // sede dele. Lista E delta, porque sao dois caminhos de leitura.
+  // O `Boolean(os)` impede passar a toa: OS ausente da lista nao prova nada.
+  // Uma OS do territorio de cada papel: o Usuario e da PE, Gestor e Diretor da PQL3.
+  const OS_COM_CUSTO = ['OS-0007', 'OS-0001'];
+  for (const id of OS_COM_CUSTO) {
+    await db.collection('tickets').doc(id).set(
+      // `updatedAt` junto: sem ele a OS so cai no delta se outro bloco a tiver tocado.
+      { orcamento: { previsto: '12345,67', realizado: '999' }, updatedAt: new Date() },
+      { merge: true }
+    );
+  }
+  for (const [papel, email, ve, osId] of [
+    ['Usuario', 'usuario.pe@test.local', false, 'OS-0007'],
+    ['Gestor', 'gestor.e2e@test.local', true, 'OS-0001'],
+    ['Diretor', 'diretor.e2e@test.local', true, 'OS-0001'],
+    ['Admin', 'admin@test.local', true, 'OS-0007'],
   ]) {
     const token = await signIn(email);
-    const res = await fetch(`${API}/api/procurement`, {
-      headers: { authorization: `Bearer ${token}` },
-    });
-    const json = await res.json().catch(() => ({}));
-    check(
-      `GET /api/procurement para ${papel} responde ${esperado}`,
-      res.status === esperado,
-      `HTTP ${res.status}`
-    );
-    if (esperado === 403) {
+    for (const query of ['', `?since=${encodeURIComponent(new Date(Date.now() - 60_000).toISOString())}`]) {
+      const res = await fetch(`${API}/api/tickets${query}`, { headers: { authorization: `Bearer ${token}` } });
+      const json = await res.json().catch(() => ({}));
+      const os = (json.tickets || []).find(t => t.id === osId);
       check(
-        'a recusa nao vaza nenhum dado financeiro no corpo',
-        !json.contractsByTicket && !json.paymentsByTicket && !json.quotesByTicket,
-        JSON.stringify(json).slice(0, 120)
+        `${papel} ${query ? 'delta' : 'lista'}: orcamento ${ve ? 'entregue' : 'ausente'}`,
+        ve ? os?.orcamento?.previsto === '12345,67' : Boolean(os) && os.orcamento == null,
+        `HTTP ${res.status} os=${Boolean(os)} orcamento=${JSON.stringify(os?.orcamento ?? null)}`
       );
     }
+  }
+  for (const id of OS_COM_CUSTO) {
+    await db.collection('tickets').doc(id).update({ orcamento: FieldValue.delete() });
+  }
+
+  // --- A rota de envio nao e relay para o Usuario ---------------------------
+  // `route=send` aceita destinatario e html do chamador e sai assinado (DKIM) pela
+  // caixa corporativa. Exigia so login + territorio: um Usuario mandava qualquer
+  // e-mail, para qualquer endereco, em nome da OS da sede dele (seguranca, 02/12).
+  // Nenhuma tela do Usuario envia; o Diretor envia (mensagem a Diretoria).
+  // "Nao 403" conta como passar o portao: sem Gmail no emulador o envio falha DEPOIS.
+  for (const [papel, email, osId, barrado] of [
+    ['Usuario', 'usuario.pe@test.local', 'OS-0007', true],
+    ['Gestor', 'gestor.e2e@test.local', 'OS-0001', false],
+    ['Diretor', 'diretor.e2e@test.local', 'OS-0001', false],
+  ]) {
+    const token = await signIn(email);
+    const res = await fetch(`${API}/api/mail?route=send`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ticketId: osId, toEmail: 'alvo@fora.example', html: '<b>PHISH-MARCA</b>' }),
+    });
+    check(
+      `POST route=send pelo ${papel} ${barrado ? 'recusado (403)' : 'passa o portao de papel'}`,
+      barrado ? res.status === 403 : res.status !== 403,
+      `HTTP ${res.status}`
+    );
   }
 
   // --- O PDF QUE CIRCULA respeita o TERRITORIO ------------------------------

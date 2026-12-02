@@ -29,6 +29,7 @@ import {
 import { FieldPath } from 'firebase-admin/firestore';
 import { hasWaterIssueSignal } from './_lib/inboundBody.js';
 import { canUserAccessTicket, readAccessibleTickets, readTerritoryCatalog, readTicketsChangedSince } from './_lib/ticketAccess.js';
+import { projetarOsParaPapel } from './_lib/projecaoDaOs.js';
 import { buildListaPdf, descreverRecorte } from './_lib/listaPdf.js';
 import { isPublicTrackingHistoryEntry } from './_lib/historicoPublico.js';
 import { lerAvaliacao, podeAvaliar, textoDaAvaliacao } from './_lib/avaliacao.js';
@@ -1891,7 +1892,7 @@ export default async function handler(req, res) {
           mode: useDelta ? 'delta' : 'full',
           serverTime: serverTime.toISOString(),
           tickets: tickets
-            .map(serializeTicketForApi)
+            .map(ticket => projetarOsParaPapel(serializeTicketForApi(ticket), user.role))
             .sort((a, b) => sortTimeValue(b.time) - sortTimeValue(a.time)),
         }
       );

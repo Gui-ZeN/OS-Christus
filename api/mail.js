@@ -1756,6 +1756,14 @@ async function handleSend(req, res) {
         ? null
         : preauthenticatedUser || await requireAuthenticatedUser(req);
       quemEnvia = user;
+      // ⚠️ O USUARIO NÃO ENVIA POR AQUI (02/12/2026). Esta rota aceita destinatário e
+      // html do chamador e sai assinada pela caixa corporativa; exigia só login +
+      // território, então um Usuario mandava qualquer e-mail para qualquer endereço em
+      // nome da OS da sede dele (seguranca). Nenhuma tela do Usuario envia — a criação
+      // pelo formulário vai pelo caminho público acima. O Diretor envia (Diretoria).
+      if (user && !['Admin', 'Gestor', 'Diretor'].includes(user.role)) {
+        return sendJson(res, 403, { ok: false, error: 'Permissão insuficiente.' });
+      }
       // Perfis não-Admin só disparam e-mail de OS dentro do seu escopo
       // territorial — evita usar o remetente corporativo como relay para OS de
       // outra região (texto/destinatário controlados pelo chamador).

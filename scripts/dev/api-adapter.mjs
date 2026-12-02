@@ -26,8 +26,6 @@ const REWRITES = {
   '/api/firestore-backfill': { file: 'admin-tools', query: { route: 'backfill' } },
   '/api/ticket-history-backfill': { file: 'admin-tools', query: { route: 'ticket-history-backfill' } },
   '/api/audit-logs': { file: 'admin-tools', query: { route: 'audit-logs' } },
-  '/api/approvals': { file: 'procurement', query: { route: 'approvals' } },
-  '/api/finance': { file: 'procurement', query: { route: 'finance' } },
   '/api/directory': { file: 'users', query: { route: 'directory' } },
   '/api/report-pdf': { file: 'tickets', query: { route: 'report-pdf' } },
   '/api/resumo-executivo': { file: 'tickets', query: { route: 'resumo-executivo' } },

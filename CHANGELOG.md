@@ -3,6 +3,29 @@
 Registro consolidado das mudanças. O histórico granular (com o "porquê") está
 nas mensagens de commit; este arquivo agrupa por tema para leitura rápida.
 
+## 2026-12-02 (remodelamento, Fase 0: suíte de volta e duas brechas fechadas)
+
+Primeiro passo do remodelamento decidido hoje (estrangulamento tela a tela; a Fase 0
+mexe só no servidor e nos testes).
+
+- **A suíte de integração parava no 6º teste.** Quatro testes chamavam
+  `/api/procurement` e `/api/finance`, apagadas em set/2026; numa cadeia `&&`, os 22
+  seguintes e o E2E inteiro não rodavam no CI. Saíram `finance-progress-command` e
+  `contrato-compras`; `authz-negativa` e `matriz-de-autorizacao` perderam os casos das
+  rotas mortas; o adaptador local, os mapeamentos delas. Resultado: 26/26.
+- **O Usuario recebia o orçado/realizado** de todas as OS da sede desde 10/09: a rota
+  que protegia o dado sumiu, o `orcamento` foi morar na OS e a listagem faz `...ticket`.
+  `api/_lib/projecaoDaOs.js` corta os campos financeiros para quem não é Admin, Gestor
+  ou Diretor (o Diretor vê, por decisão do dono). Lista e delta.
+- **O Usuario mandava e-mail livre pela caixa corporativa**: `route=send` aceitava
+  destinatário e html de qualquer logado no território. Agora 403 para o Usuario; o
+  e-mail de criação pelo formulário segue pelo caminho público.
+- Código morto da Inbox apagado (7 arquivos de cotação/contrato/execução que ninguém
+  importava) e o que ficou órfão em `ticketForms.ts`.
+- Testes: `authz-negativa.mjs` ganhou os dois casos (vermelhos antes, verdes depois).
+- ⚠️ Pendente (LGPD, sem regressão): o Usuario ainda recebe notas internas do histórico
+  e os e-mails da OS — depende de decidir o que ele precisa ver.
+
 ## 2026-12-01 (a avaliação ganha link próprio)
 
 O e-mail de encerramento vai para a lista que quem encerra escolhe — às vezes não é o

@@ -317,9 +317,9 @@ if (semToken.length === 0) {
      * O portao de papel de `lista-pdf` (Admin+Gestor) e o corte territorial dela
      * estao em `authz-negativa.mjs`, que fala POST.
      */
-    // Dado financeiro: o solicitante de unidade nao ve contrato nem pagamento.
-    { rota: 'procurement:finance', permitidos: ['Admin', 'Gestor'] },
-    { rota: 'procurement:', permitidos: ['Admin', 'Gestor', 'Diretor'] },
+    // ⚠️ AQUI HAVIA `procurement:finance` e `procurement:` - rotas apagadas em set/2026
+    // junto com o Painel Financeiro antigo (CHANGELOG, "Com os dois cortados"). O
+    // orcado/realizado passou a morar na propria OS, no campo `orcamento`.
     // Compromissos de cobranca: quem cobra, nao quem pede.
     { rota: 'tickets:commitments', permitidos: ['Admin', 'Gestor', 'Diretor'] },
     // Anexos: o gate de papel roda antes de qualquer acesso ao Storage.
