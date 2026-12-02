@@ -30,6 +30,8 @@ import { FieldPath } from 'firebase-admin/firestore';
 import { hasWaterIssueSignal } from './_lib/inboundBody.js';
 import { canUserAccessTicket, readAccessibleTickets, readTerritoryCatalog, readTicketsChangedSince } from './_lib/ticketAccess.js';
 import { projetarOsParaPapel } from './_lib/projecaoDaOs.js';
+import { agendarAviso, avisoChegaAoSolicitante, validarDestinatarios } from './_lib/avisoDeEtapa.js';
+import { EMAIL_OUTBOX_TYPES } from './_lib/emailOutbox.js';
 import { buildListaPdf, descreverRecorte } from './_lib/listaPdf.js';
 import { isPublicTrackingHistoryEntry } from './_lib/historicoPublico.js';
 import { lerAvaliacao, podeAvaliar, textoDaAvaliacao } from './_lib/avaliacao.js';
@@ -2334,6 +2336,17 @@ export default async function handler(req, res) {
       );
       const docRef = col.doc(body.id);
 
+      // A lista que quem encerra conferiu no modal. Malformada é recusada AQUI, antes
+      // da transação: 400 sem tocar na OS (seguranca, R1).
+      // Com o aviso desligado a lista não é usada, então nem é validada: uma OS com
+      // muitas cópias não pode deixar de encerrar por causa de um e-mail que não sai.
+      let destinatariosDoAviso = null;
+      if (body?.destinatarios !== undefined && body?.avisarSolicitante !== false) {
+        const validacao = validarDestinatarios(body.destinatarios);
+        if (validacao.erro) return sendJson(res, 400, { ok: false, error: validacao.erro });
+        destinatariosDoAviso = validacao.lista;
+      }
+
       // Catálogo territorial para checar escopo (Gestor/Diretor/Usuario são
       // escopados por região/sede). Admin ignora o escopo, então não carrega.
       const territory = user.role === 'Admin'
@@ -2362,6 +2375,9 @@ export default async function handler(req, res) {
         const payload = { ...updates, updatedAt: new Date() };
         let newHistoryEntries = [];
         let editedHistoryEntry = null;
+        // Montado no bloco da etapa, GRAVADO no fim: o Firestore exige todas as leituras
+        // antes da primeira escrita, e o histórico ainda é lido mais abaixo.
+        let itemDoAviso = null;
         const statusChanged = updates.status && updates.status !== data.status;
 
         // Integridade do fluxo: rejeita status inexistente e transições fora
@@ -2453,6 +2469,60 @@ export default async function handler(req, res) {
           // acima, e também fora da allow-list do PATCH: campo só-servidor.
           const semData = aplicarMarcosSemData(marcos || data.marcos, data.marcosSemData, updates.status);
           if (semData) payload.marcosSemData = semData;
+
+          // QUANDO esta transição foi registrada, pelo relógio do servidor. É por ele que
+          // o aviso enfileirado sabe se ainda descreve a etapa atual (avisoAindaVale).
+          payload.etapaRegistradaEm = registradoAgora;
+
+          // ⚠️ O AVISO AO SOLICITANTE NASCE AQUI (02/12/2026), na transação que acabou de
+          // validar a transição. Até então saía do NAVEGADOR depois da resposta: aba
+          // fechada, aviso perdido; envio recusado, um console.error.
+          // `avisarSolicitante` só cala com `=== false` (seguranca, R2). A lista do
+          // encerramento só vale para Encerrada e para quem encerra (Admin/Gestor); fora
+          // disso é ignorada e o aviso vai ao solicitante (R1). Lista vazia = ninguém.
+          const listaDoEncerramento =
+            updates.status === TICKET_STATUS.CLOSED && (user.role === 'Admin' || user.role === 'Gestor')
+              ? destinatariosDoAviso
+              : null;
+          const avisar =
+            body?.avisarSolicitante !== false &&
+            avisoChegaAoSolicitante({ ...data, ...updates }, updates.status, data.status) &&
+            !(listaDoEncerramento && listaDoEncerramento.length === 0);
+          if (avisar) {
+            const vez = agendarAviso({
+              agora: registradoAgora,
+              agendadoAte: data.avisoDeEtapaAgendadoAte,
+              fechamentoAvisadoEm: data.fechamentoAvisadoEm,
+              status: updates.status,
+            });
+            payload.avisoDeEtapaAgendadoAte = vez.agendadoAte;
+            // O último encerramento que furou a fila: só um por janela de 30 min (R7).
+            payload.fechamentoAvisadoEm = vez.fechamentoAvisadoEm;
+            const outboxKey = `etapa-${registradoAgora.getTime()}`;
+            itemDoAviso = {
+              ref: db.collection('emailOutbox').doc(`${body.id}__${outboxKey}`),
+              outboxKey,
+              agora: !vez.enviarEm,
+              dados: {
+                id: outboxKey,
+                commandKey: outboxKey,
+                type: EMAIL_OUTBOX_TYPES.STATUS_REQUESTER,
+                ticketId: body.id,
+                status: 'pending',
+                attempts: 0,
+                nextAttemptAt: vez.enviarEm,
+                etapa: updates.status,
+                previousStatus: String(data.status || ''),
+                etapaRegistradaEm: registradoAgora.getTime(),
+                destinatarios: listaDoEncerramento,
+                // Do TOKEN, nunca do corpo (R8): é o papel daqui que decide, no despacho,
+                // se o e-mail de encerramento leva o link de avaliação (R6).
+                ator: { uid: user.uid || null, role: user.role, label: buildActorLabel(user, actor) },
+                createdAt: registradoAgora,
+                updatedAt: registradoAgora,
+              },
+            };
+          }
         }
 
         if (Array.isArray(updates.history)) {
@@ -2545,7 +2615,12 @@ export default async function handler(req, res) {
           payload.history = boundEmbeddedHistory(payload.history, subcollectionReady);
         }
         tx.set(docRef, payload, { merge: true });
-        return { before: data, payload };
+        if (itemDoAviso) tx.set(itemDoAviso.ref, itemDoAviso.dados);
+        return {
+          before: data,
+          payload,
+          aviso: itemDoAviso ? { outboxKey: itemDoAviso.outboxKey, agora: itemDoAviso.agora } : null,
+        };
       });
 
       /**
@@ -2623,6 +2698,17 @@ export default async function handler(req, res) {
         after: {
           ...beforeData,
           ...payload,
+          // Quem calou o aviso, ou para quem ele foi: a lista do encerramento pode ter
+          // endereço de fora da OS, e isso precisa ter dono (seguranca, R1/R2).
+          ...(auditAction === 'tickets.status.change'
+            ? {
+                avisoDeEtapa: {
+                  avisarSolicitante: body?.avisarSolicitante !== false,
+                  destinatarios: destinatariosDoAviso,
+                  outboxKey: txResult.aviso?.outboxKey || null,
+                },
+              }
+            : {}),
         },
       });
 
@@ -2638,7 +2724,9 @@ export default async function handler(req, res) {
         await recomputeOperationalAttention(db, body.id);
       }
 
-      return sendJson(res, 200, { ok: true });
+      // `agora`: o aviso pode sair já — a tela pede o envio em seguida e não espera o
+      // cron. Marcado para depois (limite de 30 min), quem entrega é o worker.
+      return sendJson(res, 200, { ok: true, ...(txResult.aviso ? { avisoDeEtapa: txResult.aviso } : {}) });
     }
 
     if (req.method === 'DELETE') {

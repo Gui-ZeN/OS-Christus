@@ -49,6 +49,9 @@ export const MAX_EMAIL_OUTBOX_ATTEMPTS = 6;
 export const EMAIL_OUTBOX_TYPES = Object.freeze({
   FINANCE_PAYMENT: 'finance.payment',
   MANAGER_NEW_TICKET: 'ticket.manager-notification',
+  // Aviso de troca de etapa ao solicitante, enfileirado pela transação do PATCH
+  // (api/_lib/avisoDeEtapa.js). Até 02/12/2026 saía do navegador.
+  STATUS_REQUESTER: 'ticket.status.requester',
 });
 const KNOWN_EMAIL_OUTBOX_TYPES = new Set(Object.values(EMAIL_OUTBOX_TYPES));
 
@@ -64,6 +67,8 @@ export function describeEmailOutboxType(type) {
       return 'O e-mail financeiro';
     case EMAIL_OUTBOX_TYPES.MANAGER_NEW_TICKET:
       return 'O aviso de nova OS ao gestor';
+    case EMAIL_OUTBOX_TYPES.STATUS_REQUESTER:
+      return 'O aviso de troca de etapa ao solicitante';
     default:
       return 'Um e-mail da fila';
   }
@@ -105,7 +110,12 @@ export function isEmailOutboxEligible(data, now = new Date()) {
     return false;
   }
   if (status === 'processing') return !isEmailOutboxLeaseActive(data, now);
-  if (status === 'pending') return true;
+  // Pendente pode nascer MARCADO para depois: o aviso de etapa espera 30 min desde o
+  // último da mesma OS. Item sem o campo (todos os antigos) sai na hora, como antes.
+  if (status === 'pending') {
+    const marcadoPara = toDateOrNull(data?.nextAttemptAt);
+    return !marcadoPara || marcadoPara.getTime() <= now.getTime();
+  }
   if (status !== 'failed') return false;
 
   const nextAttemptAt = toDateOrNull(data?.nextAttemptAt);
@@ -140,7 +150,10 @@ export async function claimEmailOutbox(db, ticketId, outboxKey, options = {}) {
     if (isEmailOutboxLeaseActive(data)) {
       return { state: 'busy', data, ref };
     }
-    if (respectSchedule && !isEmailOutboxEligible(data)) {
+    // O aviso de etapa marcado para depois não sai antes da hora nem quando um usuário
+    // pede o envio: senão o limite de 30 min por OS valeria só para o cron.
+    const avisoMarcado = data.type === EMAIL_OUTBOX_TYPES.STATUS_REQUESTER && data.status === 'pending';
+    if ((respectSchedule || avisoMarcado) && !isEmailOutboxEligible(data)) {
       return { state: 'deferred', data, ref };
     }
 
@@ -320,14 +333,16 @@ export function resolveOutboxRecipients(value) {
  * lista) com o motivo escrito, mas NÃO gera notificação: some da fila, continua
  * auditável, não acorda ninguém.
  */
-export async function closeEmailOutboxObsolete(ref, motivo = 'A OS desta mensagem não existe mais.') {
+// `leaseToken`: quem reivindicou o item pode encerrá-lo (o aviso de etapa só descobre no
+// despacho que a OS já mudou de etapa). Sem ele, item em voo não é tocado.
+export async function closeEmailOutboxObsolete(ref, motivo = 'A OS desta mensagem não existe mais.', leaseToken = null) {
   if (!ref) return false;
   return ref.firestore.runTransaction(async tx => {
     const snap = await tx.get(ref);
     if (!snap.exists) return false;
     const data = snap.data() || {};
     if (data.status === 'sent' || data.status === 'dead-letter') return false;
-    if (data.leaseToken) return false;
+    if (data.leaseToken && data.leaseToken !== leaseToken) return false;
     tx.set(ref, {
       status: 'dead-letter',
       leaseToken: null,

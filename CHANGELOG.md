@@ -3,6 +3,31 @@
 Registro consolidado das mudanças. O histórico granular (com o "porquê") está
 nas mensagens de commit; este arquivo agrupa por tema para leitura rápida.
 
+## 2026-12-02 (remodelamento, Fase 0: o aviso de etapa sai do servidor)
+
+Até hoje o PATCH gravava a etapa e o NAVEGADOR mandava o aviso ao solicitante depois:
+aba fechada, aviso perdido; envio recusado, um `console.error`; conteúdo e destinatário
+vindos do cliente.
+
+- A transação do PATCH enfileira o item `ticket.status.requester` na `emailOutbox`;
+  o `handleSend` monta o e-mail da OS relida (`api/_lib/avisoDeEtapa.js`), com o mesmo
+  texto de antes. A tela só pede a entrega imediata; se perder, o worker entrega.
+- No máximo 1 aviso por OS a cada 30 min (decisão do dono); encerramento e cancelamento
+  furam a fila uma vez por janela. Item de etapa ultrapassada fecha como obsoleto — ir e
+  voltar de etapa manda só o estado final — e não conta como "Intervenção necessária".
+- `avisarSolicitante` só cala com `false`. A lista do encerramento: até 10, recusada se
+  malformada (CR/LF, vírgula, `<>`), só para Encerrada por Admin/Gestor, auditada; a tela
+  não deixa passar do teto e não a manda com o aviso desligado.
+- Saem os ramos de Diretoria e Financeiro do aviso: nunca disparavam (só rodavam com o
+  aviso ao solicitante ligado, que nessas etapas é bloqueado). `ticketEmail.ts` 757→387.
+- ⚠️ Defeito pego pelo E2E antes de subir: a regra usada pela tela estava num módulo
+  que puxava `firebase-admin`, e a Caixa de Entrada caía. A regra foi para
+  `avisoAoSolicitante.js`, e `frontSemCodigoDeServidor.test.ts` barra a próxima.
+- Sai `lifecycle-critical.e2e.spec.ts`: testava o "Disparar Email" de pagamento,
+  removido em 10/09; com o E2E parado desde então, ninguém viu.
+- Testes: `aviso-de-etapa-no-servidor.mjs` (37), `avisoDeEtapa.test.ts`, dois E2E novos
+  da tela; integração 27/27, E2E 31/31. seguranca: LIBERA COM RESSALVAS; auditor: APROVADO.
+
 ## 2026-12-02 (remodelamento, Fase 0: suíte de volta e duas brechas fechadas)
 
 Primeiro passo do remodelamento decidido hoje (estrangulamento tela a tela; a Fase 0

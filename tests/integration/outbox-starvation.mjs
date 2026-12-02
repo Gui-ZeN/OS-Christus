@@ -31,9 +31,9 @@ async function limpar() {
   const snap = await db.collection('emailOutbox').get();
   for (let i = 0; i < snap.docs.length; i += 400) {
     const batch = db.batch();
-    for (const doc of snap.docs.slice(i, i + 400)) {
-      if (doc.id.startsWith(PREFIX)) batch.delete(doc.ref);
-    }
+    // A FILA INTEIRA (02/12/2026): a troca de etapa dos outros testes deixa avisos
+    // pendentes de verdade, e eles ocupariam o lote que este teste mede.
+    for (const doc of snap.docs.slice(i, i + 400)) batch.delete(doc.ref);
     await batch.commit();
   }
 }

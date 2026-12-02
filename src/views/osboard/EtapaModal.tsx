@@ -3,7 +3,7 @@ import { Loader2 } from 'lucide-react';
 import { ModalShell } from '../../components/ui/ModalShell';
 import { CampoDataDaEtapa, hojeEmFortaleza, limitesDaData, problemaNaDataDaEtapa } from '../../components/ui/CampoDataDaEtapa';
 import { StatusBadge } from '../../components/ui/StatusBadge';
-import { ListaDeDestinatarios, destinatariosIniciais } from '../../components/ui/ListaDeDestinatarios';
+import { ListaDeDestinatarios, destinatariosIniciais, listaCabeNoAviso } from '../../components/ui/ListaDeDestinatarios';
 import { useApp } from '../../context/AppContext';
 import { getAllowedNextStatuses, type AppActorRole } from '../../constants/statusFlow';
 import { TICKET_STATUS, type TicketStatus } from '../../constants/ticketStatus';
@@ -104,7 +104,11 @@ export function EtapaModal({ ticketId, onClose }: { ticketId: string; onClose: (
   const impedimento = destino ? motivoQueImpedeEtapa(ticketComClassificacao, destino) : null;
   const encerrando = destino === TICKET_STATUS.CLOSED;
   const avisoSemNinguem = encerrando && avisarSolicitante && avisoChegaAoSolicitante && destinatarios.length === 0;
-  const podeSalvar = Boolean(destino) && motivo.trim().length > 0 && !impedimento && !salvando && !avisoSemNinguem;
+  // Acima do teto o servidor recusa e a OS não encerra; a lista diz por quê.
+  const avisoGrandeDemais =
+    encerrando && avisarSolicitante && avisoChegaAoSolicitante && !listaCabeNoAviso(destinatarios);
+  const podeSalvar =
+    Boolean(destino) && motivo.trim().length > 0 && !impedimento && !salvando && !avisoSemNinguem && !avisoGrandeDemais;
 
   const salvar = async () => {
     if (!podeSalvar || !destino) return;

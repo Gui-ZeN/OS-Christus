@@ -6,7 +6,7 @@ import { TicketListItem } from '../components/ui/TicketListItem';
 import { PropertyField } from '../components/ui/PropertyField';
 import { StatusBadge } from '../components/ui/StatusBadge';
 import { ModalShell } from '../components/ui/ModalShell';
-import { ListaDeDestinatarios } from '../components/ui/ListaDeDestinatarios';
+import { ListaDeDestinatarios, listaCabeNoAviso } from '../components/ui/ListaDeDestinatarios';
 import { FloatingToast } from '../components/ui/FloatingToast';
 import { ConfirmModal } from '../components/ui/ConfirmModal';
 import { useApp } from '../context/AppContext';
@@ -3425,7 +3425,7 @@ export function InboxView() {
                 onClick={() => { statusEmailPrompt.resolve('notify'); setStatusEmailPrompt(null); }}
                 disabled={
                   statusEmailPrompt.to === TICKET_STATUS.CLOSED
-                    ? destinatariosDoAviso.length === 0
+                    ? destinatariosDoAviso.length === 0 || !listaCabeNoAviso(destinatariosDoAviso)
                     : statusEmailPrompt.recipients.length === 0
                 }
                 className="rounded-sm bg-roman-primary px-4 py-2 text-sm font-medium text-roman-on-primary transition-colors hover:bg-roman-primary/90 disabled:cursor-not-allowed disabled:opacity-50"

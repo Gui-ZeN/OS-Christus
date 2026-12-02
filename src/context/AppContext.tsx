@@ -6,10 +6,10 @@ import {
 } from '../services/directoryApi';
 import { isAuthEnabled, loginWithEmailPassword, loginWithGoogle, logoutFirebaseAuth, subscribeToAuthState } from '../services/authClient';
 import { CatalogRegion, CatalogSite, fetchCatalog } from '../services/catalogApi';
-import { notifyTicketStatusChange } from '../services/ticketEmail';
 import {
   createTicketInApi,
   createTicketWithFilesInApi,
+  entregarAvisoAgora,
   fetchTicketHistoryPage,
   fetchTicketsFromApi,
   patchTicketInApi,
@@ -571,10 +571,20 @@ export function AppProvider({ children }: { children: ReactNode }) {
     // texto e disparar e-mail — sem isto, uma falha de PATCH perdia a mensagem
     // digitada em silêncio e podia notificar o solicitante de algo que não gravou.
     return (async () => {
+      let resposta: Awaited<ReturnType<typeof patchTicketInApi>>;
       try {
-        await patchTicketInApi(id, updates, {
+        // ⚠️ O AVISO DE ETAPA NÃO SAI MAIS DAQUI (02/12/2026). O servidor o enfileira na
+        // mesma transação que grava a etapa; daqui vão só a escolha de avisar e a lista
+        // do encerramento. Antes, aba fechada depois do PATCH = aviso perdido.
+        resposta = await patchTicketInApi(id, updates, {
           ...(options?.historyTimeEdit ? { historyTimeEdit: options.historyTimeEdit } : {}),
           ...(updates.status && options?.statusDate ? { statusDate: options.statusDate } : {}),
+          ...(updates.status && options?.sendEmailUpdate === false ? { avisarSolicitante: false } : {}),
+          // A lista só vai com o aviso ligado: desmarcado, ela não serve para nada, e uma
+          // lista grande demais faria o servidor recusar o encerramento (auditor).
+          ...(updates.status && options?.destinatarios && options?.sendEmailUpdate !== false
+            ? { destinatarios: options.destinatarios }
+            : {}),
         });
         confirmPendingTicketUpdate(id);
       } catch (error) {
@@ -584,13 +594,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
         return false;
       }
 
-      const shouldSendEmailUpdate = options?.sendEmailUpdate !== false;
-      if (shouldSendEmailUpdate && updates.status && previousTicket.status !== nextTicket.status) {
-        try {
-          await notifyTicketStatusChange(nextTicket, previousTicket.status, options?.destinatarios);
-        } catch (error) {
-          console.error('[updateTicket] Status persisted, but status e-mail notification failed for ticket', id, error);
-        }
+      // Pede a entrega já, sem esperar o cron. Sem `await`: o aviso não segura a tela,
+      // e se este pedido se perder o worker entrega.
+      if (resposta?.avisoDeEtapa?.agora) {
+        void entregarAvisoAgora(id, resposta.avisoDeEtapa.outboxKey);
       }
       return true;
     })();

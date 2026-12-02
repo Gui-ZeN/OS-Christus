@@ -33,7 +33,7 @@ vi.mock('../../src/services/procurementApi', () => ({
 
 let diretorioSimulado: Array<Record<string, unknown>> = [];
 
-const { notifyTicketCreated, notifyTicketPublicReply, notifyTicketStatusChange } = await import(
+const { notifyTicketCreated, notifyTicketPublicReply } = await import(
   '../../src/services/ticketEmail'
 );
 const { TICKET_STATUS } = await import('../../src/constants/ticketStatus');
@@ -89,152 +89,17 @@ describe('abertura da OS', () => {
   });
 });
 
-describe('a mudança de etapa avisa quem deve, e só quem deve', () => {
-  it('começar a análise avisa o solicitante', async () => {
-    await notifyTicketStatusChange(
-      os({ status: TICKET_STATUS.WAITING_TECH_OPINION }),
-      TICKET_STATUS.NEW
-    );
-    expect(paraQuem()).toContain('josy@px.example');
-  });
-
-  it('degrau administrativo NÃO avisa o solicitante', async () => {
-    // Quem recebe e-mail de cada degrau interno para de ler os que importam.
-    await notifyTicketStatusChange(
-      os({ status: TICKET_STATUS.WAITING_BUDGET }),
-      TICKET_STATUS.WAITING_TECH_OPINION
-    );
-    const paraSolicitante = enviados.filter(e => String(e.toEmail || '').includes('josy@px.example'));
-    expect(paraSolicitante).toHaveLength(0);
-  });
-
-  it('a conclusão avisa', async () => {
-    await notifyTicketStatusChange(os({ status: TICKET_STATUS.CLOSED }), TICKET_STATUS.IN_PROGRESS);
-    expect(paraQuem()).toContain('josy@px.example');
-  });
-
-  // A infra abre a OS pela sede; quem encerra troca o destinatário no modal (30/11/2026).
-  it('a conclusão com lista conferida vai SÓ para a lista, sem somar as cópias da OS', async () => {
-    await notifyTicketStatusChange(
-      os({ status: TICKET_STATUS.CLOSED, requesterCcEmails: ['copia@px.example'] }),
-      TICKET_STATUS.IN_PROGRESS,
-      ['quem.pediu@px.example', 'outra@px.example']
-    );
-    const doSolicitante = enviados.filter(e => e.trigger === 'EMAIL-OS-ENCERRADA');
-    expect(doSolicitante).toHaveLength(1);
-    expect(doSolicitante[0].toEmail).toBe('quem.pediu@px.example, outra@px.example');
-    expect(doSolicitante[0].ccEmail).toBe('');
-    expect(doSolicitante[0].overrideConversationCopies).toBe(true);
-  });
-
-  it('lista vazia não manda nada ao solicitante', async () => {
-    await notifyTicketStatusChange(os({ status: TICKET_STATUS.CLOSED }), TICKET_STATUS.IN_PROGRESS, []);
-    expect(enviados.filter(e => e.trigger === 'EMAIL-OS-ENCERRADA')).toHaveLength(0);
-  });
-
-  it('e o cancelamento também — é a notícia que ninguém pode perder', async () => {
-    await notifyTicketStatusChange(os({ status: TICKET_STATUS.CANCELED }), TICKET_STATUS.IN_PROGRESS);
-    expect(paraQuem()).toContain('josy@px.example');
-  });
-});
-
-describe('a diretoria', () => {
-  /**
-   * A regra real, descoberta ao escrever estes testes: pelo caminho da mudança de
-   * etapa o aviso vai para os e-mails designados NA OS. Não há rede: o envio passa
-   * `skipDirectorFallback: true`, justamente para um pedido de aprovação de uma OS
-   * não cair na caixa da diretoria inteira.
-   */
-  it('vai para o diretor designado na OS', async () => {
-    diretorioSimulado = [{ email: 'todos@px.example', role: 'Diretor', status: 'Ativo', active: true }];
-
-    await notifyTicketStatusChange(
-      os({
-        status: TICKET_STATUS.WAITING_BUDGET_APPROVAL,
-        directorEmails: ['designado@px.example'],
-        directorIds: ['dir-x'],
-      }),
-      TICKET_STATUS.WAITING_BUDGET
-    );
-
-    const paraDiretoria = enviados.filter(e => String(e.trigger || '').startsWith('EMAIL-DIRETORIA-'));
-    expect(paraDiretoria).toHaveLength(1);
-    expect(paraDiretoria[0].toEmail).toBe('designado@px.example');
-    expect(paraDiretoria[0].toEmail, 'a rede não pode atropelar a designação').not.toContain(
-      'todos@px.example'
-    );
-  });
-
-  it('OS sem diretor não gera aviso à diretoria', async () => {
-    diretorioSimulado = [{ email: 'dir@px.example', role: 'Diretor', status: 'Ativo', active: true }];
-
-    await notifyTicketStatusChange(
-      os({ status: TICKET_STATUS.WAITING_BUDGET_APPROVAL, directorEmails: [], directorIds: [] }),
-      TICKET_STATUS.WAITING_BUDGET
-    );
-
-    expect(enviados.filter(e => String(e.trigger || '').startsWith('EMAIL-DIRETORIA-'))).toHaveLength(0);
-  });
-
-  it('diretor designado SÓ por ID recebe — o e-mail vem do cadastro', async () => {
-      /**
-       * DEFEITO CORRIGIDO. Antes o pedido de aprovação era montado inteiro e
-       * descartado aqui: sem `toEmail` no cadastro da OS, um `return false` que
-       * ninguém lê. Nenhum envio, nenhum log — a OS ficava em "aguardando
-       * aprovação" e o diretor nunca soube.
-       *
-       * Designar por id, sem e-mail na OS, é o formato que a OS antiga usa.
-       */
-      diretorioSimulado = [
-        { id: 'dir-x', email: 'dir-x@px.example', role: 'Diretor', status: 'Ativo', active: true },
-        { id: 'outro', email: 'outro@px.example', role: 'Diretor', status: 'Ativo', active: true },
-      ];
-
-      await notifyTicketStatusChange(
-        os({ status: TICKET_STATUS.WAITING_BUDGET_APPROVAL, directorEmails: [], directorIds: ['dir-x'] }),
-        TICKET_STATUS.WAITING_BUDGET
-      );
-
-      const paraDiretoria = enviados.filter(e => String(e.trigger || '').startsWith('EMAIL-DIRETORIA-'));
-      expect(paraDiretoria).toHaveLength(1);
-      expect(paraDiretoria[0].toEmail).toBe('dir-x@px.example');
-      expect(paraDiretoria[0].toEmail, 'só o designado, não a diretoria toda').not.toContain(
-        'outro@px.example'
-      );
-  });
-
-  it('diretor designado que saiu da empresa não recebe — e o descarte fica registrado', async () => {
-    /**
-     * Desistir é aceitável aqui: quem saiu não aprova nada. Desistir CALADO não era
-     * — sem o registro, o sintoma é uma OS parada e a causa é invisível.
-     */
-    const reclamacoes: unknown[][] = [];
-    vi.spyOn(console, 'error').mockImplementation((...args: unknown[]) => {
-      reclamacoes.push(args);
-    });
-
-    diretorioSimulado = [
-      { id: 'dir-x', email: 'dir-x@px.example', role: 'Diretor', status: 'Inativo', active: false },
-    ];
-
-    await notifyTicketStatusChange(
-      os({ status: TICKET_STATUS.WAITING_BUDGET_APPROVAL, directorEmails: [], directorIds: ['dir-x'] }),
-      TICKET_STATUS.WAITING_BUDGET
-    );
-
-    expect(enviados.filter(e => String(e.trigger || '').startsWith('EMAIL-DIRETORIA-'))).toHaveLength(0);
-    const registrou = reclamacoes.some(args =>
-      String(args[0] || '').includes('DESCARTADO por falta de destinatário')
-    );
-    expect(registrou, 'o descarte precisa aparecer no log').toBe(true);
-  });
-
-});
-
+/**
+ * ⚠️ A MUDANÇA DE ETAPA SAIU DESTE ARQUIVO (02/12/2026). O aviso agora nasce no
+ * servidor, na transação do PATCH: regra e texto em `api/_lib/avisoDeEtapa.js`, casos
+ * em `tests/unit/avisoDeEtapa.test.ts` e o envio de ponta a ponta em
+ * `tests/integration/aviso-de-etapa-no-servidor.mjs`. Os casos da DIRETORIA saíram com o
+ * ramo, que nunca disparava: o envio só rodava com "avisar o solicitante" ligado, e nas
+ * etapas de aprovação e pagamento esse aviso é bloqueado. Ver o ⚠️ em avisoDeEtapa.js.
+ */
 describe('o que sai é sempre identificável', () => {
   it('todo envio carrega um gatilho — sem ele o log não diz de onde veio', async () => {
     await notifyTicketCreated(os());
-    await notifyTicketStatusChange(os({ status: TICKET_STATUS.CLOSED }), TICKET_STATUS.IN_PROGRESS);
     expect(enviados.length).toBeGreaterThan(0);
     for (const gatilho of gatilhos()) expect(gatilho.length).toBeGreaterThan(0);
   });

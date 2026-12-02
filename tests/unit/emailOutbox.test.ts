@@ -66,6 +66,20 @@ describe('email outbox', () => {
     }, now)).toBe(true);
   });
 
+  it('pendente marcado para depois espera a hora (aviso de etapa, 30 min por OS)', () => {
+    const now = new Date('2026-07-23T12:05:00.000Z');
+    expect(isEmailOutboxEligible({
+      status: 'pending',
+      nextAttemptAt: new Date('2026-07-23T12:30:00.000Z'),
+    }, now)).toBe(false);
+    expect(isEmailOutboxEligible({
+      status: 'pending',
+      nextAttemptAt: new Date('2026-07-23T12:00:00.000Z'),
+    }, now)).toBe(true);
+    // Os itens antigos não têm o campo e continuam saindo na hora.
+    expect(isEmailOutboxEligible({ status: 'pending' }, now)).toBe(true);
+  });
+
   it('interrompe novas tentativas no limite e limita o crescimento do backoff', () => {
     expect(isEmailOutboxEligible({
       status: 'failed',

@@ -1,6 +1,12 @@
 import React, { useState } from 'react';
 import { X } from 'lucide-react';
 import { firstEmail, isValidEmail } from '../../../api/_lib/email.js';
+import { MAX_DESTINATARIOS } from '../../../api/_lib/avisoAoSolicitante.js';
+
+/** A lista cabe no aviso? O servidor recusa acima do teto, e a OS não encerraria. */
+export function listaCabeNoAviso(lista: string[]) {
+  return lista.length <= MAX_DESTINATARIOS;
+}
 
 /**
  * Para quem vai o aviso — editável (30/11/2026).
@@ -25,6 +31,10 @@ export function ListaDeDestinatarios({
     const email = firstEmail(novo);
     if (!email || !isValidEmail(email)) {
       setErro('E-mail inválido.');
+      return;
+    }
+    if (!valor.includes(email) && valor.length >= MAX_DESTINATARIOS) {
+      setErro(`No máximo ${MAX_DESTINATARIOS} destinatários.`);
       return;
     }
     if (!valor.includes(email)) aoMudar([...valor, email]);
@@ -82,6 +92,13 @@ export function ListaDeDestinatarios({
         </button>
       </div>
       {erro && <p role="alert" className="mt-1 text-xs text-roman-danger">{erro}</p>}
+      {/* A lista inicial é o solicitante + todas as cópias da OS, sem teto: pode já vir
+          maior que o aviso aceita. Dizer aqui, antes do clique, é o que evita o 400. */}
+      {!listaCabeNoAviso(valor) && (
+        <p role="alert" className="mt-1 text-xs text-roman-danger">
+          São {valor.length} endereços; o aviso vai para no máximo {MAX_DESTINATARIOS}. Tire alguns.
+        </p>
+      )}
     </div>
   );
 }

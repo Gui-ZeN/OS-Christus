@@ -140,7 +140,24 @@ test.describe('troca de etapa pela Inbox', () => {
     );
   });
 
+  /** O que a tela mandou: corpo de cada PATCH /api/tickets e de cada POST route=send. */
+  function gravarPedidos(page: import('@playwright/test').Page) {
+    const patches: Record<string, unknown>[] = [];
+    const envios: Record<string, unknown>[] = [];
+    page.on('request', request => {
+      const url = new URL(request.url());
+      if (url.pathname === '/api/tickets' && request.method() === 'PATCH') {
+        patches.push(JSON.parse(request.postData() || '{}'));
+      }
+      if (url.pathname === '/api/mail' && url.searchParams.get('route') === 'send') {
+        envios.push(JSON.parse(request.postData() || '{}'));
+      }
+    });
+    return { patches, envios };
+  }
+
   test('o caminho normal grava: encerrar sem avisar o solicitante', async ({ page }) => {
+    const { patches, envios } = gravarPedidos(page);
     await loginWithPassword(page, managerEmail, password);
     await abrirSeletorDeEtapa(page, LIFECYCLE_TICKET_IDS.desistir);
 
@@ -150,5 +167,34 @@ test.describe('troca de etapa pela Inbox', () => {
     await expect
       .poll(async () => (await readTicketState(LIFECYCLE_TICKET_IDS.desistir))?.status, { timeout: 15000 })
       .toBe('Encerrada');
+    // Desde 02/12/2026 quem decide o aviso é o servidor: a tela só diz "não avise".
+    const daEtapa = patches.find(p => (p.updates as Record<string, unknown>)?.status === 'Encerrada');
+    expect(daEtapa?.avisarSolicitante).toBe(false);
+    expect(daEtapa).not.toHaveProperty('destinatarios');
+    expect(envios).toHaveLength(0);
+  });
+
+  // O aviso saiu do navegador (02/12/2026): a tela manda a lista no PATCH e depois só
+  // pede a entrega do item que o SERVIDOR criou — sem texto, sem destinatário.
+  test('encerrar avisando: a lista vai no PATCH e a tela só pede a entrega do item', async ({ page }) => {
+    const { patches, envios } = gravarPedidos(page);
+    await loginWithPassword(page, managerEmail, password);
+    await abrirSeletorDeEtapa(page, LIFECYCLE_TICKET_IDS.desistir);
+
+    await escolherEtapa(page, 'Concluída', 'Serviço concluído e conferido.');
+    await page.getByRole('button', { name: /alterar e avisar solicitante/i }).click();
+
+    await expect
+      .poll(async () => (await readTicketState(LIFECYCLE_TICKET_IDS.desistir))?.status, { timeout: 15000 })
+      .toBe('Encerrada');
+    const daEtapa = patches.find(p => (p.updates as Record<string, unknown>)?.status === 'Encerrada');
+    expect(daEtapa).not.toHaveProperty('avisarSolicitante');
+    expect(daEtapa?.destinatarios).toEqual(['solicitante.e2e@test.local']);
+
+    await expect.poll(() => envios.length, { timeout: 10000 }).toBe(1);
+    expect(envios[0]).toEqual({
+      ticketId: LIFECYCLE_TICKET_IDS.desistir,
+      outboxKey: expect.stringMatching(/^etapa-\d+$/),
+    });
   });
 });

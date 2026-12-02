@@ -373,9 +373,20 @@ export interface TicketPatchExtras {
   historyTimeEdit?: { id: string; time: string };
   /** Dia (AAAA-MM-DD) em que a OS entrou na nova etapa — o servidor confere. */
   statusDate?: string;
+  /** `false` cala o aviso de etapa ao solicitante (o checkbox "avisar quem abriu"). */
+  avisarSolicitante?: boolean;
+  /** A lista conferida no modal de encerramento; o servidor só a usa ao encerrar. */
+  destinatarios?: string[];
 }
 
-export async function patchTicketInApi(id: string, updates: Partial<Ticket>, extras?: TicketPatchExtras) {
+/** O aviso de etapa que o servidor enfileirou; `agora` = pode sair já. */
+export type AvisoDeEtapa = { outboxKey: string; agora: boolean };
+
+export async function patchTicketInApi(
+  id: string,
+  updates: Partial<Ticket>,
+  extras?: TicketPatchExtras
+): Promise<{ avisoDeEtapa?: AvisoDeEtapa }> {
   const headers = await getAuthenticatedActorHeaders();
   const response = await fetch('/api/tickets', {
     method: 'PATCH',
@@ -385,9 +396,29 @@ export async function patchTicketInApi(id: string, updates: Partial<Ticket>, ext
       updates,
       ...(extras?.historyTimeEdit ? { historyTimeEdit: extras.historyTimeEdit } : {}),
       ...(extras?.statusDate ? { statusDate: extras.statusDate } : {}),
+      ...(extras?.avisarSolicitante === false ? { avisarSolicitante: false } : {}),
+      ...(extras?.destinatarios ? { destinatarios: extras.destinatarios } : {}),
     }),
   });
-  await expectApiJson(response, 'Falha ao atualizar ticket na API.');
+  return expectApiJson<{ avisoDeEtapa?: AvisoDeEtapa }>(response, 'Falha ao atualizar ticket na API.');
+}
+
+/**
+ * Pede a entrega JÁ de um aviso que o servidor enfileirou — para não esperar o cron.
+ * Se falhar (aba fechou, rede caiu), o worker entrega: por isso não há erro a mostrar.
+ * O conteúdo e o destinatário são do servidor; daqui só sai qual item.
+ */
+export async function entregarAvisoAgora(ticketId: string, outboxKey: string) {
+  try {
+    const headers = await getAuthenticatedActorHeaders();
+    await fetch('/api/mail?route=send', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...headers },
+      body: JSON.stringify({ ticketId, outboxKey }),
+    });
+  } catch (error) {
+    console.warn('[aviso de etapa] a entrega imediata falhou; o worker entrega', error);
+  }
 }
 
 export async function patchTrackingTicketInApi(trackingToken: string, updates: Partial<Ticket>) {

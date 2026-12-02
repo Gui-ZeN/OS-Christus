@@ -5,6 +5,7 @@ import { fetchCatalog } from './catalogApi';
 import { fetchDirectory } from './directoryApi';
 import { getTicketRegionLabel, getTicketSiteLabel } from '../utils/ticketTerritory';
 import { UserFacingError } from '../utils/errorMessage';
+import { avisoChegaAoSolicitante } from '../../api/_lib/avisoAoSolicitante.js';
 import {
   copiaParaDiretoria,
   destinoDaDiretoria,
@@ -27,14 +28,6 @@ function buildTrackingUrl(ticket: Ticket) {
   return `${window.location.origin}/?tracking=${encodeURIComponent(ticket.trackingToken)}`;
 }
 
-
-function buildFinanceReviewUrl(ticket: Ticket) {
-  const params = new URLSearchParams({
-    view: 'finance',
-    ticketId: ticket.id,
-  });
-  return `${window.location.origin}/?${params.toString()}`;
-}
 
 function guaranteeSummary(ticket: Ticket) {
   if (!ticket.guarantee?.startAt || !ticket.guarantee?.endAt) return 'Não informada';
@@ -79,112 +72,10 @@ async function buildVariables(ticket: Ticket, extra: Record<string, unknown> = {
   };
 }
 
-/**
- * QUAL E-MAIL SAI QUANDO A OS MUDA DE ETAPA.
- *
- * ⚠️ Com as seis etapas, o seletor grava sempre o status CANÔNICO de cada uma — e
- * é por ele que este switch passa a ser lido. Um canônico sem `case` é uma etapa
- * inteira em que o solicitante não recebe nada e fica achando que a OS parou.
- *
- * Os `case` dos status NÃO-canônicos continuam aqui de propósito. Eles deixaram de
- * ser alcançáveis pelo seletor, mas a API aceita PATCH com qualquer status —
- * importação, script, correção manual —, e o texto deles já existe e está
- * revisado. Apagá-los seria perder trabalho por causa de uma troca de rótulo.
- *
- * ⚠️ ESTA FUNÇÃO SÓ ESCOLHE O TEXTO. Quem decide se o solicitante recebe alguma
- * coisa é `shouldNotifyRequesterForStatus`, que bloqueia as fases administrativas
- * — orçamento, contrato, pagamento. Três etapas (Em orçamento, Contratação e
- * Aguardando Execução) são silenciosas para o solicitante DE PROPÓSITO: ele não acompanha
- * degrau interno, e o risco maior deste desenho é sobrar aviso, não faltar.
- *
- * Acrescentar `case` aqui para um status bloqueado não faz e-mail nenhum sair.
- */
-function resolveStatusTrigger(status: string) {
-  switch (status) {
-    case TICKET_STATUS.WAITING_TECH_OPINION:
-      return 'EMAIL-TRIAGEM-EM-ANDAMENTO';
-    case TICKET_STATUS.WAITING_SOLUTION_APPROVAL:
-      return 'EMAIL-PARECER-TECNICO';
-    case TICKET_STATUS.WAITING_BUDGET:
-      return 'EMAIL-AGUARDANDO-ORCAMENTO';
-    case TICKET_STATUS.WAITING_BUDGET_APPROVAL:
-    case TICKET_STATUS.WAITING_CONTRACT_APPROVAL:
-      return 'EMAIL-EM-APROVACAO';
-    case TICKET_STATUS.WAITING_PRELIM_ACTIONS:
-      return 'EMAIL-ACOES-PRELIMINARES';
-    case TICKET_STATUS.IN_PROGRESS:
-      return 'EMAIL-EXECUCAO-INICIADA';
-    case TICKET_STATUS.WAITING_MAINTENANCE_APPROVAL:
-      return 'EMAIL-VALIDACAO-SOLICITANTE';
-    case TICKET_STATUS.WAITING_PAYMENT:
-      return 'EMAIL-AGUARDANDO-PAGAMENTO';
-    case TICKET_STATUS.CLOSED:
-      return 'EMAIL-OS-ENCERRADA';
-    case TICKET_STATUS.CANCELED:
-      return 'EMAIL-OS-CANCELADA';
-    default:
-      return null;
-  }
-}
-
-function resolveDirectorCancellationReason(ticket: Ticket): string | null {
-  const historyItems = Array.isArray(ticket.history) ? [...ticket.history] : [];
-  for (let index = historyItems.length - 1; index >= 0; index -= 1) {
-    const item = historyItems[index];
-    const text = String(item?.text || '').trim();
-    if (!text) continue;
-    if (!/OS cancelada/i.test(text)) continue;
-
-    const match = text.match(/Motivo:\s*(.+)$/i);
-    if (match?.[1]?.trim()) {
-      return match[1].trim();
-    }
-    return text;
-  }
-  return null;
-}
-
-function buildDirectorTicketSummary(ticket: Ticket): string {
-  const serviceLabel = ticket.serviceCatalogName || ticket.macroServiceName || 'Não informado';
-  const locationLabel = `${ticket.region || 'Não informada'} / ${ticket.sede || 'Não informada'}`;
-
-  return [
-    `- Assunto: ${ticket.subject || 'Não informado'}`,
-    `- Solicitante: ${ticket.requester || 'Não informado'}`,
-    `- Local: ${ticket.sector || 'Não informado'}`,
-    `- Detalhe do local: ${ticket.location || 'Não informado'}`,
-    `- Local: ${locationLabel}`,
-    `- Tipo de manutenção: ${ticket.type || 'Não informado'}`,
-    `- Classificação técnica: ${serviceLabel}`,
-    `- Status atual: ${ticket.status || 'Não informado'}`,
-  ].join('\n');
-}
-
-function buildDirectorEmailBody(ticket: Ticket, isApprovalStatus: boolean, summaryList: string): string {
-  const intro = isApprovalStatus
-    ? `A OS ${ticket.id} está em aprovação e aguarda decisão.`
-    : `A OS ${ticket.id} entrou na etapa de solução e requer acompanhamento da Diretoria.`;
-
-  return [
-    intro,
-    `Status atual: ${ticket.status || 'Não informado'}`,
-    '',
-    'Resumo da OS:',
-    '',
-    summaryList,
-  ].join('\n');
-}
-
 function buildAttachmentList(attachments: TicketAttachment[]) {
   return attachments
     .filter(item => String(item?.path || item?.url || '').trim())
     .map(item => `- ${item.name || 'Arquivo'}`);
-}
-
-function resolveLatestInternalTechEntry(ticket: Ticket) {
-  return [...(Array.isArray(ticket.history) ? ticket.history : [])]
-    .reverse()
-    .find(item => item.type === 'tech' && item.visibility === 'internal');
 }
 
 function appendAttachmentsToBody(message: string, attachments: TicketAttachment[]) {
@@ -235,146 +126,12 @@ function normalizeEmailAttachments(attachments: TicketAttachment[] = []) {
 }
 
 /**
- * Esta troca de etapa gera aviso ao solicitante?
- *
- * Exportada para que a TELA possa perguntar antes de oferecer a opção. As etapas
- * bloqueadas abaixo são internas — o solicitante não tem o que fazer com "entrou em
- * orçamento", e avisar a cada passo transforma a OS em spam. A regra é deliberada.
- *
- * O defeito era outro: a tela oferecia o checkbox "avisar quem abriu" para QUALQUER
- * destino, e aqui a escolha era descartada em silêncio. A pessoa marcava, salvava, e
- * nenhum e-mail saía — sem nada dizer por quê. Uma regra que sobrepõe a decisão de
- * alguém precisa aparecer ANTES do clique, não depois.
+ * Esta troca de etapa gera aviso ao solicitante? A tela pergunta ANTES de oferecer o
+ * checkbox "avisar quem abriu". A regra é a do servidor (02/12/2026): é ele que monta
+ * e manda o aviso, e duas cópias da regra divergiriam em silêncio.
  */
-export function shouldNotifyRequesterForStatus(ticket: Ticket, status: string, previousStatus: string) {
-  if (status === TICKET_STATUS.WAITING_TECH_OPINION) {
-    return previousStatus === TICKET_STATUS.NEW;
-  }
-
-  const blockedStatuses = new Set<string>([
-    TICKET_STATUS.WAITING_SOLUTION_APPROVAL,
-    TICKET_STATUS.WAITING_BUDGET,
-    TICKET_STATUS.WAITING_BUDGET_APPROVAL,
-    TICKET_STATUS.WAITING_CONTRACT_UPLOAD,
-    TICKET_STATUS.WAITING_CONTRACT_APPROVAL,
-    // Espera interna: o solicitante é avisado quando a execução começa de fato.
-    TICKET_STATUS.WAITING_EXECUTION,
-    TICKET_STATUS.WAITING_PAYMENT,
-  ]);
-  if (blockedStatuses.has(status)) return false;
-
-  const returningFromApprovalToExecution =
-    status === TICKET_STATUS.IN_PROGRESS &&
-    previousStatus === TICKET_STATUS.WAITING_BUDGET_APPROVAL &&
-    Boolean(ticket.executionProgress?.startedAt);
-  if (returningFromApprovalToExecution) return false;
-
-  return true;
-}
-
-function buildRequesterStatusLabel(status: string) {
-  switch (status) {
-    case TICKET_STATUS.NEW:
-      return 'Solicitação registrada';
-    case TICKET_STATUS.WAITING_TECH_OPINION:
-      return 'Solicitação aceita para atendimento';
-    case TICKET_STATUS.WAITING_SOLUTION_APPROVAL:
-      return 'Plano técnico em avaliação';
-    case TICKET_STATUS.WAITING_BUDGET:
-    case TICKET_STATUS.WAITING_BUDGET_APPROVAL:
-    case TICKET_STATUS.WAITING_CONTRACT_UPLOAD:
-    case TICKET_STATUS.WAITING_CONTRACT_APPROVAL:
-      return 'Planejamento administrativo em andamento';
-    case TICKET_STATUS.WAITING_PRELIM_ACTIONS:
-      return 'Obra em preparação';
-    case TICKET_STATUS.IN_PROGRESS:
-      return 'Execução iniciada';
-    case TICKET_STATUS.WAITING_MAINTENANCE_APPROVAL:
-      return 'Execução concluída';
-    case TICKET_STATUS.WAITING_PAYMENT:
-      return 'Entrega validada';
-    case TICKET_STATUS.CLOSED:
-      return 'Obra concluída';
-    case TICKET_STATUS.CANCELED:
-      return 'Solicitação encerrada';
-    default:
-      return status || 'Atualização da solicitação';
-  }
-}
-
-function buildRequesterUpdateCopy(status: string, messageBody: string, cancellationReason: string | null) {
-  switch (status) {
-    case TICKET_STATUS.WAITING_TECH_OPINION:
-      return {
-        title: 'Solicitação aceita para atendimento',
-        intro: 'Sua solicitação foi aceita pela equipe e seguirá para o plano técnico.',
-        ctaLabel: 'Acompanhar solicitação',
-      };
-    case TICKET_STATUS.WAITING_SOLUTION_APPROVAL:
-      return {
-        title: 'Plano técnico em avaliação',
-        intro: 'O parecer técnico foi consolidado e está em avaliação da diretoria.',
-        ctaLabel: 'Acompanhar solicitação',
-      };
-    case TICKET_STATUS.WAITING_BUDGET:
-    case TICKET_STATUS.WAITING_BUDGET_APPROVAL:
-    case TICKET_STATUS.WAITING_CONTRACT_UPLOAD:
-    case TICKET_STATUS.WAITING_CONTRACT_APPROVAL:
-      return {
-        title: 'Planejamento administrativo em andamento',
-        intro: 'Sua OS está em preparação administrativa para execução.',
-        ctaLabel: 'Acompanhar solicitação',
-      };
-    case TICKET_STATUS.WAITING_PRELIM_ACTIONS:
-      return {
-        title: 'Obra em preparação',
-        intro: 'A equipe está concluindo as preparações para iniciar a execução.',
-        ctaLabel: 'Acompanhar solicitação',
-      };
-    case TICKET_STATUS.IN_PROGRESS:
-      return {
-        title: 'Execução da obra iniciada',
-        intro: 'A obra foi iniciada pela equipe técnica.',
-        ctaLabel: 'Acompanhar execução',
-      };
-    case TICKET_STATUS.WAITING_MAINTENANCE_APPROVAL:
-      return {
-        title: 'Execução concluída',
-        intro: 'A obra foi concluída. Confirme a entrega no link para seguir com o encerramento.',
-        ctaLabel: 'Avaliar e confirmar entrega',
-      };
-    case TICKET_STATUS.CLOSED:
-      return {
-        title: 'Obra concluída e encerrada',
-        // O botão leva à avaliação (30/11/2026): é o único momento em que o
-        // solicitante diz se a OS fechada resolveu.
-        intro: 'Sua solicitação foi concluída. Conte para a gente: o serviço resolveu?',
-        ctaLabel: 'Avaliar o serviço',
-      };
-    case TICKET_STATUS.CANCELED:
-      return {
-        title: 'Solicitação encerrada',
-        intro: cancellationReason || messageBody,
-        ctaLabel: 'Ver atualização',
-      };
-    default:
-      return {
-        title: 'Atualização da solicitação',
-        intro: messageBody,
-        ctaLabel: 'Ver atualização',
-      };
-  }
-}
-
-const DIRECTOR_FLOW_STATUSES = new Set<string>([
-  TICKET_STATUS.WAITING_SOLUTION_APPROVAL,
-  TICKET_STATUS.WAITING_BUDGET_APPROVAL,
-  TICKET_STATUS.WAITING_CONTRACT_APPROVAL,
-]);
-
-const FINANCE_FLOW_STATUSES = new Set<string>([
-  TICKET_STATUS.WAITING_PAYMENT,
-]);
+export const shouldNotifyRequesterForStatus: (ticket: Ticket, status: string, previousStatus: string) => boolean =
+  avisoChegaAoSolicitante;
 
 function resolveDirectorApprovalTab(status: string): 'solutions' | 'budgets' | 'contracts' {
   if (status === TICKET_STATUS.WAITING_CONTRACT_APPROVAL) return 'contracts';
@@ -518,133 +275,6 @@ export async function notifyTicketCreated(ticket: Ticket) {
       ctaLabel: 'Ver atualização',
     },
   });
-}
-
-/**
- * `destinatarios`: a lista que quem encerrou conferiu no modal (30/11/2026). Quando vem,
- * é EXATA — vai só para ela, sem somar as cópias da OS, senão "tirar" um endereço não
- * tiraria nada. Lista vazia não envia.
- */
-export async function notifyTicketStatusChange(ticket: Ticket, previousStatus: string, destinatarios?: string[]) {
-  if (previousStatus === ticket.status) return;
-
-  const trigger = resolveStatusTrigger(ticket.status);
-  const requesterEmail = resolveTicketEmail(ticket);
-  const directorSummary =
-    DIRECTOR_FLOW_STATUSES.has(ticket.status) ? buildDirectorTicketSummary(ticket) : '';
-  const cancellationReason =
-    ticket.status === TICKET_STATUS.CANCELED ? resolveDirectorCancellationReason(ticket) : null;
-  const messageBody = cancellationReason || `Status alterado de "${previousStatus}" para "${ticket.status}".`;
-  const variables = await buildVariables(ticket, {
-    previousStatus,
-    currentStatus: ticket.status,
-    director: {
-      summary: directorSummary,
-    },
-    message: {
-      sender: 'Sistema Serv3',
-      body: messageBody,
-    },
-  });
-
-  const toEmail = destinatarios ? destinatarios.join(', ') : requesterEmail;
-  if (toEmail && shouldNotifyRequesterForStatus(ticket, ticket.status, previousStatus)) {
-    const requesterCopy = buildRequesterUpdateCopy(ticket.status, messageBody, cancellationReason);
-    await postEmail({
-      ticketId: ticket.id,
-      trackingToken: ticket.trackingToken,
-      toEmail,
-      ...(destinatarios ? { ccEmail: '', overrideConversationCopies: true } : {}),
-      trigger: trigger || 'EMAIL-NOVA-MENSAGEM',
-      variables,
-      templateData: {
-        title: requesterCopy.title,
-        intro: requesterCopy.intro,
-        ticketSubject: ticket.subject,
-        status: buildRequesterStatusLabel(ticket.status),
-        ctaUrl: buildTrackingUrl(ticket),
-        ctaLabel: requesterCopy.ctaLabel,
-      },
-    });
-  }
-
-  if (DIRECTOR_FLOW_STATUSES.has(ticket.status) && hasInvolvedDirectors(ticket)) {
-    const directorTab = resolveDirectorApprovalTab(ticket.status);
-    const isApprovalStatus = directorTab !== 'solutions';
-    const latestInternalTechEntry = resolveLatestInternalTechEntry(ticket);
-    const latestAttachments = Array.isArray(latestInternalTechEntry?.attachments) ? latestInternalTechEntry.attachments : [];
-    const technicalBlock = directorTab === 'solutions' && latestInternalTechEntry?.text
-      ? `Parecer técnico:\n${latestInternalTechEntry.text}`
-      : '';
-    /*
-     * ⚠️ O E-MAIL NÃO CARREGA MAIS COTAÇÃO NEM CONTRATO (10/09/2026).
-     *
-     * Os dois blocos vinham de `fetchProcurementData`, e o aparelho que os alimentava
-     * saiu junto com o Painel Financeiro antigo. Não é perda de conteúdo: as
-     * subcoleções estavam vazias em todas as 281 OS, então `buildDirectorBudgetContext`
-     * já devolvia lista vazia e `buildDirectorContractContext`, bloco vazio — os
-     * `metricRows`, os `detailCards` e a linha do contrato NUNCA chegaram a sair num
-     * e-mail de produção.
-     *
-     * O aviso à Diretoria continua igual no que ele de fato entregava: o corpo, o
-     * parecer técnico quando existe, e as fotos da OS.
-     */
-    // Fotos anexadas na OS (abertura) sempre acompanham o e-mail ao diretor.
-    // Antes só iam anexos de parecer, então a foto do solicitante sumia.
-    const ticketPhotos = normalizeEmailAttachments(Array.isArray(ticket.attachments) ? ticket.attachments : []);
-    const flowAttachments = directorTab === 'solutions' ? normalizeEmailAttachments(latestAttachments) : [];
-    const seenAttachmentKeys = new Set<string>();
-    const directorAttachments = [...ticketPhotos, ...flowAttachments].filter(item => {
-      const key = String(item?.path || item?.url || item?.id || '').trim();
-      if (!key || seenAttachmentKeys.has(key)) return false;
-      seenAttachmentKeys.add(key);
-      return true;
-    });
-    const directorBody = [buildDirectorEmailBody(ticket, isApprovalStatus, directorSummary), technicalBlock].filter(Boolean).join('\n\n');
-    await sendToConfiguredFlowRecipients({
-      ticketId: ticket.id,
-      trackingToken: ticket.trackingToken,
-      trigger: isApprovalStatus ? 'EMAIL-DIRETORIA-APROVACAO' : 'EMAIL-DIRETORIA-SOLUCAO',
-      toEmail: resolveDirectorToEmail(ticket) || undefined,
-      ccEmail: resolveDirectorCcEmail(ticket),
-      // Os ids seguem junto: sem e-mail no cadastro da OS, é por eles que o
-      // destinatário é encontrado no diretório.
-      directorIds: Array.isArray(ticket.directorIds) ? ticket.directorIds : [],
-      skipDirectorFallback: true,
-      attachments: directorAttachments,
-      variables,
-      templateData: {
-        title: isApprovalStatus
-          ? 'Etapa em aprovação da Diretoria'
-          : 'Nova demanda para avaliação da Diretoria',
-        intro: isApprovalStatus
-          ? `${ticket.id} já está pronta para revisão da Diretoria.`
-          : `${ticket.id} entrou na etapa de solução e requer acompanhamento da Diretoria.`,
-        ticketSubject: ticket.subject,
-        status: ticket.status,
-        bodyText: directorBody,
-        ctaUrl: buildTrackingUrl(ticket),
-        ctaLabel: 'Acompanhar a OS',
-      },
-    });
-  }
-
-  if (FINANCE_FLOW_STATUSES.has(ticket.status)) {
-    await sendToConfiguredFlowRecipients({
-      ticketId: ticket.id,
-      trackingToken: ticket.trackingToken,
-      trigger: 'EMAIL-FINANCEIRO-PAGAMENTO',
-      variables,
-      templateData: {
-        title: 'Pagamento pendente',
-        intro: `${ticket.id} entrou em etapa financeira e precisa de tratativa de pagamento.`,
-        ticketSubject: ticket.subject,
-        status: ticket.status,
-        ctaUrl: buildFinanceReviewUrl(ticket),
-        ctaLabel: 'Abrir financeiro',
-      },
-    });
-  }
 }
 
 export async function notifyTicketPublicReply(

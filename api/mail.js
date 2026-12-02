@@ -68,8 +68,10 @@ import {
 } from './_lib/email.js';
 import { garantirTokenDeAvaliacao, linkDeAvaliacao } from './_lib/linkDeAvaliacao.js';
 import { toDateOrNull } from './_lib/dates.js';
+import { avisoAindaVale, montarAvisoAoSolicitante } from './_lib/avisoDeEtapa.js';
 import {
   claimEmailOutbox,
+  closeEmailOutboxObsolete,
   EMAIL_OUTBOX_TYPES,
   markEmailOutboxFailed,
   markEmailOutboxSent,
@@ -1587,6 +1589,8 @@ async function handleSend(req, res) {
   let outboxRefForDelivery = null;
   let outboxLeaseToken = null;
   let outboxDeliveryConfirmed = false;
+  // Quem trocou a etapa, gravado pelo SERVIDOR no item da outbox (seguranca, R6/R8).
+  let atorDoAviso = null;
   const providerForLog = resolveConfiguredEmailProvider();
 
   try {
@@ -1705,16 +1709,54 @@ async function handleSend(req, res) {
         });
       }
 
-      // Guarda para quem adicionar o PRÓXIMO tipo: sem ramo próprio acima, o item
-      // cairia no renderizador financeiro (payload vazio + máquina de thread do
-      // solicitante). Falha explícito em vez de enviar um e-mail errado.
-      if (claim.data.type !== EMAIL_OUTBOX_TYPES.FINANCE_PAYMENT) {
-        throw new Error(`Tipo de e-mail sem renderizador dedicado: ${claim.data.type}`);
+      if (claim.data.type === EMAIL_OUTBOX_TYPES.STATUS_REQUESTER) {
+        // A OS foi relida acima. Se já saiu da etapa deste aviso (ou passou por ela de
+        // novo), o item é de uma transição velha: encerra sem enviar (R3). É assim que
+        // ir e voltar de etapa dentro dos 30 min manda só o estado final.
+        if (!avisoAindaVale(requestedTicket, claim.data)) {
+          await closeEmailOutboxObsolete(
+            claim.ref,
+            'A OS já está em outra etapa: este aviso descrevia uma transição anterior.',
+            claim.leaseToken
+          );
+          outboxDeliveryConfirmed = true;
+          return sendJson(res, 200, {
+            ok: true,
+            ticketId: requestedTicketId,
+            outboxKey: requestedOutboxKey,
+            skipped: 'etapa-mudou',
+          });
+        }
+        const territorio = await readTerritoryCatalog(db);
+        const aviso = montarAvisoAoSolicitante(requestedTicket, claim.data, {
+          baseUrl: process.env.APP_BASE_URL || process.env.PUBLIC_APP_URL || 'https://serv3.vercel.app',
+          regions: territorio.regions,
+          sites: territorio.sites,
+        });
+        if (!aviso) {
+          await markEmailOutboxSent(claim.ref, claim.leaseToken, { messageId: null, provider: 'skipped' });
+          outboxDeliveryConfirmed = true;
+          return sendJson(res, 200, {
+            ok: true,
+            ticketId: requestedTicketId,
+            outboxKey: requestedOutboxKey,
+            skipped: 'no-recipient',
+          });
+        }
+        body = { ...aviso, outboxKey: requestedOutboxKey };
+        atorDoAviso = claim.data.ator || null;
+      } else {
+        // Guarda para quem adicionar o PRÓXIMO tipo: sem ramo próprio acima, o item
+        // cairia no renderizador financeiro (payload vazio + máquina de thread do
+        // solicitante). Falha explícito em vez de enviar um e-mail errado.
+        if (claim.data.type !== EMAIL_OUTBOX_TYPES.FINANCE_PAYMENT) {
+          throw new Error(`Tipo de e-mail sem renderizador dedicado: ${claim.data.type}`);
+        }
+        body = {
+          ...buildFinanceOutboxPayload(requestedTicket, claim.data),
+          outboxKey: requestedOutboxKey,
+        };
       }
-      body = {
-        ...buildFinanceOutboxPayload(requestedTicket, claim.data),
-        outboxKey: requestedOutboxKey,
-      };
     }
 
     const ticketId = required(body.ticketId, 'ticketId');
@@ -1798,9 +1840,12 @@ async function handleSend(req, res) {
       text = '';
       trackingToken = null;
       let link = null;
+      // No aviso de etapa vale QUEM ENCERROU (gravado pelo servidor no item), não quem
+      // entrega: o cron não tem papel, e quem só aperta "enviar" não encerrou nada.
+      const quemDecide = atorDoAviso || quemEnvia;
       const podeGerar =
-        quemEnvia &&
-        (quemEnvia.role === 'Admin' || quemEnvia.role === 'Gestor') &&
+        quemDecide &&
+        (quemDecide.role === 'Admin' || quemDecide.role === 'Gestor') &&
         ticketDataForSend?.status === 'Encerrada';
       if (podeGerar) {
         const token = await garantirTokenDeAvaliacao(db, ticketSnapForSend.ref, ticketDataForSend);
@@ -2747,6 +2792,10 @@ async function handleHealth(req, res) {
     }, {});
     const outbox = outboxSnap.docs.reduce((acc, doc) => {
       const status = String(doc.data()?.status || 'pending');
+      // Obsoleto não pede intervenção: é o aviso de etapa que a OS já ultrapassou (ir e
+      // voltar de etapa gera um por troca, desde 02/12/2026) ou o de OS apagada. Contá-lo
+      // em "Intervenção necessária" faria o card crescer com a operação normal (auditor).
+      if (status === 'dead-letter' && doc.data()?.obsolete === true) return acc;
       if (status in acc) acc[status] += 1;
       return acc;
     }, { pending: 0, processing: 0, failed: 0, 'dead-letter': 0 });

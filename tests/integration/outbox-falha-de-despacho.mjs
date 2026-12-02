@@ -35,8 +35,12 @@ async function limpar() {
   const snap = await db.collection('emailOutbox').get();
   const batch = db.batch();
   let n = 0;
+  // A FILA INTEIRA, não só os itens deste teste (02/12/2026): desde que a troca de etapa
+  // enfileira o aviso ao solicitante, os outros testes deixam itens pendentes de
+  // verdade, e o worker os processaria junto — a contagem de falhas mediria eles.
   for (const doc of snap.docs) {
-    if (doc.id.startsWith(PREFIX)) { batch.delete(doc.ref); n += 1; }
+    batch.delete(doc.ref);
+    n += 1;
   }
   if (n) await batch.commit();
 }
