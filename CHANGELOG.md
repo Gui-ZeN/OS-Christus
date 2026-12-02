@@ -3,6 +3,25 @@
 Registro consolidado das mudanças. O histórico granular (com o "porquê") está
 nas mensagens de commit; este arquivo agrupa por tema para leitura rápida.
 
+## 2026-12-02 (remodelamento, Fase 0 fechada: o worker da outbox sem HTTP)
+
+- O worker entregava cada item chamando a PRÓPRIA rota por HTTP (`APP_BASE_URL/api/
+  mail?route=send` com o `CRON_SECRET`). Agora roda o `handleSend` no próprio processo,
+  com o mesmo cabeçalho e o mesmo teto de 45 s. Saem a dependência de URL, da proteção
+  de deployment da Vercel (uma das hipóteses dos 213 dead-letter) e o segredo viajando
+  pela rede. O `email-diagnose` perde `urlInterna`/`urlErro`/`origemDaUrl`.
+- ⚠️ **A falha de envio era gravada duas vezes** (antigo, achado no teste novo): o envio
+  reivindicava o item e gravava a falha com o motivo preciso; o worker gravava de novo.
+  Uma recusa do Gmail valia DUAS tentativas — dead-letter com 3 falhas, não 6 — e o
+  motivo virava "Falha ao enviar e-mail.". Agora conta uma e guarda `invalid_grant`.
+- Os três carimbos do aviso de etapa (`etapaRegistradaEm`, `avisoDeEtapaAgendadoAte`,
+  `fechamentoAvisadoEm`) saíam do GET como Timestamp cru (auditor); agora ISO.
+- Testes: `worker-sem-http.mjs` (9: URL pública numa porta morta, OS apagada, Gmail
+  recusando, sem segredo). Integração 28/28, E2E 31/31. seguranca: LIBERA; auditor:
+  APROVADO.
+- **Fase 0 fechada.** Os comandos explícitos da API vão para a Fase 2, nascendo junto
+  com a tela de detalhe da OS que os usa (decisão do dono), como a URL da OS.
+
 ## 2026-12-02 (remodelamento, Fase 0: o aviso de etapa sai do servidor)
 
 Até hoje o PATCH gravava a etapa e o NAVEGADOR mandava o aviso ao solicitante depois:

@@ -204,6 +204,12 @@ export function serializeTicketForApi(ticket) {
      */
     createdAt: serializeDate(ticket.createdAt),
     historySubcollectionUpdatedAt: serializeDate(ticket.historySubcollectionUpdatedAt),
+    // Os carimbos do aviso de etapa (02/12/2026). Só o servidor os grava e nenhuma tela
+    // os lê hoje — mas sem isto saíam como Timestamp cru, e o teste de contrato não via
+    // porque os testes do aviso apagam as próprias OS (auditor).
+    etapaRegistradaEm: serializeDate(ticket.etapaRegistradaEm),
+    avisoDeEtapaAgendadoAte: serializeDate(ticket.avisoDeEtapaAgendadoAte),
+    fechamentoAvisadoEm: serializeDate(ticket.fechamentoAvisadoEm),
     // A linha do tempo (uma data por etapa). O spread acima já traria o campo, mas
     // com Timestamp do Firestore dentro — e a tela compararia objeto com data, que é
     // a mesma armadilha descrita logo abaixo para `nextAction.dueAt`.

@@ -2854,46 +2854,64 @@ async function handleHealth(req, res) {
 }
 
 /**
- * A URL que o worker usa para chamar a PRÓPRIA rota de envio.
+ * ENTREGA UM ITEM DA OUTBOX NO PRÓPRIO PROCESSO (02/12/2026).
  *
- * A ordem inverteu: o domínio estável vem primeiro, `VERCEL_URL` virou último
- * recurso. `VERCEL_URL` aponta para o DEPLOYMENT (`serv3-a1b2c3.vercel.app`), não
- * para o domínio de produção — e deployment pode estar atrás da proteção da Vercel,
- * que responde uma página de login. A chamada não chega na rota, falha sempre, do
- * mesmo jeito, desde o primeiro deploy: exatamente o padrão dos 213 dead-letter.
- *
- * Não é a causa confirmada — a evidência aponta mais para o OAuth do Gmail — mas é
- * uma dependência frágil que não custa nada endereçar, e o domínio estável é o certo
- * de qualquer forma.
+ * ⚠️ ATÉ HOJE O WORKER CHAMAVA A PRÓPRIA ROTA POR HTTP: `fetch` para
+ * `APP_BASE_URL/api/mail?route=send`. Três jeitos de falhar sem relação com e-mail —
+ * URL errada, proteção de deployment da Vercel devolvendo página de login (era uma das
+ * hipóteses dos 213 dead-letter), e uma invocação a mais por item. Agora o `handleSend`
+ * roda aqui mesmo, com o MESMO `Authorization: Bearer CRON_SECRET`: nenhum caminho de
+ * autorização novo, e a semântica da resposta (409 lease, 404 OS apagada) é a mesma.
+ * Prova: tests/integration/worker-sem-http.mjs (URL pública numa porta morta).
  */
-function getOutboxSendUrl() {
-  const baseUrl =
-    process.env.APP_BASE_URL ||
-    process.env.PUBLIC_APP_URL ||
-    (process.env.VERCEL_URL
-      ? `https://${String(process.env.VERCEL_URL).replace(/^https?:\/\//, '')}`
-      : null);
-  if (!baseUrl) throw new Error('URL interna do Serv3 não configurada para processar a outbox.');
-  return new URL('/api/mail?route=send', baseUrl).toString();
+async function chamarEnvioNoProcesso(body, cronSecret) {
+  const req = {
+    method: 'POST',
+    query: { route: 'send' },
+    headers: { authorization: `Bearer ${cronSecret}`, 'content-type': 'application/json' },
+    body,
+  };
+  let corpo = '';
+  const res = {
+    statusCode: 200,
+    setHeader() {},
+    end(conteudo) {
+      corpo = String(conteudo ?? '');
+    },
+  };
+  // O mesmo teto que o `fetch` tinha (45 s): um envio travado não pode prender o lote
+  // inteiro até a Vercel matar a função. Estourado, o item segue com a lease e volta
+  // na próxima execução — o mesmo destino que o HTTP abortado tinha.
+  let teto;
+  try {
+    await Promise.race([
+      handleSend(req, res),
+      new Promise((_, rejeitar) => {
+        teto = setTimeout(() => rejeitar(new Error('Envio passou de 45 s.')), 45_000);
+      }),
+    ]);
+  } finally {
+    clearTimeout(teto);
+  }
+  let payload = {};
+  try {
+    payload = corpo ? JSON.parse(corpo) : {};
+  } catch {
+    payload = {};
+  }
+  return { status: res.statusCode, ok: res.statusCode >= 200 && res.statusCode < 300, payload };
 }
 
 async function dispatchAutomatedOutboxItem(item) {
   const cronSecret = process.env.CRON_SECRET;
   if (!cronSecret) throw new Error('CRON_SECRET não configurado.');
 
-  const response = await fetch(getOutboxSendUrl(), {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${cronSecret}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
-      ticketId: item.ticketId,
-      outboxKey: item.outboxKey,
-    }),
-    signal: AbortSignal.timeout(45_000),
-  });
-  const payload = await response.json().catch(() => ({}));
+  const inicio = new Date();
+  const response = await chamarEnvioNoProcesso(
+    { ticketId: item.ticketId, outboxKey: item.outboxKey },
+    cronSecret
+  );
+  const payload = response.payload;
   if (response.status === 409 && /sendo enviado|aguarde/i.test(String(payload?.error || ''))) {
     return { ok: true, skipped: 'lease-active' };
   }
@@ -2910,7 +2928,17 @@ async function dispatchAutomatedOutboxItem(item) {
     // que cegou os 213 dead-letter, só que um nível acima. O status HTTP entra
     // sempre, porque é ele que separa "credencial recusada" de "rota inalcançável".
     const motivo = describeOutboxError(payload?.error, `HTTP ${response.status}`);
-    throw new Error(`Falha ao entregar e-mail (HTTP ${response.status}): ${motivo}`);
+    const erro = new Error(`Falha ao entregar e-mail (HTTP ${response.status}): ${motivo}`);
+    // ⚠️ A FALHA ERA GRAVADA DUAS VEZES (02/12/2026, achado no teste do worker). Quando o
+    // envio já reivindicou o item, ele mesmo grava a falha (`markEmailOutboxFailed`, com o
+    // motivo PRECISO e a tentativa contada); o worker gravava de novo — contando outra
+    // tentativa e trocando o motivo pelo genérico da resposta. Uma recusa do Gmail valia
+    // duas tentativas: o item desistia com 3 falhas, não 6. Se a falha desta rodada já
+    // está no item, o worker só conta, não grava.
+    const depois = item.ref ? (await item.ref.get().catch(() => null))?.data() : null;
+    const falhouEm = toDateOrNull(depois?.lastFailedAt);
+    if (falhouEm && falhouEm.getTime() >= inicio.getTime()) erro.jaRegistrada = true;
+    throw erro;
   }
   return payload;
 }
@@ -4042,17 +4070,6 @@ async function handleEmailDiagnose(req, res) {
 
     const credencial = await gmailCheckCredential();
 
-    // A URL que o worker usa para chamar a própria rota de envio. Se ela apontar
-    // para o deployment em vez do domínio, a proteção da Vercel devolve uma página
-    // de login e nenhuma entrega acontece — a outra hipótese para os 213.
-    let urlInterna = null;
-    let urlErro = null;
-    try {
-      urlInterna = getOutboxSendUrl();
-    } catch (erro) {
-      urlErro = erro?.message || 'indefinida';
-    }
-
     const modo = lerConfiguracao(process.env);
 
     return sendJson(res, 200, {
@@ -4067,16 +4084,9 @@ async function handleEmailDiagnose(req, res) {
         tiposDesligados: modo.desligados,
       },
       envio: {
-        urlInterna,
-        urlErro,
-        // Qual variável decidiu a URL — é o que diz se estamos no domínio estável.
-        origemDaUrl: process.env.APP_BASE_URL
-          ? 'APP_BASE_URL'
-          : process.env.PUBLIC_APP_URL
-            ? 'PUBLIC_APP_URL'
-            : process.env.VERCEL_URL
-              ? 'VERCEL_URL (deployment — pode estar atrás da proteção da Vercel)'
-              : 'nenhuma',
+        // Desde 02/12/2026 o worker entrega no próprio processo: não há mais URL
+        // interna a diagnosticar (era a hipótese da proteção de deployment).
+        despachoDoWorker: 'no-processo',
         cronSecretPresente: Boolean(process.env.CRON_SECRET),
         destinatarioDoAvisoDeChuva: Boolean(process.env.RAIN_ALERT_TO),
         avisoDeChuvaNoDiscord: Boolean(process.env.RAIN_ALERT_DISCORD_WEBHOOK_URL),

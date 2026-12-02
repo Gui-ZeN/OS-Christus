@@ -140,6 +140,16 @@ const auditoria = (await db.collection('auditLogs').where('entityId', '==', A).g
   .map(d => d.data()).find(a => a.action === 'tickets.status.change');
 check('a auditoria guarda a lista e quem encerrou (R1)', auditoria?.after?.avisoDeEtapa?.destinatarios?.includes('quem.pediu@cliente.example') && /gestor/i.test(String(auditoria?.actor)), String(auditoria?.actor));
 
+// Os campos que o aviso grava na OS saem da API como data em texto, nunca como
+// Timestamp cru (auditor): o teste de contrato não os via porque este teste apaga as OS.
+const respostaDaLista = await chamar(tickets, { method: 'GET', token: gestor });
+const naApi = (respostaDaLista.json?.tickets || []).find(t => t.id === A) || {};
+for (const campo of ['etapaRegistradaEm', 'avisoDeEtapaAgendadoAte', 'fechamentoAvisadoEm']) {
+  check(`a API devolve ${campo} como data em texto`,
+    typeof naApi[campo] === 'string' && !Number.isNaN(Date.parse(naApi[campo])),
+    JSON.stringify(naApi[campo]));
+}
+
 // A tela pede a entrega já
 enviados = [];
 r = await enviar(gestor, { ticketId: A, outboxKey: item.id });

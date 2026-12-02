@@ -146,7 +146,9 @@ export async function processEmailOutboxBatch({
       // deixou 85 avisos parados por 15 dias com `attempts: 0` — retentados a cada
       // execução e idênticos depois de cada uma — enquanto o Actions somava 277
       // execuções VERDES. Erro que não fica no dado é erro que ninguém encontra.
-      await markEmailOutboxDispatchFailure(item.ref, error).catch(() => {});
+      // `jaRegistrada`: o envio reivindicou o item e gravou a falha ele mesmo, com o motivo
+      // certo e a tentativa contada. Gravar de novo contaria duas e apagaria o motivo.
+      if (!error?.jaRegistrada) await markEmailOutboxDispatchFailure(item.ref, error).catch(() => {});
       return {
         ...item,
         status: 'failed',
