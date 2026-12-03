@@ -3,6 +3,39 @@
 Registro consolidado das mudanças. O histórico granular (com o "porquê") está
 nas mensagens de commit; este arquivo agrupa por tema para leitura rápida.
 
+## 2026-12-03 (remodelamento: páginas públicas, troca de etapa no servidor, primeiro acesso por código e Terceiros)
+
+- **Visual (`70aa3e0`):** logo novo ("SERV" + o 3 numa placa amarela, `Marca`; símbolo
+  `public/serv3-placa.svg`, também o favicon). As seis páginas públicas (formulário,
+  acompanhamento, avaliação, confirmação de visita, revisão semanal) no visual Sinalização.
+  Os e-mails ficam no visual atual (decisão do dono).
+- **Troca de etapa como ação (`6778e6d`, F2.0):** `POST /api/tickets?route=acao`. Motivo
+  opcional ao avançar e obrigatório ao voltar, pular, cancelar e reabrir (decisão do dono na
+  aprovação do protótipo, 02/12); classificação válida exigida de Orçamento em diante; o
+  Diretor não troca etapa (o status dele é descartado e a entrada `system` vira interna);
+  motivo do cancelamento desarmado no e-mail. ⚠️ Antes de publicar, medir as OS de Orçamento
+  em diante sem classificação válida: ficam presas até reclassificar.
+- **Primeiro acesso por código (`40feff0`):** o link do Firebase sai. Convite (48 h) e
+  "esqueci" (1 h) mandam um código; a pessoa digita no campo de senha e cria a própria. O
+  Admin não define mais senha de ninguém.
+- **Regra única da conta de login (`40feff0`):** uma conta só é mantida quando o dono é o do
+  cadastro. Trocar o e-mail neutraliza e APAGA a conta antiga e manda convite ao e-mail novo;
+  e-mail de outro cadastro → 409 sem tocar em nada; o Admin não troca o próprio e-mail; o
+  POST só cria (id gerado no servidor). ⚠️ Nasceu depois de cinco voltas de remendo (Google
+  do e-mail antigo, conta solta, pré-cadastro herdando o papel, reativação por edição, e-mail
+  de colega): cada remendo mantinha o mesmo uid e abria um estado novo.
+- **Terceiros (`40feff0`):** item próprio na barra lateral com lista e ficha (OS abertas,
+  copiar lista para o WhatsApp, próximas visitas, desativar). A triagem grava `vendorIds` na
+  OS. O terceiro NÃO recebe e-mail. Contato do terceiro só para Admin, Gestor e Diretor.
+- **Medição da tela Hoje (`840cd05`):** `scripts/infra/medir-uso-da-hoje.mjs`, só leitura,
+  para decidir manter, absorver ou aposentar.
+- Verificado: E2E do CI 39/39 (duas vezes), integração do CI completa (15 suítes), vitest
+  1686, tsc. seguranca e auditor liberaram as três frentes (com ressalvas registradas).
+- Antes de publicar: `firebase deploy --only firestore:rules`, `APP_BASE_URL` na Vercel,
+  console do Firebase (enumeração, TTL de `codigosDeAcesso`, template de reset, cadastro
+  público por senha desligado), conferir o login Google de domínio corporativo, decidir a
+  pasta Enviados.
+
 ## 2026-12-02 (remodelamento, Fase 1: a base visual da Sinalização de Obra)
 
 - **Direção visual escolhida pelo dono:** Sinalização de Obra. A cor é o estado (amarelo
