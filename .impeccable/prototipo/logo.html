@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Serv3 · amostra do logo</title>
+<link rel="icon" href="favicon-serv3.svg" type="image/svg+xml">
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@500;600&family=Barlow+Condensed:wght@800&display=swap" rel="stylesheet">
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  body { font: 500 14px "Barlow", sans-serif; background: #F4F4F1; color: #15171A; padding: 24px; display: grid; gap: 16px; }
+  h1 { font: 600 16px "Barlow"; }
+  .faixa { display: flex; align-items: center; gap: 40px; padding: 28px 32px; border: 1px solid #D6D6D1; border-radius: 3px; flex-wrap: wrap; }
+  .claro { background: #FFFFFF; }
+  .escuro { background: #15171A; color: #ECECE8; }
+  .rot { font-size: 12px; color: #6E7277; display: block; margin-top: 8px; }
+  .escuro .rot { color: #969A9F; }
+  .marca { display: inline-flex; align-items: center; gap: .06em; font: 800 26px/1 "Barlow Condensed", sans-serif; letter-spacing: .02em; color: #15171A; }
+  .escuro .marca { color: #F4F4F1; }
+  .marca-placa { display: inline-flex; align-items: center; justify-content: center; height: 1.08em; min-width: .9em; padding: 0 .16em; background: #FFC400; color: #15171A; border: 2px solid #15171A; border-radius: 3px; }
+  .grande { font-size: 72px; }
+  .grande .marca-placa { border-width: 4px; border-radius: 6px; }
+  /* Versão de uma cor: a placa vira contorno, o 3 continua dentro dela. */
+  .uma-cor .marca-placa { background: transparent; color: inherit; border-color: currentColor; }
+  img { image-rendering: auto; display: block; }
+</style>
+</head>
+<body>
+  <h1>Logo Serv3: o 3 na placa de sinalização</h1>
+  <div class="faixa claro">
+    <div><span class="marca grande">SERV<span class="marca-placa">3</span></span><span class="rot">grande, fundo claro</span></div>
+    <div class="uma-cor"><span class="marca grande">SERV<span class="marca-placa">3</span></span><span class="rot">uma cor (impressão, carimbo)</span></div>
+  </div>
+  <div class="faixa escuro">
+    <div><span class="marca grande">SERV<span class="marca-placa">3</span></span><span class="rot">grande, fundo escuro</span></div>
+    <div><span class="marca">SERV<span class="marca-placa">3</span></span><span class="rot">26 px, como no topo do sistema</span></div>
+  </div>
+  <div class="faixa claro">
+    <div><img src="favicon-serv3.svg" width="64" height="64" alt="Favicon 64 px"><span class="rot">favicon 64 px</span></div>
+    <div><img src="favicon-serv3.svg" width="32" height="32" alt="Favicon 32 px"><span class="rot">32 px</span></div>
+    <div><img src="favicon-serv3.svg" width="16" height="16" alt="Favicon 16 px"><span class="rot">16 px (aba do navegador)</span></div>
+  </div>
+</body>
+</html>

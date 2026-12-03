@@ -1,4 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
+import { AtualizarIcon, AvisoIcon, CalendarioIcon, CarregandoIcon, OkCirculoIcon, OkIcon } from '../components/icons/src';
+import { Aviso, EstadoCarregando, PaginaPublica } from '../components/sv/PaginaPublica';
+import { foco } from '../components/sv/estilos';
 
 /**
  * A PÁGINA QUE O COORDENADOR DA SEDE ABRE — sem login, sem menu, sem sistema.
@@ -98,75 +101,91 @@ export default function ConfirmacaoDaVisitaView({ token }: { token: string }) {
   );
 
   return (
-    <div className="min-h-screen bg-roman-bg px-4 py-10">
-      <div className="mx-auto w-full max-w-lg">
-        <div className="mb-6 text-[11px] font-semibold uppercase tracking-[0.2em] text-roman-text-sub">Serv3</div>
+    <PaginaPublica>
+      {carregando && <EstadoCarregando titulo="Abrindo a confirmação…" />}
 
-        {carregando && <p className="text-roman-text-sub">Abrindo a confirmação…</p>}
+      {!carregando && erro && !pergunta && (
+        <>
+          <h1 className="text-[28px] font-semibold leading-tight">Confirmação de visita</h1>
+          <Aviso tom="erro" titulo="Não deu para abrir" className="mt-6">
+            {erro}
+          </Aviso>
+        </>
+      )}
 
-        {!carregando && erro && !pergunta && (
-          <div className="rounded-lg border border-roman-border bg-roman-surface p-5">
-            <h1 className="text-lg font-semibold text-roman-text">Não deu para abrir</h1>
-            <p className="mt-2 text-sm text-roman-text-sub">{erro}</p>
-          </div>
-        )}
-
-        {pergunta && (
-          <div className="rounded-lg border border-roman-border bg-roman-surface p-5">
-            {registrado || pergunta.jaRespondido ? (
-              <Registrado pergunta={pergunta} aoDesfazer={() => registrar('apareceu-depois')} enviando={enviando} />
-            ) : (
-              <>
-                <h1 className="text-xl font-semibold text-roman-text">
-                  {pergunta.fornecedor ? `${pergunta.fornecedor} chegou` : 'A visita aconteceu'}
-                  {pergunta.sede ? ` na ${pergunta.sede}` : ''}?
-                </h1>
-                <p className="mt-1 text-sm text-roman-text-sub">
+      {pergunta && (
+        <>
+          {registrado || pergunta.jaRespondido ? (
+            <Registrado pergunta={pergunta} aoDesfazer={() => registrar('apareceu-depois')} enviando={enviando} />
+          ) : (
+            <>
+              <h1 className="text-[28px] font-semibold leading-tight">
+                {pergunta.fornecedor ? `${pergunta.fornecedor} chegou` : 'A visita aconteceu'}
+                {pergunta.sede ? ` na ${pergunta.sede}` : ''}?
+              </h1>
+              <p className="mt-2 flex items-start gap-2 text-[16px] text-sv-tinta-2 tabular-nums">
+                <CalendarioIcon size={18} className="mt-0.5 shrink-0" />
+                <span>
                   Marcado para {horaLegivel(pergunta.marcadoPara) || 'hoje'}
                   {pergunta.ordens.length > 0 && ` · ${pergunta.ordens.map(o => o.id).join(', ')}`}
-                </p>
-                {pergunta.ordens.length > 0 && (
-                  <ul className="mt-3 space-y-1">
-                    {pergunta.ordens.map(ordem => (
-                      <li key={ordem.id} className="text-sm text-roman-text">
-                        {ordem.assunto}
-                      </li>
-                    ))}
-                  </ul>
-                )}
+                </span>
+              </p>
+              {pergunta.ordens.length > 0 && (
+                <ul className="mt-4 divide-y divide-sv-regua border-y border-sv-regua">
+                  {pergunta.ordens.map(ordem => (
+                    <li key={ordem.id} className="flex gap-3 py-2 text-[15px]">
+                      <span className="shrink-0 font-semibold tabular-nums">{ordem.id}</span>
+                      <span className="min-w-0 break-words">{ordem.assunto}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
 
-                <div className="mt-6 space-y-2">
-                  {ESCOLHAS.map(escolha => (
+              <div className="mt-6 space-y-3">
+                {ESCOLHAS.map(escolha => {
+                  const Icone = escolha.tom === 'ok' ? OkCirculoIcon : escolha.tom === 'ruim' ? AvisoIcon : OkIcon;
+                  const cor = escolha.tom === 'ok' ? 'text-sv-verde' : escolha.tom === 'ruim' ? 'text-sv-vermelho' : 'text-sv-tinta-2';
+                  return (
                     <button
                       key={escolha.id}
                       type="button"
                       disabled={Boolean(enviando)}
                       onClick={() => registrar(escolha.id)}
-                      className="flex w-full flex-col items-start rounded-lg border border-roman-border bg-roman-bg px-4 py-3 text-left transition-colors hover:border-roman-primary disabled:opacity-60"
+                      className={escolhaClasse}
                     >
-                      <span className="font-semibold text-roman-text">
-                        {enviando === escolha.id ? 'Registrando…' : escolha.rotulo}
+                      {enviando === escolha.id ? (
+                        <CarregandoIcon size={24} className="shrink-0 animate-spin text-sv-tinta-2" />
+                      ) : (
+                        <Icone size={24} className={`shrink-0 ${cor}`} />
+                      )}
+                      <span className="min-w-0">
+                        <span className="block text-[17px] font-semibold text-sv-tinta">
+                          {enviando === escolha.id ? 'Registrando…' : escolha.rotulo}
+                        </span>
+                        <span className="block text-[15px] text-sv-tinta-2">{escolha.ajuda}</span>
                       </span>
-                      <span className="text-xs text-roman-text-sub">{escolha.ajuda}</span>
                     </button>
-                  ))}
-                </div>
+                  );
+                })}
+              </div>
 
-                {erro && <p className="mt-4 text-sm text-roman-danger">{erro}</p>}
-              </>
-            )}
+              {erro && <Aviso tom="erro" titulo={erro} className="mt-4" />}
+            </>
+          )}
 
-            {pergunta.convidado.nome && (
-              <p className="mt-6 border-t border-roman-border pt-4 text-xs text-roman-text-sub">
-                Você é {pergunta.convidado.nome}. Se não for você, ignore este e-mail.
-              </p>
-            )}
-          </div>
-        )}
-      </div>
-    </div>
+          {pergunta.convidado.nome && (
+            <p className="mt-8 border-t border-sv-regua pt-4 text-[14px] text-sv-tinta-2">
+              Você é {pergunta.convidado.nome}. Se não for você, ignore este e-mail.
+            </p>
+          )}
+        </>
+      )}
+    </PaginaPublica>
   );
 }
+
+/** A escolha é uma placa inteira de toque: rótulo e ajuda, ícone na cor do estado. */
+const escolhaClasse = `flex min-h-16 w-full items-center gap-3 rounded-[3px] border-2 border-sv-regua-forte bg-sv-placa px-4 py-3 text-left hover:bg-sv-chao active:translate-y-px disabled:cursor-not-allowed disabled:opacity-45 disabled:hover:bg-sv-placa ${foco}`;
 
 function Registrado({
   pergunta,
@@ -180,8 +199,11 @@ function Registrado({
   const faltou = pergunta.estado === 'faltou';
   return (
     <>
-      <h1 className="text-xl font-semibold text-roman-text">Registrado, obrigado.</h1>
-      <p className="mt-2 text-sm text-roman-text-sub">
+      <div className="flex items-start gap-3">
+        <OkCirculoIcon size={30} className="mt-0.5 shrink-0 text-sv-verde" />
+        <h1 className="text-[28px] font-semibold leading-tight">Registrado, obrigado.</h1>
+      </div>
+      <p role="status" className="mt-2 text-[16px] text-sv-tinta-2">
         {faltou
           ? 'A manutenção vai ser avisada e cobrar o fornecedor.'
           : 'A manutenção já está vendo.'}
@@ -192,16 +214,23 @@ function Registrado({
           type="button"
           disabled={Boolean(enviando)}
           onClick={aoDesfazer}
-          className="mt-5 flex w-full flex-col items-start rounded-lg border border-roman-border bg-roman-bg px-4 py-3 text-left transition-colors hover:border-roman-primary disabled:opacity-60"
+          className={`${escolhaClasse} mt-6`}
         >
-          <span className="font-semibold text-roman-text">
-            {enviando ? 'Corrigindo…' : 'Apareceu depois'}
+          {enviando ? (
+            <CarregandoIcon size={24} className="shrink-0 animate-spin text-sv-tinta-2" />
+          ) : (
+            <AtualizarIcon size={24} className="shrink-0 text-sv-tinta-2" />
+          )}
+          <span className="min-w-0">
+            <span className="block text-[17px] font-semibold text-sv-tinta">
+              {enviando ? 'Corrigindo…' : 'Apareceu depois'}
+            </span>
+            <span className="block text-[15px] text-sv-tinta-2">corrige o registro</span>
           </span>
-          <span className="text-xs text-roman-text-sub">corrige o registro</span>
         </button>
       )}
 
-      <p className="mt-5 text-xs text-roman-text-sub">
+      <p className="mt-5 text-[14px] text-sv-tinta-2 tabular-nums">
         {[pergunta.sede, horaLegivel(pergunta.respondidoEm), pergunta.respondidoPor && `registrado por ${pergunta.respondidoPor}`]
           .filter(Boolean)
           .join(' · ')}

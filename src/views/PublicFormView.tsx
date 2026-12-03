@@ -1,5 +1,16 @@
 ﻿import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Landmark, ArrowRight, ArrowLeft, Loader2, CheckCircle, FileText, ImageIcon, X, ChevronDown } from 'lucide-react';
+import {
+  AvisoIcon,
+  CarregandoIcon,
+  FecharIcon,
+  ImagemIcon,
+  OkCirculoIcon,
+  SetaBaixoIcon,
+  SetaLongaDireitaIcon,
+  SetaLongaEsquerdaIcon,
+} from '../components/icons/src';
+import { PaginaPublica, Aviso } from '../components/sv/PaginaPublica';
+import { botaoAcao, botaoApoio, botaoTexto, campo, campoComErro, foco, rotulo } from '../components/sv/estilos';
 import { useApp } from '../context/AppContext';
 import { Ticket, HistoryItem } from '../types';
 import { TICKET_STATUS } from '../constants/ticketStatus';
@@ -47,6 +58,11 @@ export function PublicFormView({ onBack }: PublicFormViewProps) {
   const [files, setFiles] = useState<File[]>([]);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const tituloDoSucessoRef = useRef<HTMLHeadingElement>(null);
+
+  useEffect(() => {
+    if (isSubmitted) tituloDoSucessoRef.current?.focus();
+  }, [isSubmitted]);
   const [catalogRegions, setCatalogRegions] = useState<CatalogRegion[]>([]);
   const [catalogSites, setCatalogSites] = useState<CatalogSite[]>([]);
   const [catalogMacroServices, setCatalogMacroServices] = useState<CatalogMacroService[]>([]);
@@ -260,151 +276,156 @@ export function PublicFormView({ onBack }: PublicFormViewProps) {
   };
 
   return (
-    <div className="h-screen w-full bg-roman-surface overflow-y-auto">
-      <div className="max-w-2xl mx-auto px-4 py-6 sm:px-6 sm:py-10 md:py-12">
-        <div className="mb-10">
-          <button
-            onClick={onBack}
-            className="mb-8 flex min-h-11 items-center gap-2 text-sm text-roman-text-sub transition-colors hover:text-roman-text-main group"
-          >
-            <ArrowLeft size={16} className="group-hover:-translate-x-0.5 transition-transform" />
-            Voltar
-          </button>
-          <div className="flex items-center gap-3 text-roman-primary mb-3">
-            <Landmark size={28} strokeWidth={1.5} />
-            <h1 className="text-2xl font-serif text-roman-text-main">Nova Ordem de Serviço</h1>
-          </div>
-          <p className="text-roman-text-sub font-serif italic">
-            Preencha os dados abaixo para solicitar uma manutenção.
-          </p>
-        </div>
+    <PaginaPublica>
+      <button type="button" onClick={onBack} className={`${botaoTexto} mb-3`}>
+        <SetaLongaEsquerdaIcon size={18} /> Voltar
+      </button>
+      <h1 className="text-[28px] font-semibold leading-tight sm:text-[32px]">Nova Ordem de Serviço</h1>
+      <p className="mt-1.5 text-[16px] text-sv-tinta-2">
+        Preencha os dados abaixo para solicitar uma manutenção.
+      </p>
 
-        {isSubmitted ? (
-          <div className="bg-roman-bg border border-roman-border p-10 rounded-sm shadow-sm text-center animate-in fade-in">
-            <div className="w-16 h-16 bg-roman-success/12 text-roman-success rounded-full flex items-center justify-center mx-auto mb-6">
-              <CheckCircle size={32} />
-            </div>
-            <h2 className="text-2xl font-serif text-roman-text-main mb-2">OS Registrada com Sucesso!</h2>
-            <p className="text-roman-text-sub mb-6 leading-relaxed">
-              Sua solicitação foi enviada para a equipe de triagem. O número da sua OS é{' '}
-              <strong className="text-roman-text-main">#{createdId}</strong>.
+      {isSubmitted ? (
+        <section aria-labelledby="pf-sucesso" className="mt-8 rounded-[3px] border-2 border-sv-verde bg-sv-placa p-5 sm:p-6">
+          <div className="flex items-start gap-3">
+            <OkCirculoIcon size={28} className="shrink-0 text-sv-verde" />
+            {/* Recebe o foco: o formulário some ao registrar, e sem isto o foco caía no
+                vazio e o leitor de tela não dizia que deu certo. */}
+            <h2
+              id="pf-sucesso"
+              ref={tituloDoSucessoRef}
+              tabIndex={-1}
+              className="text-[22px] font-semibold leading-tight focus:outline-none"
+            >
+              OS registrada com sucesso!
+            </h2>
+          </div>
+          <p className="mt-3 text-[16px] text-sv-tinta-2">Sua solicitação foi enviada para a equipe de triagem.</p>
+          <div className="mt-4">
+            <div className="text-[14px] font-semibold text-sv-tinta-2">Número da OS</div>
+            <div className="mt-1 text-[30px] font-semibold leading-none tabular-nums">#{createdId}</div>
+          </div>
+          <div className="mt-5 border-t border-sv-regua pt-4">
+            <p className="text-[15px] text-sv-tinta-2">
+              Enviamos um link de acompanhamento para o seu e-mail. Você também pode acessar por aqui:
             </p>
-            <div className="bg-roman-surface border border-roman-border p-4 rounded-sm mb-8 text-left">
-              <p className="text-xs text-roman-text-sub font-serif italic mb-2">
-                Enviamos um link de acompanhamento para o seu e-mail. Você também pode acessar por aqui:
-              </p>
-              <div className="text-roman-primary font-mono text-xs break-all bg-roman-primary/5 p-2 border border-roman-primary/20 rounded-sm">
-                {window.location.origin}/?tracking={createdToken}
-              </div>
-            </div>
-            <div className="flex flex-col gap-3 sm:flex-row">
-              <button
-                onClick={() => {
-                  setIsSubmitted(false);
-                  setCreatedId('');
-                  setCreatedToken('');
-                }}
-                className="min-h-11 flex-1 bg-roman-sidebar hover:bg-roman-sidebar-light text-white py-3 rounded-sm font-medium transition-colors"
-              >
-                Abrir Nova OS
-              </button>
-              <button
-                onClick={onBack}
-                className="min-h-11 flex-1 border border-roman-border hover:bg-roman-bg text-roman-text-main py-3 rounded-sm font-medium transition-colors"
-              >
-                Página Inicial
-              </button>
-            </div>
+            <p className="mt-2 break-all rounded-[3px] bg-sv-chao px-3 py-2 text-[14px] text-sv-tinta">
+              {window.location.origin}/?tracking={createdToken}
+            </p>
           </div>
-        ) : (
-          <form
-            className="[&_input]:min-h-11 [&_select]:min-h-11 [&_textarea]:min-h-11"
-            onSubmit={event => {
-              event.preventDefault();
-              void handleSubmit();
-            }}
-            noValidate
-          >
-          <div className="space-y-8">
-            {catalogFailed && (
-              <div
-                role="alert"
-                className="rounded-xl border border-roman-primary/35 bg-roman-primary/12 px-4 py-3 text-sm text-roman-text-main"
+          <div className="mt-6 flex flex-col gap-3 sm:flex-row">
+            <button
+              type="button"
+              onClick={() => {
+                setIsSubmitted(false);
+                setCreatedId('');
+                setCreatedToken('');
+              }}
+              className={`${botaoAcao} sm:flex-1`}
+            >
+              Abrir nova OS
+            </button>
+            <button type="button" onClick={onBack} className={`${botaoApoio} sm:flex-1`}>
+              Página inicial
+            </button>
+          </div>
+        </section>
+      ) : (
+        <form
+          className="mt-8"
+          onSubmit={event => {
+            event.preventDefault();
+            void handleSubmit();
+          }}
+          noValidate
+        >
+          {catalogFailed && (
+            <Aviso tom="erro" titulo="Não foi possível carregar a lista de unidades." className="mb-8">
+              <p>
+                Sem ela não dá para escolher região e sede. Verifique sua conexão e tente de novo. O que você já
+                preencheu será mantido.
+              </p>
+              <button
+                type="button"
+                onClick={() => setCatalogReloadKey(key => key + 1)}
+                disabled={catalogLoading}
+                className={`${botaoApoio} mt-3`}
               >
-                <p className="font-medium">Não foi possível carregar a lista de unidades.</p>
-                <p className="mt-1 text-xs">
-                  Sem ela não dá para escolher região e sede. Verifique sua conexão e tente de novo — o
-                  que você já preencheu será mantido.
-                </p>
-                <button
-                  type="button"
-                  onClick={() => setCatalogReloadKey(key => key + 1)}
-                  disabled={catalogLoading}
-                  className="mt-2 inline-flex min-h-11 items-center rounded-sm border border-roman-primary/35 px-4 text-sm font-medium text-roman-text-main hover:bg-roman-primary/12 disabled:opacity-60"
-                >
-                  {catalogLoading ? 'Carregando…' : 'Tentar novamente'}
-                </button>
+                {catalogLoading ? (
+                  <>
+                    <CarregandoIcon size={18} className="animate-spin" /> Carregando…
+                  </>
+                ) : (
+                  'Tentar novamente'
+                )}
+              </button>
+            </Aviso>
+          )}
+
+          <section aria-labelledby="pf-sec-identificacao">
+            <h2 id="pf-sec-identificacao" className="text-[19px] font-semibold">Sua identificação</h2>
+            <div className="mt-4 grid grid-cols-1 gap-5 md:grid-cols-2">
+              <div>
+                <label htmlFor="pf-name" className={rotulo}>Seu nome</label>
+                <input
+                  id="pf-name"
+                  type="text"
+                  name="name"
+                  value={formData.name}
+                  onChange={handleInputChange}
+                  placeholder="Ex: João Silva"
+                  autoComplete="name"
+                  aria-invalid={Boolean(errors.name)}
+                  aria-describedby={errors.name ? 'pf-name-error' : undefined}
+                  className={`${campo} h-11 ${errors.name ? campoComErro : ''}`}
+                />
+                {errors.name && <ErroDoCampo id="pf-name-error">{errors.name}</ErroDoCampo>}
               </div>
-            )}
-            <div className="pb-6 border-b border-roman-border">
-              <h3 className="font-serif text-lg text-roman-text-main mb-4">Sua Identificação</h3>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div>
-                  <label htmlFor="pf-name" className="block text-[11px] font-serif uppercase tracking-widest text-roman-text-sub mb-1.5">Seu Nome</label>
-                  <input
-                    id="pf-name"
-                    type="text"
-                    name="name"
-                    value={formData.name}
-                    onChange={handleInputChange}
-                    placeholder="Ex: João Silva"
-                    aria-invalid={Boolean(errors.name)}
-                    aria-describedby={errors.name ? 'pf-name-error' : undefined}
-                    className={`w-full border rounded-sm px-3 py-2 bg-roman-bg text-sm font-medium text-roman-text-main outline-none focus:border-roman-primary ${errors.name ? 'border-roman-danger/35' : 'border-roman-border'}`}
-                  />
-                  {errors.name && <span id="pf-name-error" role="alert" className="text-xs text-roman-danger mt-1 block">{errors.name}</span>}
-                </div>
-                <div>
-                  <label htmlFor="pf-email" className="block text-[11px] font-serif uppercase tracking-widest text-roman-text-sub mb-1.5">Seu E-mail (Para receber o link)</label>
-                  <input
-                    id="pf-email"
-                    type="email"
-                    name="email"
-                    value={formData.email}
-                    onChange={handleInputChange}
-                    placeholder="nome@dominio.com"
-                    aria-invalid={Boolean(errors.email)}
-                    aria-describedby={errors.email ? 'pf-email-error' : undefined}
-                    className={`w-full border rounded-sm px-3 py-2 bg-roman-bg text-sm font-medium text-roman-text-main outline-none focus:border-roman-primary ${errors.email ? 'border-roman-danger/35' : 'border-roman-border'}`}
-                  />
-                  {errors.email && <span id="pf-email-error" role="alert" className="text-xs text-roman-danger mt-1 block">{errors.email}</span>}
-                </div>
-                <div className="md:col-span-2">
-                  <label htmlFor="pf-interested-emails" className="block text-[11px] font-serif uppercase tracking-widest text-roman-text-sub mb-1.5">Pessoas interessadas na OS (opcional)</label>
-                  <textarea
-                    id="pf-interested-emails"
-                    name="interestedEmails"
-                    value={formData.interestedEmails}
-                    onChange={handleInputChange}
-                    placeholder={`email1@dominio.com, email2@dominio.com\nou um e-mail por linha`}
-                    aria-invalid={Boolean(errors.interestedEmails)}
-                    aria-describedby="pf-interested-emails-help"
-                    className={`w-full h-20 border rounded-sm px-3 py-2 bg-roman-bg text-sm font-medium text-roman-text-main outline-none focus:border-roman-primary resize-none ${errors.interestedEmails ? 'border-roman-danger/35' : 'border-roman-border'}`}
-                  />
-                  {errors.interestedEmails ? (
-                    <span id="pf-interested-emails-help" role="alert" className="text-xs text-roman-danger mt-1 block">{errors.interestedEmails}</span>
-                  ) : (
-                    <span id="pf-interested-emails-help" className="mt-1 block text-xs text-roman-text-sub">Separe por vírgula ou coloque um e-mail por linha. Essas pessoas receberão as atualizações públicas junto com o solicitante.</span>
-                  )}
-                </div>
+              <div>
+                <label htmlFor="pf-email" className={rotulo}>Seu e-mail (para receber o link)</label>
+                <input
+                  id="pf-email"
+                  type="email"
+                  name="email"
+                  value={formData.email}
+                  onChange={handleInputChange}
+                  placeholder="nome@dominio.com"
+                  autoComplete="email"
+                  aria-invalid={Boolean(errors.email)}
+                  aria-describedby={errors.email ? 'pf-email-error' : undefined}
+                  className={`${campo} h-11 ${errors.email ? campoComErro : ''}`}
+                />
+                {errors.email && <ErroDoCampo id="pf-email-error">{errors.email}</ErroDoCampo>}
+              </div>
+              <div className="md:col-span-2">
+                <label htmlFor="pf-interested-emails" className={rotulo}>Pessoas interessadas na OS (opcional)</label>
+                <textarea
+                  id="pf-interested-emails"
+                  name="interestedEmails"
+                  value={formData.interestedEmails}
+                  onChange={handleInputChange}
+                  placeholder={`email1@dominio.com, email2@dominio.com\nou um e-mail por linha`}
+                  aria-invalid={Boolean(errors.interestedEmails)}
+                  aria-describedby="pf-interested-emails-help"
+                  className={`${campo} h-24 resize-y py-2.5 ${errors.interestedEmails ? campoComErro : ''}`}
+                />
+                {errors.interestedEmails ? (
+                  <ErroDoCampo id="pf-interested-emails-help">{errors.interestedEmails}</ErroDoCampo>
+                ) : (
+                  <span id="pf-interested-emails-help" className="mt-1.5 block text-[14px] text-sv-tinta-2">
+                    Separe por vírgula ou coloque um e-mail por linha. Essas pessoas receberão as atualizações públicas
+                    junto com o solicitante.
+                  </span>
+                )}
               </div>
             </div>
+          </section>
 
-            <div className="pb-6 border-b border-roman-border space-y-4">
-              <h3 className="font-serif text-lg text-roman-text-main mb-4">Dados do Problema</h3>
-
+          <section aria-labelledby="pf-sec-problema" className="mt-10 border-t border-sv-regua pt-8">
+            <h2 id="pf-sec-problema" className="text-[19px] font-semibold">Dados do problema</h2>
+            <div className="mt-4 space-y-5">
               <div>
-                <label htmlFor="pf-subject" className="block text-[11px] font-serif uppercase tracking-widest text-roman-text-sub mb-1.5">Assunto (Apenas 1 problema por formulário)</label>
+                <label htmlFor="pf-subject" className={rotulo}>Assunto (apenas 1 problema por formulário)</label>
                 <input
                   id="pf-subject"
                   type="text"
@@ -414,13 +435,13 @@ export function PublicFormView({ onBack }: PublicFormViewProps) {
                   placeholder="Ex: Lâmpada queimada na recepção"
                   aria-invalid={Boolean(errors.subject)}
                   aria-describedby={errors.subject ? 'pf-subject-error' : undefined}
-                  className={`w-full border rounded-sm px-3 py-2 bg-roman-bg text-sm font-medium text-roman-text-main outline-none focus:border-roman-primary ${errors.subject ? 'border-roman-danger/35' : 'border-roman-border'}`}
+                  className={`${campo} h-11 ${errors.subject ? campoComErro : ''}`}
                 />
-                {errors.subject && <span id="pf-subject-error" role="alert" className="text-xs text-roman-danger mt-1 block">{errors.subject}</span>}
+                {errors.subject && <ErroDoCampo id="pf-subject-error">{errors.subject}</ErroDoCampo>}
               </div>
 
               <div>
-                <label htmlFor="pf-description" className="block text-[11px] font-serif uppercase tracking-widest text-roman-text-sub mb-1.5">Descrição Curta</label>
+                <label htmlFor="pf-description" className={rotulo}>Descrição curta</label>
                 <textarea
                   id="pf-description"
                   name="description"
@@ -429,14 +450,14 @@ export function PublicFormView({ onBack }: PublicFormViewProps) {
                   placeholder="Resuma o problema brevemente..."
                   aria-invalid={Boolean(errors.description)}
                   aria-describedby={errors.description ? 'pf-description-error' : undefined}
-                  className={`w-full h-20 border rounded-sm px-3 py-2 bg-roman-bg text-sm font-medium text-roman-text-main outline-none focus:border-roman-primary resize-none ${errors.description ? 'border-roman-danger/35' : 'border-roman-border'}`}
+                  className={`${campo} h-24 resize-y py-2.5 ${errors.description ? campoComErro : ''}`}
                 />
-                {errors.description && <span id="pf-description-error" role="alert" className="text-xs text-roman-danger mt-1 block">{errors.description}</span>}
+                {errors.description && <ErroDoCampo id="pf-description-error">{errors.description}</ErroDoCampo>}
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
                 <div>
-                  <label htmlFor="pf-sector" className="block text-[11px] font-serif uppercase tracking-widest text-roman-text-sub mb-1.5">Local</label>
+                  <label htmlFor="pf-sector" className={rotulo}>Local</label>
                   <input
                     id="pf-sector"
                     type="text"
@@ -446,12 +467,12 @@ export function PublicFormView({ onBack }: PublicFormViewProps) {
                     placeholder="Ex: Recepção, Infantil, Coordenação"
                     aria-invalid={Boolean(errors.sector)}
                     aria-describedby={errors.sector ? 'pf-sector-error' : undefined}
-                    className={`w-full border rounded-sm px-3 py-2 bg-roman-bg text-sm font-medium text-roman-text-main outline-none focus:border-roman-primary ${errors.sector ? 'border-roman-danger/35' : 'border-roman-border'}`}
+                    className={`${campo} h-11 ${errors.sector ? campoComErro : ''}`}
                   />
-                  {errors.sector && <span id="pf-sector-error" role="alert" className="text-xs text-roman-danger mt-1 block">{errors.sector}</span>}
+                  {errors.sector && <ErroDoCampo id="pf-sector-error">{errors.sector}</ErroDoCampo>}
                 </div>
                 <div>
-                  <label htmlFor="pf-location" className="block text-[11px] font-serif uppercase tracking-widest text-roman-text-sub mb-1.5">Detalhe do local</label>
+                  <label htmlFor="pf-location" className={rotulo}>Detalhe do local</label>
                   <input
                     id="pf-location"
                     type="text"
@@ -461,31 +482,32 @@ export function PublicFormView({ onBack }: PublicFormViewProps) {
                     placeholder="Ex: Bloco A, sala 12, corredor"
                     aria-invalid={Boolean(errors.location)}
                     aria-describedby={errors.location ? 'pf-location-error' : undefined}
-                    className={`w-full border rounded-sm px-3 py-2 bg-roman-bg text-sm font-medium text-roman-text-main outline-none focus:border-roman-primary ${errors.location ? 'border-roman-danger/35' : 'border-roman-border'}`}
+                    className={`${campo} h-11 ${errors.location ? campoComErro : ''}`}
                   />
-                  {errors.location && <span id="pf-location-error" role="alert" className="text-xs text-roman-danger mt-1 block">{errors.location}</span>}
+                  {errors.location && <ErroDoCampo id="pf-location-error">{errors.location}</ErroDoCampo>}
                 </div>
                 <div>
-                  <label htmlFor="pf-region" className="block text-[11px] font-serif uppercase tracking-widest text-roman-text-sub mb-1.5">Região</label>
-                  <select
+                  <label htmlFor="pf-region" className={rotulo}>Região</label>
+                  <Seletor
                     id="pf-region"
                     name="region"
                     value={formData.region}
                     onChange={handleInputChange}
                     aria-invalid={Boolean(errors.region)}
                     aria-describedby={errors.region ? 'pf-region-error' : undefined}
-                    className={`w-full border rounded-sm px-3 py-2 bg-roman-bg text-sm font-medium text-roman-text-main outline-none focus:border-roman-primary ${errors.region ? 'border-roman-danger/35' : 'border-roman-border'}`}
+                    aria-busy={catalogLoading || undefined}
+                    className={errors.region ? campoComErro : ''}
                   >
-                    <option value="">Selecione...</option>
+                    <option value="">{catalogLoading ? 'Carregando…' : 'Selecione…'}</option>
                     {catalogRegions.map(region => (
                       <option key={region.id} value={region.name}>{region.name}</option>
                     ))}
-                  </select>
-                  {errors.region && <span id="pf-region-error" role="alert" className="text-xs text-roman-danger mt-1 block">{errors.region}</span>}
+                  </Seletor>
+                  {errors.region && <ErroDoCampo id="pf-region-error">{errors.region}</ErroDoCampo>}
                 </div>
                 <div>
-                  <label htmlFor="pf-sede" className="block text-[11px] font-serif uppercase tracking-widest text-roman-text-sub mb-1.5">Sede</label>
-                  <select
+                  <label htmlFor="pf-sede" className={rotulo}>Sede</label>
+                  <Seletor
                     id="pf-sede"
                     name="sede"
                     value={formData.sede}
@@ -493,158 +515,172 @@ export function PublicFormView({ onBack }: PublicFormViewProps) {
                     disabled={!formData.region}
                     aria-invalid={Boolean(errors.sede)}
                     aria-describedby={errors.sede ? 'pf-sede-error' : undefined}
-                    className={`w-full border rounded-sm px-3 py-2 bg-roman-bg text-sm font-medium text-roman-text-main outline-none focus:border-roman-primary disabled:opacity-60 ${errors.sede ? 'border-roman-danger/35' : 'border-roman-border'}`}
+                    className={errors.sede ? campoComErro : ''}
                   >
-                    <option value="">Selecione...</option>
+                    <option value="">{formData.region ? 'Selecione…' : 'Escolha a região primeiro'}</option>
                     {availableSites.map(site => (
                       <option key={site.id} value={site.code}>{site.name}</option>
                     ))}
-                  </select>
-                  {errors.sede && <span id="pf-sede-error" role="alert" className="text-xs text-roman-danger mt-1 block">{errors.sede}</span>}
+                  </Seletor>
+                  {errors.sede && <ErroDoCampo id="pf-sede-error">{errors.sede}</ErroDoCampo>}
                 </div>
               </div>
 
-              <details className="group rounded-sm border border-roman-border bg-roman-bg">
-                <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 px-4 py-2.5 text-sm font-medium text-roman-text-main">
+              <details className="group rounded-[3px] border-2 border-sv-regua-forte bg-sv-placa">
+                <summary
+                  className={`flex min-h-12 cursor-pointer list-none items-center justify-between gap-3 px-4 text-[16px] font-semibold hover:bg-sv-chao [&::-webkit-details-marker]:hidden ${foco}`}
+                >
                   Classificação opcional
-                  <ChevronDown size={16} className="shrink-0 text-roman-text-sub transition-transform group-open:rotate-180" />
+                  <SetaBaixoIcon size={18} className="shrink-0 text-sv-tinta-2 transition-transform group-open:rotate-180" />
                 </summary>
-                <div className="grid grid-cols-1 gap-4 border-t border-roman-border px-4 py-4 md:grid-cols-2">
+                <div className="grid grid-cols-1 gap-5 border-t border-sv-regua px-4 py-4 md:grid-cols-2">
                   <div>
-                    <label htmlFor="pf-type" className="block text-[11px] font-serif uppercase tracking-widest text-roman-text-sub mb-1.5">Tipo de manutenção</label>
-                    <select
-                      id="pf-type"
-                      name="type"
-                      value={formData.type}
-                      onChange={handleInputChange}
-                      className="w-full border border-roman-border rounded-sm px-3 py-2 bg-roman-surface text-sm font-medium text-roman-text-main outline-none focus:border-roman-primary"
-                    >
+                    <label htmlFor="pf-type" className={rotulo}>Tipo de manutenção</label>
+                    <Seletor id="pf-type" name="type" value={formData.type} onChange={handleInputChange}>
                       <option value="">Não sei informar</option>
                       <option value="Corretiva">Corretiva (Conserto)</option>
                       <option value="Preventiva">Preventiva</option>
                       <option value="Melhoria">Melhoria</option>
-                    </select>
+                    </Seletor>
                   </div>
                   <div>
-                    <label htmlFor="pf-macroservice" className="block text-[11px] font-serif uppercase tracking-widest text-roman-text-sub mb-1.5">Macroserviço</label>
-                    <select
+                    <label htmlFor="pf-macroservice" className={rotulo}>Macroserviço</label>
+                    <Seletor
                       id="pf-macroservice"
                       name="macroServiceId"
                       value={formData.macroServiceId}
                       onChange={handleInputChange}
-                      className="w-full border border-roman-border rounded-sm px-3 py-2 bg-roman-surface text-sm font-medium text-roman-text-main outline-none focus:border-roman-primary"
                     >
                       <option value="">Não sei informar</option>
                       {catalogMacroServices.map(item => (
                         <option key={item.id} value={item.id}>{item.name}</option>
                       ))}
-                    </select>
+                    </Seletor>
                   </div>
                   <div className="md:col-span-2">
-                    <label htmlFor="pf-service" className="block text-[11px] font-serif uppercase tracking-widest text-roman-text-sub mb-1.5">Serviço</label>
-                    <select
+                    <label htmlFor="pf-service" className={rotulo}>Serviço</label>
+                    <Seletor
                       id="pf-service"
                       name="serviceCatalogId"
                       value={formData.serviceCatalogId}
                       onChange={handleInputChange}
                       disabled={!formData.macroServiceId}
-                      className="w-full border border-roman-border rounded-sm px-3 py-2 bg-roman-surface text-sm font-medium text-roman-text-main outline-none focus:border-roman-primary disabled:opacity-60"
                     >
                       <option value="">Não sei informar</option>
                       {availableServiceItems.map(item => (
                         <option key={item.id} value={item.id}>{item.name}</option>
                       ))}
-                    </select>
+                    </Seletor>
                   </div>
                 </div>
               </details>
             </div>
+          </section>
 
-            <div className="pb-6">
-              <h3 className="font-serif text-lg text-roman-text-main mb-2">Fotos do Problema</h3>
-              <p className="text-xs text-roman-text-sub mb-4">
-                Se possível, envie uma foto de perto e outra de longe. Máximo de 10 imagens, 10 MB cada e 25 MB no total.
-              </p>
-              <button
-                type="button"
-                className="w-full border-2 border-dashed border-roman-border rounded-sm p-8 text-center bg-roman-bg hover:bg-roman-border-light transition-colors cursor-pointer relative"
-                onClick={() => fileInputRef.current?.click()}
-                onDragOver={event => event.preventDefault()}
-                onDrop={event => {
-                  event.preventDefault();
-                  addFiles(Array.from(event.dataTransfer.files || []));
-                }}
-                onKeyDown={event => {
-                  if (event.key === 'Enter' || event.key === ' ') {
-                    event.preventDefault();
-                    fileInputRef.current?.click();
-                  }
-                }}
-                aria-label="Selecionar ou soltar fotos do problema"
-              >
-                <input
-                  type="file"
-                  multiple
-                  accept=".jpg,.jpeg,.png,.webp,.heic,.heif"
-                  className="hidden"
-                  ref={fileInputRef}
-                  onChange={handleFileChange}
-                />
-                <ImageIcon size={32} className="mx-auto text-roman-primary mb-3" />
-                {files.length > 0 ? (
-                  <div className="text-roman-text-main font-medium text-sm mb-1">
-                    {files.length} arquivo(s) selecionado(s)
-                  </div>
-                ) : (
-                  <>
-                    <div className="text-roman-text-main font-medium text-sm mb-1">
-                      Clique para selecionar ou arraste as fotos
-                    </div>
-                    <div className="text-xs text-roman-text-sub">Apenas arquivos de imagem (JPG, PNG)</div>
-                  </>
-                )}
-              </button>
-              {files.length > 0 && (
-                <div className="mt-2 space-y-1">
-                  {files.map((file, index) => (
-                    <div key={`${file.name}-${file.lastModified}-${index}`} className="flex min-h-11 items-center gap-2 rounded-sm border border-roman-border bg-roman-bg px-3 text-xs text-roman-text-sub">
-                      <FileText size={14} className="shrink-0" />
-                      <span className="min-w-0 flex-1 truncate">{file.name}</span>
-                      <button
-                        type="button"
-                        onClick={() => removeFile(index)}
-                        className="inline-flex min-h-11 min-w-11 items-center justify-center text-roman-text-sub hover:text-roman-danger"
-                        title={`Remover ${file.name}`}
-                        aria-label={`Remover ${file.name}`}
-                      >
-                        <X size={16} />
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              )}
-              {errors.files && <span role="alert" className="mt-2 block text-xs text-roman-danger">{errors.files}</span>}
-            </div>
-
-            {submitError && (
-              <div role="alert" className="rounded-sm border border-roman-danger/35 bg-roman-danger/12 px-4 py-3 text-sm text-roman-danger">
-                {submitError}
-              </div>
-            )}
-
+          <section aria-labelledby="pf-sec-fotos" className="mt-10 border-t border-sv-regua pt-8">
+            <h2 id="pf-sec-fotos" className="text-[19px] font-semibold">Fotos do problema</h2>
+            <p className="mt-1 text-[15px] text-sv-tinta-2">
+              Se possível, envie uma foto de perto e outra de longe. Máximo de 10 imagens, 10 MB cada e 25 MB no total.
+            </p>
+            <input
+              type="file"
+              multiple
+              accept=".jpg,.jpeg,.png,.webp,.heic,.heif"
+              className="hidden"
+              ref={fileInputRef}
+              onChange={handleFileChange}
+            />
             <button
-              type="submit"
-              disabled={isSubmitting}
-              className="w-full bg-roman-primary hover:bg-roman-primary-hover text-roman-on-primary py-4 rounded-sm font-serif tracking-wide text-base transition-colors flex items-center justify-center gap-2 disabled:opacity-70"
+              type="button"
+              className={`mt-4 flex w-full flex-col items-center justify-center gap-1.5 rounded-[3px] border-2 border-dashed border-sv-regua-forte bg-sv-placa px-4 py-7 text-center hover:bg-sv-chao active:translate-y-px ${foco}`}
+              onClick={() => fileInputRef.current?.click()}
+              onDragOver={event => event.preventDefault()}
+              onDrop={event => {
+                event.preventDefault();
+                addFiles(Array.from(event.dataTransfer.files || []));
+              }}
+              onKeyDown={event => {
+                if (event.key === 'Enter' || event.key === ' ') {
+                  event.preventDefault();
+                  fileInputRef.current?.click();
+                }
+              }}
+              aria-label="Selecionar ou soltar fotos do problema"
             >
-              {isSubmitting
-                ? <Loader2 size={20} className="animate-spin" />
-                : <>Registrar Ordem de Serviço <ArrowRight size={20} /></>}
+              <ImagemIcon size={28} className="mb-1 text-sv-tinta-2" />
+              {files.length > 0 ? (
+                <span className="text-[16px] font-semibold tabular-nums">
+                  {files.length} {files.length === 1 ? 'foto selecionada' : 'fotos selecionadas'}
+                </span>
+              ) : (
+                <>
+                  <span className="text-[16px] font-semibold">Clique para selecionar ou arraste as fotos</span>
+                  <span className="text-[14px] text-sv-tinta-2">Apenas arquivos de imagem (JPG, PNG)</span>
+                </>
+              )}
             </button>
-          </div>
-          </form>
-        )}
-      </div>
+            {files.length > 0 && (
+              <ul className="mt-3 space-y-2">
+                {files.map((file, index) => (
+                  <li
+                    key={`${file.name}-${file.lastModified}-${index}`}
+                    className="flex min-h-11 items-center gap-2 rounded-[3px] border border-sv-regua bg-sv-placa pl-3 text-[14px]"
+                  >
+                    <ImagemIcon size={16} className="shrink-0 text-sv-tinta-2" />
+                    <span className="min-w-0 flex-1 truncate">{file.name}</span>
+                    <button
+                      type="button"
+                      onClick={() => removeFile(index)}
+                      className={`inline-flex h-11 w-11 shrink-0 items-center justify-center text-sv-tinta-2 hover:bg-sv-chao hover:text-sv-tinta ${foco}`}
+                      title={`Remover ${file.name}`}
+                      aria-label={`Remover ${file.name}`}
+                    >
+                      <FecharIcon size={18} />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {errors.files && <ErroDoCampo>{errors.files}</ErroDoCampo>}
+          </section>
+
+          {submitError && <Aviso tom="erro" titulo={submitError} className="mt-8" />}
+
+          <button type="submit" disabled={isSubmitting} className={`${botaoAcao} mt-8 w-full`}>
+            {isSubmitting ? (
+              <>
+                <CarregandoIcon size={20} className="animate-spin" /> Registrando…
+              </>
+            ) : (
+              <>
+                Registrar Ordem de Serviço <SetaLongaDireitaIcon size={20} />
+              </>
+            )}
+          </button>
+        </form>
+      )}
+    </PaginaPublica>
+  );
+}
+
+/** Erro de um campo: nomeia o problema ao lado dele, em vermelho e com ícone. */
+function ErroDoCampo({ id, children }: { id?: string; children: React.ReactNode }) {
+  return (
+    <span id={id} role="alert" className="mt-1.5 flex items-start gap-1.5 text-[14px] font-semibold text-sv-vermelho">
+      <AvisoIcon size={16} className="mt-0.5 shrink-0" />
+      <span>{children}</span>
+    </span>
+  );
+}
+
+/** Select nativo com a seta da Sinalização (a do navegador não segue o tema). */
+function Seletor({ className = '', children, ...props }: React.SelectHTMLAttributes<HTMLSelectElement>) {
+  return (
+    <div className="relative">
+      <select {...props} className={`${campo} h-11 appearance-none pr-10 ${className}`}>
+        {children}
+      </select>
+      <SetaBaixoIcon size={16} className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-sv-tinta-2" />
     </div>
   );
 }

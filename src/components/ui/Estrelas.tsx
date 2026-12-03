@@ -1,5 +1,5 @@
 import React, { useRef } from 'react';
-import { Star } from 'lucide-react';
+import { EstrelaIcon, EstrelaVaziaIcon } from '../icons/src';
 
 /**
  * Nota de 1 a 5 em estrelas (avaliação do solicitante, 01/12/2026).
@@ -64,9 +64,12 @@ export function Estrelas({
             onClick={() => escolher(nota)}
             onKeyDown={event => teclado(event, nota)}
             disabled={desabilitado}
-            className="flex h-10 w-10 items-center justify-center rounded-sm text-roman-primary transition-transform hover:scale-110 disabled:opacity-60"
+            className="flex h-10 w-10 items-center justify-center rounded-[3px] text-sv-tinta transition-transform hover:scale-110 disabled:cursor-not-allowed disabled:opacity-45 disabled:hover:scale-100 focus-visible:outline-3 focus-visible:outline-offset-0 focus-visible:outline-sv-azul"
           >
-            <Star size={tamanho} fill={acesa ? 'currentColor' : 'none'} strokeWidth={1.6} className={acesa ? '' : 'text-roman-text-sub'} />
+            {/* Tinta, e não amarelo: amarelo é estado na Sinalização, e a estrela amarela
+                sobre o branco não passa 3:1. Acesa e apagada diferem pela FORMA (cheia ou
+                vazada), não só pela cor. */}
+            {acesa ? <EstrelaIcon size={tamanho} /> : <EstrelaVaziaIcon size={tamanho} className="text-sv-tinta-2" />}
           </button>
         );
       })}

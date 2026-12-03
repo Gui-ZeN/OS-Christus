@@ -1,5 +1,17 @@
 ﻿import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, Loader2, CheckCircle, Users, Activity } from 'lucide-react';
+import {
+  CarregandoIcon,
+  EnviarIcon,
+  EstrelaIcon,
+  MensagemIcon,
+  OkCirculoIcon,
+  OkIcon,
+  PessoaIcon,
+  SetaLongaEsquerdaIcon,
+} from '../components/icons/src';
+import { EstadoCarregando, PaginaPublica } from '../components/sv/PaginaPublica';
+import { Placa } from '../components/sv/Placa';
+import { botaoAcao, botaoApoio, campo } from '../components/sv/estilos';
 import { TICKET_STATUS, type TicketStatus } from '../constants/ticketStatus';
 import { isTicketOpen } from '../constants/ticketLifecycle';
 import { useApp } from '../context/AppContext';
@@ -591,237 +603,245 @@ export function TrackingView({ ticketToken, onBack }: TrackingViewProps) {
     }
   };
 
+  // O "Voltar" daqui leva ao sistema INTERNO: serve a quem é da equipe e abriu o link.
+  // Fica no topo, fora do conteúdo do solicitante. Sobre o preto, o anel de foco é claro
+  // (o azul do token não passa 3:1 sobre o topo).
+  const voltar = (texto: string) => (
+    <button
+      type="button"
+      onClick={onBack}
+      className="inline-flex min-h-11 items-center gap-2 text-[14px] font-semibold text-sv-topo-tinta/80 hover:text-sv-topo-tinta focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-sv-topo-tinta"
+    >
+      <SetaLongaEsquerdaIcon size={16} /> {texto}
+    </button>
+  );
+
   if (loading) {
     return (
-      <div className="h-screen w-full bg-roman-bg overflow-y-auto flex flex-col items-center justify-center px-4">
-        <div className="bg-roman-surface border border-roman-border p-6 rounded-xl shadow-sm text-center max-w-md w-full">
-          <Loader2 size={28} className="animate-spin mx-auto text-roman-primary mb-4" />
-          <h1 className="text-xl font-serif text-roman-text-main font-medium mb-2">Carregando acompanhamento</h1>
-          <p className="text-roman-text-sub">Estamos buscando sua OS no sistema.</p>
-        </div>
-      </div>
+      <PaginaPublica largura="media">
+        <EstadoCarregando titulo="Carregando acompanhamento" detalhe="Estamos buscando sua OS no sistema." />
+      </PaginaPublica>
     );
   }
 
   if (!ticket || !ticketToken) {
     return (
-      <div className="h-screen w-full bg-roman-bg overflow-y-auto flex flex-col items-center py-12 px-4 relative">
-        <button onClick={onBack} className="absolute top-6 left-6 flex items-center gap-2 text-roman-text-sub hover:text-roman-text-main font-medium transition-colors">
-          <ArrowLeft size={16} /> Voltar
-        </button>
-        <div className="max-w-3xl w-full">
-          <div className="bg-roman-surface border border-roman-border p-6 rounded-xl shadow-sm mb-6 text-center">
-            <h1 className="text-2xl font-serif text-roman-text-main font-medium mb-2">OS não encontrada</h1>
-            <p className="text-roman-text-sub">O link de acompanhamento é inválido ou expirou.</p>
-          </div>
-        </div>
-      </div>
+      <PaginaPublica largura="media" lado={voltar('Voltar')}>
+        <h1 className="text-[28px] font-semibold leading-tight">OS não encontrada</h1>
+        <p className="mt-2 text-[16px] text-sv-tinta-2">O link de acompanhamento é inválido ou expirou.</p>
+      </PaginaPublica>
     );
   }
 
   const siteLabel = getTicketSiteLabel(ticket, sites);
+  const validacaoVisivel = canRequesterApprove || Boolean(ticket.closureChecklist?.requesterApproved);
+  // Um aviso só, perto da ação que o gerou: na validação quando ela está na tela;
+  // senão, junto da mensagem. Antes ele abria a caixa "Validação da entrega" mesmo
+  // depois de enviar só uma mensagem, com o texto pedindo para confirmar a obra.
+  const avisoNaTela = feedback && (
+    <p role="status" className="mt-3 rounded-[3px] border-2 border-sv-regua-forte bg-sv-placa px-3 py-2 text-[15px] font-semibold">
+      {feedback}
+    </p>
+  );
+  const encerrada = ticket.status === TICKET_STATUS.CLOSED;
 
   return (
-    <div className="h-screen w-full bg-roman-bg overflow-y-auto flex flex-col items-center py-12 px-4 relative">
-      <button onClick={onBack} className="absolute top-6 left-6 flex items-center gap-2 text-roman-text-sub hover:text-roman-text-main font-medium transition-colors">
-        <ArrowLeft size={16} /> Voltar ao sistema interno
-      </button>
+    <PaginaPublica largura="media" lado={voltar('Voltar ao sistema interno')}>
+      <h1 className="text-[28px] font-semibold leading-tight">Acompanhamento de OS</h1>
 
-      <div className="max-w-4xl w-full">
-        <div className="bg-roman-surface border border-roman-border p-5 md:p-6 rounded-xl shadow-sm mb-6">
-          <div className="flex flex-wrap justify-between items-start mb-6 border-b border-roman-border pb-5 gap-4">
-            <div className="min-w-0">
-              <span className="mb-4 inline-flex rounded-xl bg-roman-sidebar p-2.5">
-                <img src="/serv3-selo.svg" alt="Serv3" className="h-9 w-9" />
-              </span>
-              <h1 className="text-2xl sm:text-[1.75rem] font-serif text-roman-text-main font-medium mb-1">Acompanhamento de OS</h1>
-              <p className="text-roman-text-sub font-serif italic">Portal do solicitante</p>
-            </div>
-            <div className="text-right">
-              <div className="text-2xl font-serif text-roman-text-main font-medium">#{ticket.id}</div>
-              <div className="inline-flex items-center gap-2 px-3 py-1.5 bg-roman-primary/10 text-roman-primary border border-roman-primary/20 rounded-xl text-sm font-medium mt-2">
-                <span className="w-2 h-2 rounded-full bg-roman-primary animate-pulse" /> {getPublicStatusLabel(ticket.status)}
-              </div>
-            </div>
+      <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-2">
+        <span className="text-[24px] font-semibold leading-none tabular-nums">#{ticket.id}</span>
+        <Placa tom={encerrada ? 'verde' : 'neutra'}>
+          {encerrada && <OkIcon size={16} />}
+          {getPublicStatusLabel(ticket.status)}
+        </Placa>
+      </div>
+
+      <h2 className="mt-5 text-[21px] font-semibold leading-snug">{ticket.subject}</h2>
+      <dl className="mt-3 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-[15px]">
+        <dt className="font-semibold text-sv-tinta-2">Solicitado por</dt>
+        <dd className="min-w-0 break-words">{ticket.requester}</dd>
+        <dt className="font-semibold text-sv-tinta-2">Local</dt>
+        <dd className="min-w-0 break-words">{ticket.sector}</dd>
+        {ticket.location ? (
+          <>
+            <dt className="font-semibold text-sv-tinta-2">Detalhe do local</dt>
+            <dd className="min-w-0 break-words">{ticket.location}</dd>
+          </>
+        ) : null}
+        <dt className="font-semibold text-sv-tinta-2">Sede</dt>
+        <dd className="min-w-0 break-words">{siteLabel}</dd>
+      </dl>
+
+      {executionProgressCard && (
+        <section aria-labelledby="titulo-andamento" className="mt-8 border-t border-sv-regua pt-6">
+          <div className="flex items-baseline justify-between gap-3">
+            <h2 id="titulo-andamento" className="text-[17px] font-semibold">Andamento da execução</h2>
+            <span className="text-[17px] font-semibold tabular-nums">{executionProgressCard.currentPercentLabel}</span>
           </div>
-
-          <div className="mb-6">
-            <h2 className="text-xl font-serif text-roman-text-main mb-2">{ticket.subject}</h2>
-            <p className="text-roman-text-sub">
-              Solicitado por: {ticket.requester} - Local: {ticket.sector}
-              {ticket.location ? ` - Detalhe do local: ${ticket.location}` : ''} ({siteLabel})
+          <div
+            role="progressbar"
+            aria-labelledby="titulo-andamento"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={Math.round(executionProgressCard.currentPercentVisual)}
+            aria-valuetext={executionProgressCard.currentPercentLabel}
+            className="mt-3 h-3 w-full overflow-hidden rounded-[2px] border border-sv-regua-forte bg-sv-placa"
+          >
+            <div className="h-full bg-sv-tinta" style={{ width: `${executionProgressCard.currentPercentVisual}%` }} />
+          </div>
+          {executionProgressCard.lastUpdatedAt && (
+            <p className="mt-2 text-[14px] text-sv-tinta-2 tabular-nums">
+              Última atualização: {formatDateTimeSafe(executionProgressCard.lastUpdatedAt)}
             </p>
+          )}
+        </section>
+      )}
+
+      {validacaoVisivel && (
+        <section aria-labelledby="titulo-validacao" className="mt-8 border-t border-sv-regua pt-6">
+          <h2 id="titulo-validacao" className="text-[17px] font-semibold">Validação da entrega</h2>
+          {ticket.closureChecklist?.requesterApproved ? (
+            <p className="mt-2 flex items-start gap-2 text-[15px]">
+              <OkCirculoIcon size={18} className="mt-0.5 shrink-0 text-sv-verde" />
+              <span className="tabular-nums">
+                Entrega validada em {formatDateTimeSafe(ticket.closureChecklist.requesterApprovedAt || ticket.time)}.
+              </span>
+            </p>
+          ) : (
+            <p className="mt-1 text-[15px] text-sv-tinta-2">
+              Se a obra foi entregue conforme esperado, confirme abaixo para liberar a continuidade interna.
+            </p>
+          )}
+          {avisoNaTela}
+          {canRequesterApprove && (
+            <button
+              type="button"
+              onClick={() => void handleRequesterApproval()}
+              disabled={isSubmittingValidation}
+              className={`${botaoAcao} mt-4 w-full sm:w-auto`}
+            >
+              {isSubmittingValidation ? (
+                <CarregandoIcon size={18} className="animate-spin" />
+              ) : (
+                <OkCirculoIcon size={18} />
+              )}
+              Confirmar entrega da obra
+            </button>
+          )}
+        </section>
+      )}
+
+      {(ticket.avaliacaoToken || ticket.avaliacao) && (
+        <section aria-labelledby="titulo-avaliacao" className="mt-8 border-t border-sv-regua pt-6">
+          <h2 id="titulo-avaliacao" className="text-[17px] font-semibold">Avaliação do serviço</h2>
+          {ticket.avaliacao ? (
+            <p className="mt-2 flex items-start gap-2 text-[15px]">
+              <OkCirculoIcon size={18} className="mt-0.5 shrink-0 text-sv-verde" />
+              Avaliação recebida. Obrigado.
+            </p>
+          ) : (
+            <>
+              {/* O formulário mora no link próprio (01/12/2026). Este botão é o caminho
+                  de quem recebeu o e-mail antigo, com o link de acompanhamento. */}
+              <p className="mt-1 text-[15px] text-sv-tinta-2">A OS foi encerrada. Conte como foi, leva menos de um minuto.</p>
+              <a
+                href={`/?avaliar=${encodeURIComponent(ticket.avaliacaoToken || '')}`}
+                className={`${botaoAcao} mt-4 w-full sm:w-auto`}
+              >
+                <EstrelaIcon size={18} /> Avaliar o serviço
+              </a>
+            </>
+          )}
+        </section>
+      )}
+
+      {isTicketOpen(ticket.status) && (
+        <section aria-labelledby="titulo-mensagem" className="mt-8 border-t border-sv-regua pt-6">
+          <h2 id="titulo-mensagem" className="text-[17px] font-semibold">
+            <label htmlFor="tracking-mensagem">Mensagem para a equipe</label>
+          </h2>
+          <p id="tracking-mensagem-ajuda" className="mt-1 text-[15px] text-sv-tinta-2">
+            Envie uma atualização ou dúvida diretamente pelo acompanhamento.
+          </p>
+          <textarea
+            id="tracking-mensagem"
+            aria-describedby="tracking-mensagem-ajuda"
+            value={publicMessage}
+            onChange={event => setPublicMessage(event.target.value)}
+            maxLength={3000}
+            className={`${campo} mt-3 min-h-28 resize-y py-2.5`}
+            placeholder="Digite sua mensagem..."
+            disabled={isSubmittingMessage}
+          />
+          <div className="mt-3 flex items-center justify-between gap-3">
+            <span className="text-[14px] text-sv-tinta-2 tabular-nums">
+              {publicMessage.trim().length}/3000 caracteres
+            </span>
+            <button
+              type="button"
+              onClick={() => void handleRequesterMessage()}
+              disabled={isSubmittingMessage || !publicMessage.trim()}
+              className={botaoApoio}
+            >
+              {isSubmittingMessage ? <CarregandoIcon size={18} className="animate-spin" /> : <EnviarIcon size={18} />}
+              Enviar mensagem
+            </button>
           </div>
+          {!validacaoVisivel && avisoNaTela}
+        </section>
+      )}
 
-          {executionProgressCard && (
-            <div className="mb-6 rounded-xl border border-roman-border bg-roman-bg/70 p-4">
-              <div className="flex items-center justify-between gap-3">
-                <div className="text-sm font-medium text-roman-text-main">Andamento da execução</div>
-                <div className="text-sm font-semibold text-roman-primary">{executionProgressCard.currentPercentLabel}</div>
-              </div>
+      <section aria-labelledby="titulo-linha-do-tempo" className="mt-8 border-t border-sv-regua pt-6">
+        <h2 id="titulo-linha-do-tempo" className="text-[17px] font-semibold">Linha do tempo</h2>
+        {timelineEntries.length === 0 ? (
+          <p className="mt-3 text-[15px] text-sv-tinta-2">
+            Ainda não há atualizações públicas disponíveis na linha do tempo.
+          </p>
+        ) : (
+          <ol className="mt-4">
+            {timelineEntries.map((entry, index) => {
+              const isCustomerMessage = entry.kind === 'message' && entry.isCustomerMessage;
+              const isStatusEntry = entry.kind === 'status';
+              const ultima = index === timelineEntries.length - 1;
 
-              <div className="mt-3 h-2.5 w-full overflow-hidden rounded-full bg-roman-surface/78 border border-roman-border/70">
-                <div
-                  className="h-full rounded-full bg-roman-primary transition-all duration-500"
-                  style={{ width: `${executionProgressCard.currentPercentVisual}%` }}
-                />
-              </div>
-
-              <div className="mt-3 flex flex-wrap gap-x-6 gap-y-1 text-xs text-roman-text-sub">
-                {executionProgressCard.lastUpdatedAt && (
-                  <span>Última atualização: {formatDateTimeSafe(executionProgressCard.lastUpdatedAt)}</span>
-                )}
-              </div>
-            </div>
-          )}
-
-          {(canRequesterApprove || ticket.closureChecklist?.requesterApproved || feedback) && (
-            <div className="mb-6 rounded-xl border border-roman-border bg-roman-bg/70 p-4">
-              <div className="text-sm font-medium text-roman-text-main">Validação da entrega</div>
-              {ticket.closureChecklist?.requesterApproved ? (
-                <p className="mt-1 text-sm text-roman-success">
-                  Entrega validada em {formatDateTimeSafe(ticket.closureChecklist.requesterApprovedAt || ticket.time)}.
-                </p>
-              ) : (
-                <p className="mt-1 text-sm text-roman-text-sub">
-                  Se a obra foi entregue conforme esperado, confirme abaixo para liberar a continuidade interna.
-                </p>
-              )}
-              {feedback && <p className="mt-2 text-sm text-roman-text-sub">{feedback}</p>}
-              {canRequesterApprove && (
-                <div className="mt-3">
-                  <button
-                    type="button"
-                    onClick={() => void handleRequesterApproval()}
-                    disabled={isSubmittingValidation}
-                    className="inline-flex items-center gap-2 rounded-full bg-roman-sidebar px-4 py-2 text-sm font-medium text-white hover:text-roman-on-primary transition-colors hover:bg-roman-primary-hover disabled:opacity-70"
-                  >
-                    {isSubmittingValidation ? <Loader2 size={14} className="animate-spin" /> : <CheckCircle size={14} />}
-                    Confirmar entrega da obra
-                  </button>
-                </div>
-              )}
-            </div>
-          )}
-
-          {(ticket.avaliacaoToken || ticket.avaliacao) && (
-            <section aria-labelledby="titulo-avaliacao" className="mb-6 rounded-xl border border-roman-border bg-roman-bg/70 p-4">
-              <h2 id="titulo-avaliacao" className="text-sm font-medium text-roman-text-main">Avaliação do serviço</h2>
-              {ticket.avaliacao ? (
-                <p className="mt-1 text-sm text-roman-text-sub">Avaliação recebida. Obrigado.</p>
-              ) : (
-                <>
-                  {/* O formulário mora no link próprio (01/12/2026). Este botão é o caminho
-                      de quem recebeu o e-mail antigo, com o link de acompanhamento. */}
-                  <p className="mt-1 text-sm text-roman-text-sub">A OS foi encerrada. Conte como foi — leva menos de um minuto.</p>
-                  <a
-                    href={`/?avaliar=${encodeURIComponent(ticket.avaliacaoToken || '')}`}
-                    className="mt-3 inline-flex items-center gap-2 rounded-full bg-roman-sidebar px-4 py-2 text-sm font-medium text-white hover:text-roman-on-primary transition-colors hover:bg-roman-primary-hover"
-                  >
-                    Avaliar o serviço
-                  </a>
-                </>
-              )}
-            </section>
-          )}
-
-          {isTicketOpen(ticket.status) && (
-            <div className="mb-6 rounded-xl border border-roman-border bg-roman-bg/70 p-4">
-              <div className="text-sm font-medium text-roman-text-main">Mensagem para a equipe</div>
-              <p className="mt-1 text-sm text-roman-text-sub">
-                Envie uma atualização ou dúvida diretamente pelo acompanhamento.
-              </p>
-              <textarea
-                value={publicMessage}
-                onChange={event => setPublicMessage(event.target.value)}
-                maxLength={3000}
-                className="mt-3 min-h-28 w-full resize-y rounded-xl border border-roman-border bg-roman-surface px-3 py-2 text-sm text-roman-text-main outline-none focus:border-roman-primary"
-                placeholder="Digite sua mensagem..."
-                disabled={isSubmittingMessage}
-              />
-              <div className="mt-3 flex items-center justify-between gap-3">
-                <span className="text-xs text-roman-text-sub">{publicMessage.trim().length}/3000</span>
-                <button
-                  type="button"
-                  onClick={() => void handleRequesterMessage()}
-                  disabled={isSubmittingMessage || !publicMessage.trim()}
-                  className="inline-flex items-center gap-2 rounded-full bg-roman-sidebar px-4 py-2 text-sm font-medium text-white hover:text-roman-on-primary transition-colors hover:bg-roman-primary-hover disabled:opacity-70"
-                >
-                  {isSubmittingMessage ? <Loader2 size={14} className="animate-spin" /> : <CheckCircle size={14} />}
-                  Enviar mensagem
-                </button>
-              </div>
-            </div>
-          )}
-
-          <div>
-            <h3 className="font-serif text-lg font-medium text-roman-text-main mb-6">Linha do tempo</h3>
-            <div className="space-y-4 relative md:before:absolute md:before:inset-0 md:before:mx-auto md:before:h-full md:before:w-0.5 md:before:bg-gradient-to-b md:before:from-transparent md:before:via-roman-border md:before:to-transparent">
-              {timelineEntries.map((entry, index) => {
-                const isCustomerMessage = entry.kind === 'message' && entry.isCustomerMessage;
-                const isStatusEntry = entry.kind === 'status';
-
-                return (
-                  <div
-                    key={`${entry.id}-${index}`}
-                    className={`relative flex flex-col md:flex-row items-start md:items-center justify-between md:justify-normal gap-4 md:gap-0 ${
-                      isCustomerMessage ? 'md:flex-row-reverse' : ''
+              return (
+                <li key={`${entry.id}-${index}`} className="relative grid grid-cols-[28px_1fr] gap-x-3 pb-6 last:pb-0">
+                  {/* A régua que liga os marcos. Decorativa. */}
+                  {!ultima && <span aria-hidden="true" className="absolute bottom-0 left-[13px] top-8 w-0.5 bg-sv-regua" />}
+                  <span
+                    aria-hidden="true"
+                    className={`relative mt-0.5 flex h-7 w-7 items-center justify-center rounded-[3px] border-2 ${
+                      isStatusEntry
+                        ? 'border-sv-regua-forte bg-sv-tinta text-sv-chao'
+                        : 'border-sv-regua-forte bg-sv-placa text-sv-tinta'
                     }`}
                   >
-                    <div
-                      className={`flex items-center justify-center w-10 h-10 rounded-full border border-white shadow shrink-0 md:order-1 z-10 self-start md:self-center ${
-                        isCustomerMessage
-                          ? 'bg-roman-primary text-roman-on-primary md:-translate-x-1/2'
-                          : isStatusEntry
-                            ? 'bg-roman-primary/15 text-roman-primary md:translate-x-1/2'
-                            : 'bg-roman-surface text-roman-primary md:translate-x-1/2'
-                      }`}
-                    >
-                      {isStatusEntry ? <CheckCircle size={16} /> : isCustomerMessage ? <Users size={16} /> : <Activity size={16} />}
+                    {isStatusEntry ? <OkIcon size={14} /> : isCustomerMessage ? <PessoaIcon size={14} /> : <MensagemIcon size={14} />}
+                  </span>
+
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+                      <span className="text-[15px] font-semibold">{isStatusEntry ? entry.title : entry.sender}</span>
+                      <span className="text-[14px] text-sv-tinta-2 tabular-nums">
+                        {entry.time ? formatDateTimeSafe(entry.time) : 'Data não registrada'}
+                      </span>
                     </div>
 
-                    <div
-                      className={`w-full md:w-[calc(50%-2.5rem)] border px-4 py-3.5 rounded-xl shadow-sm ${
-                        isStatusEntry
-                          ? 'bg-roman-primary/5 border-roman-primary/25 text-left'
-                          : isCustomerMessage
-                            ? 'bg-roman-primary/5 border-roman-primary/20 text-right'
-                            : 'bg-roman-surface border-roman-border text-left'
-                      }`}
-                    >
-                      <div className={`flex items-center gap-3 mb-1 ${isCustomerMessage ? 'justify-end' : 'justify-between'}`}>
-                        <div className="font-serif font-medium text-roman-text-main">
-                          {isStatusEntry ? 'Status da OS' : entry.sender}
-                        </div>
-                        <div className="text-xs text-roman-text-sub font-serif italic">
-                          {entry.time ? formatDateTimeSafe(entry.time) : 'Data não registrada'}
-                        </div>
-                      </div>
-
-                      {isStatusEntry ? (
-                        <>
-                          <div className="inline-flex items-center rounded-full border border-roman-primary/30 bg-roman-primary/10 px-2 py-0.5 text-xs font-medium text-roman-primary">
-                            {entry.title}
-                          </div>
-                          <div className="mt-2 text-sm text-roman-text-sub leading-relaxed">{entry.description}</div>
-                        </>
-                      ) : (
-                        <div className="text-sm text-roman-text-main leading-relaxed">{entry.description}</div>
-                      )}
-                    </div>
+                    {isStatusEntry ? (
+                      <p className="mt-0.5 text-[15px] text-sv-tinta-2">{entry.description}</p>
+                    ) : (
+                      <p className="mt-1.5 break-words rounded-[3px] border border-sv-regua bg-sv-placa px-3 py-2 text-[15px] leading-relaxed">
+                        {entry.description}
+                      </p>
+                    )}
                   </div>
-                );
-              })}
-
-              {timelineEntries.length === 0 && (
-                <div className="rounded-xl border border-roman-border bg-roman-surface px-4 py-3 text-sm text-roman-text-sub">
-                  Ainda não há atualizações públicas disponíveis na linha do tempo.
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
+                </li>
+              );
+            })}
+          </ol>
+        )}
+      </section>
+    </PaginaPublica>
   );
 }

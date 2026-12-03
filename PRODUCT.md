@@ -46,8 +46,9 @@ Sucesso, nas palavras do dono, para o redesenho de dezembro de 2026: **achar a O
 
 ## Brand Commitments
 
-- Nome **Serv3**, apresentado como "Serv3 — Grupo Christus". Logo em `public/logo-serv3.svg` e selo em `public/serv3-selo.svg` são fixos.
-- Fora o logo e o nome, a identidade visual é livre para o redesenho (decisão do dono, 02/12/2026). Não há manual de marca do Grupo Christus a seguir.
+- Nome **Serv3**, apresentado como "Serv3, Grupo Christus".
+- **Logo (aprovado pelo dono em 02/12/2026, substitui o logo dourado):** "SERV" em Barlow Condensed ExtraBold + o **3 numa placa de sinalização amarela** (borda simples, cantos de placa). No código é texto e CSS, o componente `src/components/sv/Marca.tsx`; o símbolo sozinho (a placa com o 3) é `public/serv3-placa.svg`, também o favicon. Não vai sobre fundo amarelo.
+- Fora o nome, a identidade visual é livre para o redesenho (decisão do dono, 02/12/2026). Não há manual de marca do Grupo Christus a seguir.
 
 ## Evidence on Hand
 

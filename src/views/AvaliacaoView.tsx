@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { CheckCircle } from 'lucide-react';
+import { OkCirculoIcon } from '../components/icons/src';
+import { Aviso, EstadoCarregando, PaginaPublica } from '../components/sv/PaginaPublica';
 import { buscarAvaliacaoPeloLink, enviarAvaliacaoPeloLink, type AvaliacaoPeloLink } from '../services/ticketsApi';
 import { FormularioDeAvaliacao, type AvaliacaoEnviada } from './avaliacao/FormularioDeAvaliacao';
 
@@ -53,56 +54,51 @@ export default function AvaliacaoView({ token }: { token: string }) {
   };
 
   return (
-    <div className="min-h-screen bg-roman-bg px-4 py-10">
-      <div className="mx-auto w-full max-w-lg">
-        <div className="mb-6 flex items-center gap-3">
-          <span className="inline-flex rounded-xl bg-roman-sidebar p-2">
-            <img src="/serv3-selo.svg" alt="Serv3" className="h-7 w-7" />
-          </span>
-          <span className="font-serif text-lg text-roman-text-main">Avaliação do serviço</span>
-        </div>
+    <PaginaPublica>
+      <h1 className="text-[28px] font-semibold leading-tight">Avaliação do serviço</h1>
 
-        {carregando && <p className="text-roman-text-sub">Abrindo a avaliação…</p>}
+      {carregando && <EstadoCarregando titulo="Abrindo a avaliação…" />}
 
-        {!carregando && erro && !dados && (
-          <div className="rounded-xl border border-roman-border bg-roman-surface p-5">
-            <h1 className="text-lg font-medium text-roman-text-main">Não deu para abrir</h1>
-            <p className="mt-2 text-sm text-roman-text-sub">{erro}</p>
-          </div>
-        )}
+      {!carregando && erro && !dados && (
+        <Aviso tom="erro" titulo="Não deu para abrir" className="mt-6">
+          {erro}
+        </Aviso>
+      )}
 
-        {dados && (
-          <section aria-labelledby="titulo-avaliacao" className="rounded-xl border border-roman-border bg-roman-surface p-5">
-            <div className="text-xs text-roman-text-sub">
+      {dados && (
+        <section aria-labelledby="titulo-avaliacao" className="mt-5">
+          {/* A OS em placa: só número, sede e assunto. Nada de histórico ou solicitante. */}
+          <div className="rounded-[3px] border-2 border-sv-regua-forte bg-sv-placa px-4 py-3">
+            <h2 id="titulo-avaliacao" className="text-[19px] font-semibold leading-snug">
+              {dados.subject || 'Ordem de serviço'}
+            </h2>
+            <p className="mt-0.5 text-[14px] text-sv-tinta-2 tabular-nums">
               {dados.id}
               {dados.sede ? ` · ${dados.sede}` : ''}
-            </div>
-            <h1 id="titulo-avaliacao" className="mt-1 text-xl font-serif text-roman-text-main">
-              {dados.subject || 'Ordem de serviço'}
-            </h1>
+            </p>
+          </div>
 
-            {enviada ? (
-              <div className="mt-4 flex items-start gap-2 text-sm text-roman-text-main">
-                <CheckCircle size={18} className="mt-0.5 shrink-0 text-roman-success" />
-                <p>Obrigado! Sua avaliação foi registrada e já chegou à equipe.</p>
-              </div>
-            ) : dados.avaliada ? (
-              <p className="mt-4 text-sm text-roman-text-sub">Este serviço já foi avaliado. Obrigado.</p>
-            ) : !dados.podeAvaliar ? (
-              <p className="mt-4 text-sm text-roman-text-sub">
-                {/* Reaberta, a OS perde o link (vira "não encontrado"); com o link vivo e
-                    não encerrada, só sobra Cancelada. */}
-                {dados.encerrada ? 'Este serviço não pode ser avaliado.' : 'Esta OS foi cancelada e não pode ser avaliada.'}
-              </p>
-            ) : (
-              <>
-                <p className="mt-2 text-sm text-roman-text-sub">O serviço foi concluído. Conte como foi — leva menos de um minuto.</p>
-                <FormularioDeAvaliacao aoEnviar={enviar} />
-              </>
-            )}
-          </section>
-        )}
-      </div>
-    </div>
+          {enviada ? (
+            <Aviso tom="sucesso" titulo="Obrigado! Sua avaliação foi registrada e já chegou à equipe." className="mt-6" />
+          ) : dados.avaliada ? (
+            <p className="mt-6 flex items-start gap-2 text-[16px]">
+              <OkCirculoIcon size={20} className="mt-0.5 shrink-0 text-sv-verde" />
+              Este serviço já foi avaliado. Obrigado.
+            </p>
+          ) : !dados.podeAvaliar ? (
+            <p className="mt-6 text-[16px] text-sv-tinta-2">
+              {/* Reaberta, a OS perde o link (vira "não encontrado"); com o link vivo e
+                  não encerrada, só sobra Cancelada. */}
+              {dados.encerrada ? 'Este serviço não pode ser avaliado.' : 'Esta OS foi cancelada e não pode ser avaliada.'}
+            </p>
+          ) : (
+            <>
+              <p className="mt-5 text-[16px] text-sv-tinta-2">O serviço foi concluído. Conte como foi, leva menos de um minuto.</p>
+              <FormularioDeAvaliacao aoEnviar={enviar} />
+            </>
+          )}
+        </section>
+      )}
+    </PaginaPublica>
   );
 }

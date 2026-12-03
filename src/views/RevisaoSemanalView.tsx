@@ -1,4 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
+import { AtualizarIcon, CarregandoIcon, RelogioIcon } from '../components/icons/src';
+import { Aviso, EstadoCarregando, PaginaPublica } from '../components/sv/PaginaPublica';
+import { Placa } from '../components/sv/Placa';
+import { botaoApoio, foco } from '../components/sv/estilos';
 
 /**
  * A REVISÃO SEMANAL — a página do fechamento assistido.
@@ -83,83 +87,91 @@ export default function RevisaoSemanalView({ token }: { token: string }) {
   const pendentes = ordens.filter(o => !o.encerradaAqui && !o.adiadaAte);
 
   return (
-    <div className="min-h-screen bg-roman-bg px-4 py-10">
-      <div className="mx-auto w-full max-w-2xl">
-        <div className="mb-6 text-[11px] font-semibold uppercase tracking-[0.2em] text-roman-text-sub">Serv3</div>
+    <PaginaPublica largura="media">
+      {carregando && <EstadoCarregando titulo="Abrindo a revisão…" />}
 
-        {carregando && <p className="text-roman-text-sub">Abrindo a revisão…</p>}
+      {!carregando && erro && ordens.length === 0 && (
+        <>
+          <h1 className="text-[28px] font-semibold leading-tight">Revisão semanal</h1>
+          <Aviso tom="erro" titulo="Não deu para abrir" className="mt-6">
+            {erro}
+          </Aviso>
+        </>
+      )}
 
-        {!carregando && erro && ordens.length === 0 && (
-          <div className="rounded-lg border border-roman-border bg-roman-surface p-5">
-            <h1 className="text-lg font-semibold text-roman-text">Não deu para abrir</h1>
-            <p className="mt-2 text-sm text-roman-text-sub">{erro}</p>
-          </div>
-        )}
+      {ordens.length > 0 && (
+        <>
+          <h1 className="text-[28px] font-semibold leading-tight tabular-nums">
+            {pendentes.length > 0
+              ? `${pendentes.length} ${pendentes.length === 1 ? 'OS parada' : 'OS paradas'} há mais de 30 dias`
+              : 'Tudo revisado. Obrigado.'}
+          </h1>
+          <p className="mt-1.5 text-[16px] text-sv-tinta-2">
+            {gestora?.nome ? `${gestora.nome}, n` : 'N'}ada é encerrado sem você dizer.
+          </p>
 
-        {ordens.length > 0 && (
-          <div className="rounded-lg border border-roman-border bg-roman-surface p-5">
-            <h1 className="text-xl font-semibold text-roman-text">
-              {pendentes.length > 0
-                ? `${pendentes.length} ${pendentes.length === 1 ? 'OS parada' : 'OS paradas'} há mais de 30 dias`
-                : 'Tudo revisado. Obrigado.'}
-            </h1>
-            <p className="mt-1 text-sm text-roman-text-sub">
-              {gestora?.nome ? `${gestora.nome}, n` : 'N'}ada é encerrado sem você dizer.
-            </p>
-
-            <div className="mt-6 divide-y divide-roman-border">
-              {ordens.map(ordem => (
-                <div key={ordem.id} className="py-4">
-                  <div className="flex flex-wrap items-baseline gap-x-2">
-                    <span className="font-semibold text-roman-text">{ordem.id}</span>
-                    <span className="text-xs text-roman-text-sub">
-                      {[ordem.sede, ordem.dias !== null && `parada há ${ordem.dias} dias`].filter(Boolean).join(' · ')}
-                    </span>
-                  </div>
-                  <p className="mt-1 text-sm text-roman-text">{ordem.assunto}</p>
-
-                  {ordem.encerradaAqui ? (
-                    <div className="mt-3 flex flex-wrap items-center gap-3">
-                      <span className="text-sm font-medium text-roman-text-sub">Encerrada.</span>
-                      {ordem.podeDesfazer && (
-                        <button
-                          type="button"
-                          disabled={Boolean(enviando)}
-                          onClick={() => responder(ordem.id, 'desfazer')}
-                          className="rounded-lg border border-roman-border bg-roman-bg px-3 py-2 text-sm font-semibold text-roman-text transition-colors hover:border-roman-primary disabled:opacity-60"
-                        >
-                          {enviando === `${ordem.id}:desfazer` ? 'Reabrindo…' : 'Desfazer'}
-                        </button>
-                      )}
-                    </div>
-                  ) : ordem.adiadaAte ? (
-                    <p className="mt-3 text-sm text-roman-text-sub">Volta a aparecer daqui a 30 dias.</p>
-                  ) : (
-                    <div className="mt-3 flex flex-wrap gap-2">
-                      {RESPOSTAS.map(resposta => (
-                        <button
-                          key={resposta.id}
-                          type="button"
-                          disabled={Boolean(enviando)}
-                          onClick={() => responder(ordem.id, resposta.id)}
-                          className="flex flex-col items-start rounded-lg border border-roman-border bg-roman-bg px-3 py-2 text-left transition-colors hover:border-roman-primary disabled:opacity-60"
-                        >
-                          <span className="text-sm font-semibold text-roman-text">
-                            {enviando === `${ordem.id}:${resposta.id}` ? 'Registrando…' : resposta.rotulo}
-                          </span>
-                          <span className="text-xs text-roman-text-sub">{resposta.ajuda}</span>
-                        </button>
-                      ))}
-                    </div>
+          <ul className="mt-6 divide-y divide-sv-regua border-y border-sv-regua">
+            {ordens.map(ordem => (
+              <li key={ordem.id} className="py-4">
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+                  <span className="text-[17px] font-semibold tabular-nums">{ordem.id}</span>
+                  {ordem.sede && <span className="text-[15px] text-sv-tinta-2">{ordem.sede}</span>}
+                  {/* Amarelo é "sem andamento" na Sinalização: é exatamente o que a OS é aqui. */}
+                  {ordem.dias !== null && !ordem.encerradaAqui && (
+                    <Placa tom="amarelo" className="tabular-nums">parada há {ordem.dias} dias</Placa>
                   )}
+                  {ordem.encerradaAqui && <Placa tom="verde">Encerrada</Placa>}
                 </div>
-              ))}
-            </div>
+                <p className="mt-1 text-[16px]">{ordem.assunto}</p>
 
-            {erro && <p className="mt-4 text-sm text-roman-danger">{erro}</p>}
-          </div>
-        )}
-      </div>
-    </div>
+                {ordem.encerradaAqui ? (
+                  ordem.podeDesfazer && (
+                    <button
+                      type="button"
+                      disabled={Boolean(enviando)}
+                      onClick={() => responder(ordem.id, 'desfazer')}
+                      className={`${botaoApoio} mt-3`}
+                    >
+                      {enviando === `${ordem.id}:desfazer` ? (
+                        <>
+                          <CarregandoIcon size={18} className="animate-spin" /> Reabrindo…
+                        </>
+                      ) : (
+                        <>
+                          <AtualizarIcon size={18} /> Desfazer
+                        </>
+                      )}
+                    </button>
+                  )
+                ) : ordem.adiadaAte ? (
+                  <p className="mt-3 flex items-center gap-2 text-[15px] text-sv-tinta-2">
+                    <RelogioIcon size={18} className="shrink-0" /> Volta a aparecer daqui a 30 dias.
+                  </p>
+                ) : (
+                  <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-3">
+                    {RESPOSTAS.map(resposta => (
+                      <button
+                        key={resposta.id}
+                        type="button"
+                        disabled={Boolean(enviando)}
+                        onClick={() => responder(ordem.id, resposta.id)}
+                        className={`flex min-h-11 items-baseline justify-between gap-2 rounded-[3px] border-2 border-sv-regua-forte bg-sv-placa px-3 py-2 text-left hover:bg-sv-chao active:translate-y-px disabled:cursor-not-allowed disabled:opacity-45 disabled:hover:bg-sv-placa sm:flex-col sm:items-start sm:justify-start sm:gap-0 ${foco}`}
+                      >
+                        <span className="text-[15px] font-semibold text-sv-tinta">
+                          {enviando === `${ordem.id}:${resposta.id}` ? 'Registrando…' : resposta.rotulo}
+                        </span>
+                        <span className="text-[14px] text-sv-tinta-2">{resposta.ajuda}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </li>
+            ))}
+          </ul>
+
+          {erro && <Aviso tom="erro" titulo={erro} className="mt-4" />}
+        </>
+      )}
+    </PaginaPublica>
   );
 }

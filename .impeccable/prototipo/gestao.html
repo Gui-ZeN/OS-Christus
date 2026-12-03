@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Gestão de OS · Serv3 (protótipo v2)</title>
+<link rel="icon" href="favicon-serv3.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Condensed:wght@500;600;700;800&display=swap" rel="stylesheet">
 <style>
@@ -40,7 +41,10 @@
   .app { display: grid; grid-template-rows: 52px auto 1fr 30px; height: 100vh; }
 
   .topo { display: flex; align-items: center; gap: 22px; padding: 0 18px; background: var(--topo); color: var(--topo-tinta); }
-  .topo img { height: 26px; }
+  /* O logo: SERV + o 3 numa placa amarela. Texto e CSS, não imagem: nítido em qualquer
+     tamanho e acompanha o tema. O espaço do V até a placa é o mesmo entre as letras. */
+  .marca { display: inline-flex; align-items: center; gap: .06em; font: 800 26px/1 "Barlow Condensed", sans-serif; letter-spacing: .02em; color: var(--topo-tinta); user-select: none; }
+  .marca-placa { display: inline-flex; align-items: center; justify-content: center; height: 1.08em; min-width: .9em; padding: 0 .16em; background: var(--amarelo); color: var(--sobre-amarelo); border: 2px solid var(--sobre-amarelo); border-radius: 3px; }
   .busca { flex: 1; max-width: 600px; display: flex; align-items: center; gap: 10px; background: var(--chao); color: var(--tinta); border-radius: 3px; padding: 0 12px; height: 34px; }
   .busca input { flex: 1; border: 0; background: transparent; outline: none; font-size: 15px; }
   .busca input::placeholder { color: var(--tinta-3); }
@@ -234,7 +238,7 @@
 <body>
 <div class="app">
   <header class="topo">
-    <img src="logo-serv3.svg" alt="Serv3 — Grupo Christus">
+    <span class="marca" role="img" aria-label="Serv3, Grupo Christus">SERV<span class="marca-placa">3</span></span>
     <label class="busca"><svg class="ic" aria-hidden="true"><use href="sprite.svg#buscar"/></svg><input id="busca" type="search" placeholder="Buscar em todas as OS: número, assunto, sede, solicitante, responsável…" autocomplete="off" aria-label="Buscar OS"><kbd>CTRL K</kbd></label>
     <nav class="nav" aria-label="Telas"><a href="#" aria-current="page">Gestão</a><a href="#">Financeiro</a><a href="#">Indicadores</a></nav>
     <div class="topo-dir"><button class="botao-topo" id="tema" type="button"><svg class="ic" aria-hidden="true"><use href="sprite.svg#lua"/></svg><span>Escuro</span></button></div>

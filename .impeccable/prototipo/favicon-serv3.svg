@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" role="img" aria-label="Serv3">
+  <!-- A placa do logo: amarelo de sinalização, borda simples e cantos de placa.
+       O 3 é desenhado em traço reto, topo chato e pontas cortadas, como algarismo de placa. -->
+  <rect x="1.5" y="1.5" width="29" height="29" rx="2.5" fill="#FFC400" stroke="#15171A" stroke-width="3"/>
+  <path d="M10.5 8.5H21L15.6 14.6C19.3 14.6 21.8 16.9 21.8 20.1C21.8 23.4 19.2 25.6 15.9 25.6C13.3 25.6 11.3 24.4 10.3 22.4"
+        fill="none" stroke="#15171A" stroke-width="3.6" stroke-linecap="butt" stroke-linejoin="miter"/>
+</svg>
