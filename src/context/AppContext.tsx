@@ -51,6 +51,7 @@ interface AppContextType {
   refreshTickets: (options?: { silent?: boolean }) => Promise<void>;
   updateTicket: (id: string, updates: Partial<Ticket>, options?: TicketUpdateOptions) => Promise<boolean>;
   mergeTicketHistoryPage: (id: string, history: Ticket['history'], nextCursor: string | null) => void;
+  aplicarOsDaAcao: (ticket: Ticket) => void;
   addTicket: (ticket: Ticket, files?: File[]) => Promise<Ticket>;
   currentUser: DirectoryUser | null;
   currentUserEmail: string;
@@ -611,6 +612,28 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }));
   }, []);
 
+  /**
+   * A OS como uma AÇÃO a devolveu (F2.0b, 03/12/2026): já gravada, sem otimista a reverter.
+   * Junta o histórico por id com o da tela — as páginas antigas já carregadas não vêm na
+   * resposta — e protege a versão nova contra um poll que saiu ANTES da ação e volta
+   * DEPOIS: sem isso a etapa "voltava" até o poll seguinte, o defeito que
+   * `confirmPendingTicketUpdate` resolve para o PATCH. A proteção também substitui a de um
+   * PATCH anterior da mesma OS (a nota gravada antes da troca), que traz a etapa velha.
+   */
+  const aplicarOsDaAcao = (ticket: Ticket) => {
+    setAllTickets(prev => prev.map(atual => {
+      if (atual.id !== ticket.id) return atual;
+      const juntada = mergeTicketHistory(atual, ticket);
+      // ⚠️ EFEITO COLATERAL DENTRO DO UPDATER, DE PROPÓSITO. A proteção precisa da versão
+      // JUNTADA (com as páginas de histórico da tela), e só aqui se lê a lista atual: quem
+      // chama tem na closure a lista de antes da ação. É idempotente — o StrictMode rodar
+      // o updater duas vezes só regrava o mesmo valor. A saída seria um ref com a lista.
+      registerPendingTicketUpdate(ticket.id, juntada);
+      confirmPendingTicketUpdate(ticket.id);
+      return juntada;
+    }));
+  };
+
   useEffect(() => {
     if (currentView !== 'inbox' || !activeTicketId) return;
     const ticket = allTickets.find(item => item.id === activeTicketId);
@@ -846,6 +869,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         refreshTickets,
         updateTicket,
         mergeTicketHistoryPage,
+        aplicarOsDaAcao,
         addTicket,
         currentUser,
         currentUserEmail,

@@ -60,6 +60,17 @@ const SENTINELAS = {
 
 const S = SENTINELAS;
 
+// F2.0b: quem cancelou e o motivo digitado (até dado de saúde), em linhas antigas sem
+// `visibility`. A página mostra que a OS foi cancelada — e só isso.
+const NOME_LEGADO = 'Fulano Sentinela (Gestor)';
+const MOTIVOS_LEGADOS = ['SENTINELA-MOTIVO-BRIGA fornecedor brigou com a coordenação', 'SENTINELA-MOTIVO-SAUDE atestado do técnico'];
+const LEGADAS = [
+  { id: 'h-legado-cancelada', type: 'system', sender: NOME_LEGADO, time: dias(-3),
+    text: `OS cancelada por ${NOME_LEGADO}. Motivo: ${MOTIVOS_LEGADOS[0]}.` },
+  { id: 'h-legado-status', type: 'system', sender: NOME_LEGADO, time: dias(-3),
+    text: `Status atualizado de "Em andamento" para "Cancelada". Motivo: ${MOTIVOS_LEGADOS[1]}` },
+];
+
 async function limpar() {
   const ref = db.collection('tickets').doc(ID);
   for (const col of ['contracts', 'payments', 'measurements']) {
@@ -114,6 +125,9 @@ async function semear() {
         text: S['nota interna do histórico'],
         visibility: 'internal',
       },
+      // ⚠️ F2.0b (seguranca): linhas ANTIGAS, sem `visibility`, como a Caixa e o servidor
+      // gravavam. O marcador as torna públicas; o motivo e o nome não podem ir junto.
+      ...LEGADAS,
     ],
   });
 
@@ -149,6 +163,16 @@ async function main() {
   check('a sede chega', json.ticket.sede === 'DL');
   const publica = (json.ticket.history || []).some(h => String(h.text || '').includes('Abri o chamado'));
   check('a mensagem PÚBLICA do histórico chega', publica, `${(json.ticket.history || []).length} entradas`);
+
+  // ── F2.0b: as linhas antigas de cancelamento saem cortadas — sem motivo, sem nome.
+  const textos = (json.ticket.history || []).map(h => h.text);
+  check('linha antiga de cancelamento: o acompanhamento mostra "OS cancelada."',
+    textos.filter(x => x === 'OS cancelada.').length === 1
+    && textos.includes('Status atualizado de "Em andamento" para "Cancelada".'), JSON.stringify(textos));
+  const inteiroDoHistorico = JSON.stringify(json);
+  check('linha antiga de cancelamento: nem o nome de quem cancelou nem o motivo aparecem',
+    !inteiroDoHistorico.includes('Fulano Sentinela') && MOTIVOS_LEGADOS.every(m => !inteiroDoHistorico.includes(m.split(' ')[0]))
+    && !/atestado|brigou/i.test(inteiroDoHistorico), JSON.stringify((json.ticket.history || []).map(h => [h.sender, h.text])));
 
   // ── O QUE NÃO PODE APARECER, uma sentinela por vez.
   const inteiro = JSON.stringify(json);

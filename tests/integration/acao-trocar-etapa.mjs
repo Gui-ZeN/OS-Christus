@@ -32,11 +32,17 @@ initializeApp({ projectId: 'os-christus' });
 const db = getFirestore();
 const { default: tickets } = await import('../../api/tickets.js');
 const { ticketHistoryEntryRef } = await import('../../api/_lib/tickets.js');
+// F2.0b: a tabela de códigos que a tela usa. `= {}` para a suíte rodar (e falhar) sem ela.
+const { CODIGOS_DE_RECUSA_DA_ACAO: CODIGOS = {} } = await import('../../api/_lib/acoesDaOs.js');
+const { montarAvisoAoSolicitante } = await import('../../api/_lib/avisoDeEtapa.js');
+const { buildTicketEmailTemplate } = await import('../../api/_lib/emailTemplates.js');
 
 // ⚠️ Sem a rota, todo POST cai na criação de OS, que responde 400 "ticket é obrigatório." —
 // o mesmo 400 que os casos de recusa esperam. Rodado contra o código de antes da F2.0, 63
 // das 100 verificações passavam assim. A última verificação conta essas respostas.
 const respostasDaCriacao = [];
+// F2.0b: TODA recusa de `?route=acao` desta suíte, para conferir o `codigo` de cada uma.
+const recusasDaAcao = [];
 function chamar(handler, { method, query = {}, token, body }) {
   const req = { method, query, headers: token ? { authorization: `Bearer ${token}` } : {}, body };
   return new Promise((resolve, reject) => {
@@ -47,6 +53,7 @@ function chamar(handler, { method, query = {}, token, body }) {
         let json = payload;
         try { json = JSON.parse(payload); } catch { /* corpo não-JSON fica como veio */ }
         if (query.route === 'acao' && json?.error === 'ticket é obrigatório.') respostasDaCriacao.push(json);
+        if (query.route === 'acao' && json?.ok === false) recusasDaAcao.push({ status: res.statusCode, json });
         resolve({ status: res.statusCode, json });
       },
     };
@@ -77,7 +84,7 @@ async function contaComPapel(role) {
 }
 
 const dias = d => Timestamp.fromDate(new Date(Date.now() + d * 86_400_000));
-const OS = Array.from({ length: 16 }, (_, i) => `OS-9937${String(i).padStart(2, '0')}`);
+const OS = Array.from({ length: 19 }, (_, i) => `OS-9937${String(i).padStart(2, '0')}`);
 const ler = async id => (await db.collection('tickets').doc(id).get()).data();
 const historico = async id => (await db.collection('tickets').doc(id).collection('historyEntries').get()).docs.map(d => d.data());
 const outbox = async id => (await db.collection('emailOutbox').where('ticketId', '==', id).get()).docs.map(d => d.data());
@@ -123,7 +130,7 @@ await db.collection('serviceCatalog').doc('forro-pvc').set({ name: 'Forro PVC', 
 
 await limpar();
 for (const id of OS) await semear(id);
-const [A, B, C, D, E, F, G, H, I, J, K, L, M, N, O, P] = OS;
+const [A, B, C, D, E, F, G, H, I, J, K, L, M, N, O, P, Q, R, S] = OS;
 
 const admin = await login('admin@test.local');
 const gestor = await login('gestor.e2e@test.local');
@@ -325,8 +332,11 @@ check('duas chamadas simultâneas, mesma chave: um efeito', (await outbox(J)).le
 await semear(L, { status: 'Em andamento' });
 const [rp, ra] = await Promise.all([patch(gestor, { id: L, updates: { status: 'Cancelada' } }), trocar(gestor, L, { etapa: 'Concluída' })]);
 const fim = await ler(L);
-check('corrida PATCH × ação: estado final coerente, no máximo um aviso válido',
-  ['Encerrada', 'Cancelada'].includes(fim.status) && (await outbox(L)).filter(i => i.etapa === fim.status).length <= 1, `${rp.status}/${ra.status} ${fim.status}`);
+// F2.0b: o PATCH só troca a etapa no Aceitar — leia antes ou depois da ação, "Cancelada" é
+// recusada. Era "estado final coerente" quando o PATCH ainda podia vencer a corrida.
+check('corrida PATCH × ação: o PATCH (Cancelada) é recusado com use-a-acao, a ação vale, um aviso',
+  rp.status === 409 && rp.json?.codigo === 'use-a-acao' && ra.status === 200 && fim.status === 'Encerrada'
+  && (await outbox(L)).filter(i => i.etapa === fim.status).length === 1, `${rp.status}/${ra.status} ${fim.status}`);
 await semear(L, { status: 'Aguardando Parecer Técnico', macroServiceId: null, serviceCatalogId: null });
 r = await patch(gestor, { id: L, updates: { status: 'Aguardando Orçamento' } });
 check('(decisão c) PATCH não burla a trava de classificação', r.status === 409 && (await ler(L)).status === 'Aguardando Parecer Técnico', `HTTP ${r.status}`);
@@ -406,13 +416,24 @@ const recusas = (await auditoria(D)).filter(a => a.action === 'tickets.acao.reje
 check('recusa por motivo ausente é auditada', r.status === 400 && recusas.some(a => a.before?.motivo === 'motivo-ausente' && a.before?.chave?.startsWith('etapa-')));
 const doEscopo = (await auditoria(OS[2])).filter(a => a.action === 'tickets.acao.rejected' && a.before?.motivo === 'fora-do-escopo');
 check('recusa por escopo fica registrada no servidor (a resposta é a de inexistente)', doEscopo.length >= 1, `${doEscopo.length}`);
-// R5 + item 4: o motivo do cancelamento vai em CAMPO no item da outbox, não relido do histórico.
+// ⚠️ F2.0b (decisão do dono, 03/12): o motivo do cancelamento é INTERNO. Era o contrário
+// ("item da outbox leva o motivo em campo"), e o texto digitado virava a intro do e-mail.
+const SENSIVEL = 'o fornecedor X cobrou R$ 12.480 e brigou com a coordenação';
 await semear(E, { status: 'Em andamento' });
-r = await trocar(gestor, E, { etapa: 'Cancelada', motivo: 'obra suspensa, ver https://evil.example/x' });
-const itemDoCancelamento = (await outbox(E))[0];
+r = await trocar(gestor, E, { etapa: 'Cancelada', motivo: SENSIVEL, avisar: true });
+const itensDoCancelamento = await outbox(E);
+const itemDoCancelamento = itensDoCancelamento[0];
 const entradaDoCancelamento = (await historico(E)).find(h => h.acao?.tipo === 'trocar-etapa');
-check('cancelar: item da outbox leva o motivo em campo', r.status === 200 && itemDoCancelamento?.motivo === 'obra suspensa, ver https://evil.example/x' && itemDoCancelamento?.etapa === 'Cancelada');
-check('cancelar: entrada interna, com o motivo em campo próprio', entradaDoCancelamento?.visibility === 'internal' && entradaDoCancelamento?.motivo === 'obra suspensa, ver https://evil.example/x');
+check('cancelar com aviso: o item da outbox NÃO leva o motivo em campo nenhum', r.status === 200 && itensDoCancelamento.length === 1
+  && itemDoCancelamento?.etapa === 'Cancelada' && !('motivo' in itemDoCancelamento) && !JSON.stringify(itemDoCancelamento).includes('12.480'),
+  JSON.stringify(Object.keys(itemDoCancelamento || {})));
+const emailDoCancelamento = montarAvisoAoSolicitante({ id: E, ...(await ler(E)) }, itemDoCancelamento, { baseUrl: 'https://serv3.teste' });
+const montado = buildTicketEmailTemplate({ trigger: emailDoCancelamento?.trigger, intro: emailDoCancelamento?.templateData.intro,
+  bodyText: emailDoCancelamento?.variables.message.body, ctaUrl: emailDoCancelamento?.templateData.ctaUrl });
+check('cancelar com aviso: nem o corpo montado nem o e-mail (html/texto) têm o motivo',
+  Boolean(emailDoCancelamento) && ![JSON.stringify(emailDoCancelamento), montado.html, montado.text].some(s => s.includes('12.480') || s.includes('fornecedor')),
+  emailDoCancelamento?.templateData.intro);
+check('cancelar: entrada interna, com o motivo em campo próprio', entradaDoCancelamento?.visibility === 'internal' && entradaDoCancelamento?.motivo === SENSIVEL);
 
 // ── 13. Classificação pelo DESTINO (decisão do dono, seguranca item 2)
 // De Orçamento em diante todo destino exige classificação válida, venha de onde vier.
@@ -442,28 +463,43 @@ for (const [desc, origem, destino, extra] of [
   r = await patch(gestor, { id: M, updates: { status: destino } });
   check(`PATCH ${desc} sem classificação → 409, OS intacta`, r.status === 409 && await intacta(M, antes), `HTTP ${r.status}`);
 }
-await semear(M, { status: 'Nova OS', macroServiceId: null, serviceCatalogId: null });
-r = await patch(gestor, { id: M, updates: { status: 'Cancelada' } });
-check('PATCH Nova OS → Cancelada sem classificação → 200', r.status === 200 && (await ler(M)).status === 'Cancelada', `HTTP ${r.status}`);
+// ⚠️ F2.0b (ressalva A do seguranca): era "PATCH Nova OS → Cancelada → 200". O PATCH não
+// cancela mais — cancelar pede motivo, e só a ação o exige.
+for (const origem of ['Nova OS', 'Em andamento']) {
+  await semear(M, { status: origem, macroServiceId: null, serviceCatalogId: null });
+  antes = await foto(M);
+  r = await patch(gestor, { id: M, updates: { status: 'Cancelada' } });
+  check(`PATCH ${origem} → Cancelada → 409 use-a-acao, OS intacta`, r.status === 409 && r.json?.codigo === 'use-a-acao'
+    && r.json?.error === 'Troque a etapa pela ação da OS.' && await intacta(M, antes), `HTTP ${r.status} ${r.json?.codigo}`);
+}
+check('a recusa use-a-acao fica auditada, com de/para', (await auditoria(M)).some(a => a.action === 'tickets.update.rejected'
+  && a.before?.motivo === 'use-a-acao' && a.before?.detalhe === 'Em andamento -> Cancelada'));
 
 // ── 14. O efeito do caminho feliz, comparado ao PATCH (sonda P1 do auditor)
+// ⚠️ F2.0b: a comparação com o PATCH é no ACEITAR (Nova OS → Em análise), a única troca que
+// ele ainda faz; era no encerramento. O encerramento segue conferido só pela ação (M).
 await semear(M, { status: 'Em andamento' });
-await semear(N, { status: 'Em andamento' });
+await semear(Q, { status: 'Nova OS' });
+await semear(N, { status: 'Nova OS' });
 const kFeliz = chave();
 const rAcao = await trocar(gestor, M, { etapa: 'Concluída' }, kFeliz);
-const rPatch = await patch(gestor, { id: N, updates: { status: 'Encerrada' } });
-const dAcao = await ler(M), dPatch = await ler(N);
+const rAceiteAcao = await trocar(gestor, Q, { etapa: 'Em análise' });
+const rPatch = await patch(gestor, { id: N, updates: { status: 'Aguardando Parecer Técnico' } });
+const dAcao = await ler(M), dAceiteAcao = await ler(Q), dPatch = await ler(N);
 const CAMPOS_DA_TRANSICAO = ['status', 'stageEnteredAt', 'closedAt', 'closedRegisteredAt', 'etapaRegistradaEm', 'marcos', 'marcosSemData', 'avisoDeEtapaAgendadoAte', 'fechamentoAvisadoEm', 'operationalAttention'];
 const presentes = d => CAMPOS_DA_TRANSICAO.filter(c => d[c] !== undefined).join(',');
-check('caminho feliz: ação e PATCH gravam os mesmos campos', rAcao.status === 200 && rPatch.status === 200 && presentes(dAcao) === presentes(dPatch), `ação=${presentes(dAcao)} | patch=${presentes(dPatch)}`);
+check('caminho feliz (Aceitar): ação e PATCH gravam os mesmos campos', rAcao.status === 200 && rAceiteAcao.status === 200 && rPatch.status === 200
+  && dPatch.status === 'Aguardando Parecer Técnico' && presentes(dAceiteAcao) === presentes(dPatch), `ação=${presentes(dAceiteAcao)} | patch=${presentes(dPatch)}`);
 check('caminho feliz: marcos.Encerrada = closedAt = stageEnteredAt', dAcao.marcos?.Encerrada?.toMillis() === dAcao.closedAt?.toMillis() && dAcao.closedAt?.toMillis() === dAcao.stageEnteredAt?.toMillis());
-check('caminho feliz: marcosSemData igual ao do PATCH', JSON.stringify(dAcao.marcosSemData) === JSON.stringify(dPatch.marcosSemData), `${JSON.stringify(dAcao.marcosSemData)} | ${JSON.stringify(dPatch.marcosSemData)}`);
+check('caminho feliz (Aceitar): marcosSemData igual ao do PATCH', JSON.stringify(dAceiteAcao.marcosSemData) === JSON.stringify(dPatch.marcosSemData), `${JSON.stringify(dAceiteAcao.marcosSemData)} | ${JSON.stringify(dPatch.marcosSemData)}`);
 const itensAcao = (await db.collection('emailOutbox').where('ticketId', '==', M).get()).docs;
+const itensAceiteAcao = (await db.collection('emailOutbox').where('ticketId', '==', Q).get()).docs;
 const itensPatch = (await db.collection('emailOutbox').where('ticketId', '==', N).get()).docs;
 const formaDoItem = docs => Object.keys(docs[0]?.data() || {}).sort().join(',');
 check('caminho feliz: um item na outbox, id OS__chave, ator do token', itensAcao.length === 1 && itensAcao[0].id === `${M}__${kFeliz}`
   && itensAcao[0].data().commandKey === kFeliz && itensAcao[0].data().ator?.role === 'Gestor' && itensAcao[0].data().etapa === 'Encerrada' && itensAcao[0].data().previousStatus === 'Em andamento', itensAcao.map(d => d.id).join());
-check('caminho feliz: o item tem a mesma forma do item do PATCH', itensPatch.length === 1 && formaDoItem(itensAcao) === formaDoItem(itensPatch), `${formaDoItem(itensAcao)} | ${formaDoItem(itensPatch)}`);
+check('caminho feliz (Aceitar): o item tem a mesma forma do item do PATCH', itensAceiteAcao.length === 1 && itensPatch.length === 1
+  && formaDoItem(itensAceiteAcao) === formaDoItem(itensPatch), `${formaDoItem(itensAceiteAcao)} | ${formaDoItem(itensPatch)}`);
 const entradasDaAcao = (await historico(M)).filter(h => h.acao);
 check('caminho feliz: uma entrada, id = chave, pública "OS encerrada.", também no embutido', entradasDaAcao.length === 1 && entradasDaAcao[0].id === kFeliz
   && entradasDaAcao[0].text === 'OS encerrada.' && entradasDaAcao[0].visibility === 'public' && (dAcao.history || []).some(h => h.id === kFeliz));
@@ -485,6 +521,168 @@ const finalP = await ler(P), avisosP = await outbox(P);
 check('Concluída × Cancelada com `de`: uma vence, a outra 409, um aviso da etapa final, uma entrada',
   duas.filter(x => x.status === 200).length === 1 && duas.filter(x => x.status === 409).length === 1 && avisosP.length === 1
   && avisosP[0].etapa === finalP.status && (await historico(P)).filter(h => h.acao).length === 1, `${duas.map(x => x.status)} ${finalP.status} avisos=${avisosP.length}`);
+
+// ── 16. F2.0b (back, 03/12/2026): o que a tela precisa antes de migrar do PATCH para a ação
+// 16a. Recusas que as seções acima não exercitam — para o código delas ser conferido abaixo.
+await semear(Q, { status: 'Em andamento' });
+await acao(gestor, { id: Q, acao: 'trocar-etapa', chave: chave(), dados: 'Concluída' });
+await trocar(gestor, Q, { etapa: 'Concluída', de: 'Em execuçã' });
+await semear(Q, { status: 'Em andamento', time: null, createdAt: null });
+await trocar(gestor, Q, { etapa: 'Concluída', data: iso(-1) });
+
+// 16b. Cancelar: UMA linha pública "OS cancelada." SEM o nome; motivo e autor ficam internos.
+await semear(Q, { status: 'Em andamento' });
+const kCancela = chave();
+r = await trocar(gestor, Q, { etapa: 'Cancelada', motivo: 'obra suspensa pela diretoria' }, kCancela);
+let hQ = await historico(Q);
+const publicasQ = hQ.filter(h => h.visibility === 'public');
+const internaQ = hQ.find(h => h.acao?.tipo === 'trocar-etapa');
+const nomeDoGestor = String(internaQ?.sender || '').replace(/\s*\(Gestor\)\s*$/, '').trim();
+check('cancelar (ação): exatamente uma entrada pública, "OS cancelada.", remetente Sistema',
+  r.status === 200 && publicasQ.length === 1 && publicasQ[0].text === 'OS cancelada.' && publicasQ[0].sender === 'Sistema' && !publicasQ[0].acao,
+  JSON.stringify(publicasQ.map(h => [h.text, h.sender])));
+check('cancelar (ação): o motivo e quem cancelou ficam na entrada INTERNA (id = chave)',
+  internaQ?.id === kCancela && internaQ?.visibility === 'internal' && internaQ?.motivo === 'obra suspensa pela diretoria' && /Gestor/.test(internaQ?.sender || '') && nomeDoGestor.length > 0,
+  JSON.stringify(internaQ && [internaQ.visibility, internaQ.sender]));
+const embutidoQ = (await ler(Q)).history || [];
+check('cancelar (ação): as duas entradas também no histórico embutido', ['OS cancelada.', internaQ?.text].every(t => embutidoQ.some(h => h.text === t)));
+pagina = await paginaPublica(Q);
+const historicoPublicoQ = pagina.json?.ticket?.history || [];
+check('cancelar (ação): o acompanhamento público mostra "OS cancelada." uma vez, sem o nome e sem o motivo',
+  pagina.status === 200 && historicoPublicoQ.filter(h => h.text === 'OS cancelada.').length === 1
+  && !JSON.stringify(pagina.json).includes(nomeDoGestor) && !JSON.stringify(pagina.json).includes('obra suspensa'),
+  `HTTP ${pagina.status} ${JSON.stringify(historicoPublicoQ.map(h => [h.text, h.sender]))}`);
+r = await trocar(gestor, Q, { etapa: 'Cancelada', motivo: 'obra suspensa pela diretoria' }, kCancela);
+hQ = await historico(Q);
+check('cancelar (ação): repetir a chave não duplica a linha pública', r.status === 200 && r.json?.repetida === true
+  && hQ.filter(h => h.text === 'OS cancelada.').length === 1, `HTTP ${r.status}`);
+// A linha pública tem id derivado da chave: entrada alheia nesse id é conflito, nunca sobrescrita.
+await semear(Q, { status: 'Em andamento' });
+const kPlantada = chave();
+await ticketHistoryEntryRef(db.collection('tickets').doc(Q), `${kPlantada}-publica`)
+  .set({ id: `${kPlantada}-publica`, ticketId: Q, type: 'internal', sender: 'Outro', text: 'ORIGINAL', time: new Date() });
+r = await trocar(gestor, Q, { etapa: 'Cancelada', motivo: 'x' }, kPlantada);
+check('cancelar (ação): id da linha pública já ocupado → 409 chave-em-uso, entrada intacta', r.status === 409 && r.json?.codigo === 'chave-em-uso'
+  && (await historico(Q)).find(h => h.id === `${kPlantada}-publica`)?.text === 'ORIGINAL' && (await ler(Q)).status === 'Em andamento', `HTTP ${r.status}`);
+
+// 16c. Reabrir para Em execução repõe `preliminaryActions.actualStartAt` (era a Caixa, no cliente).
+const ms = v => v?.toMillis?.() ?? null;
+await semear(R, { status: 'Encerrada', closedAt: dias(-1), preliminaryActions: { plannedStartAt: dias(-15), materialEta: dias(-16) } });
+r = await trocar(gestor, R, { etapa: 'Em execução', motivo: 'retrabalho' });
+let dR = await ler(R);
+check('reabrir (ação) sem actualStartAt: preenchido com a entrada na etapa, o resto preservado',
+  r.status === 200 && ms(dR.preliminaryActions?.actualStartAt) !== null && ms(dR.preliminaryActions?.actualStartAt) === ms(dR.stageEnteredAt)
+  && ms(dR.preliminaryActions?.plannedStartAt) !== null && ms(dR.preliminaryActions?.materialEta) !== null, JSON.stringify(dR.preliminaryActions));
+check('reabrir (ação): a resposta já traz o actualStartAt', Boolean(r.json?.ticket?.preliminaryActions?.actualStartAt), JSON.stringify(r.json?.ticket?.preliminaryActions));
+pagina = await paginaPublica(R);
+check('reabrir (ação): o acompanhamento público vê o início da execução', pagina.status === 200 && Boolean(pagina.json?.ticket?.preliminaryActions?.actualStartAt), `HTTP ${pagina.status}`);
+await semear(R, { status: 'Encerrada', closedAt: dias(-1) });
+r = await trocar(gestor, R, { etapa: 'Em execução', motivo: 'retrabalho' });
+dR = await ler(R);
+check('reabrir (ação) sem preliminaryActions nenhum: nasce com o actualStartAt', r.status === 200 && ms(dR.preliminaryActions?.actualStartAt) === ms(dR.stageEnteredAt), JSON.stringify(dR.preliminaryActions));
+await semear(S, { status: 'Encerrada', closedAt: dias(-1), preliminaryActions: { actualStartAt: dias(-10), plannedStartAt: dias(-12) } });
+const inicioAntigo = ms((await ler(S)).preliminaryActions.actualStartAt);
+r = await trocar(gestor, S, { etapa: 'Em execução', motivo: 'retrabalho' });
+check('reabrir (ação) com actualStartAt: mantido', r.status === 200 && ms((await ler(S)).preliminaryActions?.actualStartAt) === inicioAntigo, `HTTP ${r.status}`);
+// ⚠️ F2.0b (ressalva A do seguranca): reabrir pelo PATCH era "a MESMA regra preenche". O
+// PATCH não reabre mais — sem motivo, e descartando a avaliação. A regra continua em
+// `aplicarTransicaoDeEtapa`, mas só a ação chega a ela numa reabertura.
+await semear(R, { status: 'Encerrada', closedAt: dias(-1), preliminaryActions: { plannedStartAt: dias(-15) },
+  avaliacao: { nota: 1, resolveu: false, em: new Date() }, avaliacaoToken: 'b'.repeat(43) });
+antes = await foto(R);
+r = await patch(gestor, { id: R, updates: { status: 'Em andamento' } });
+dR = await ler(R);
+check('reabrir (PATCH) → 409 use-a-acao: OS intacta, avaliação e link preservados, sem actualStartAt',
+  r.status === 409 && r.json?.codigo === 'use-a-acao' && await intacta(R, antes) && dR.avaliacao?.nota === 1 && dR.avaliacaoToken === 'b'.repeat(43)
+  && !dR.preliminaryActions?.actualStartAt && ms(dR.closedAt) !== null, `HTTP ${r.status}`);
+await semear(S, { status: 'Aguardando Execução' });
+r = await trocar(gestor, S, { etapa: 'Em execução' });
+check('(decisão) avançar para Em execução sem ser reabertura não carimba actualStartAt (como a Caixa)',
+  r.status === 200 && (await ler(S)).preliminaryActions === undefined, `HTTP ${r.status}`);
+
+// 16e. Com motivo, a linha pública da etapa NÃO some (decisão do Chefe, 03/12): a mesma
+// entrada automática do caminho sem motivo, mais a interna com o motivo.
+for (const [desc, id, origem, destino, publica, extra] of [
+  ['pular para Concluída', Q, 'Aguardando Execução', 'Concluída', 'OS encerrada.', {}],
+  ['pular para Em execução', R, 'Aguardando Parecer Técnico', 'Em execução', 'Execução iniciada.', {}],
+  ['reabrir (voltar) para Em execução', S, 'Encerrada', 'Em execução', 'Execução iniciada.', { closedAt: dias(-1) }],
+]) {
+  await semear(id, { status: origem, ...extra });
+  const k = chave();
+  const motivoSecreto = `motivo ${desc}: "orçamento de R$ 12.480" acertado com Fulano`;
+  r = await trocar(gestor, id, { etapa: destino, motivo: motivoSecreto }, k);
+  let h = await historico(id);
+  const publicas = h.filter(x => x.visibility === 'public');
+  const interna = h.find(x => x.id === k);
+  check(`${desc} com motivo: uma linha pública "${publica}", mesmo remetente da entrada sem motivo`,
+    r.status === 200 && publicas.length === 1 && publicas[0].text === publica && publicas[0].type === 'system'
+    && publicas[0].id === `${k}-publica` && /\(Gestor\)$/.test(publicas[0].sender || '') && !publicas[0].acao && !publicas[0].motivo,
+    JSON.stringify(publicas.map(x => [x.text, x.sender])));
+  check(`${desc} com motivo: a entrada interna (id = chave) tem o motivo`,
+    interna?.visibility === 'internal' && interna?.motivo === motivoSecreto && interna?.acao?.tipo === 'trocar-etapa');
+  pagina = await paginaPublica(id);
+  const hp = pagina.json?.ticket?.history || [];
+  check(`${desc} com motivo: o acompanhamento mostra a linha e não o motivo`,
+    pagina.status === 200 && hp.filter(x => x.text === publica).length === 1 && !JSON.stringify(pagina.json).includes('12.480')
+    && !JSON.stringify(pagina.json).includes('Fulano'), `HTTP ${pagina.status} ${JSON.stringify(hp.map(x => x.text))}`);
+  const nAntes = h.length, nEmbutidoAntes = ((await ler(id)).history || []).length;
+  r = await trocar(gestor, id, { etapa: destino, motivo: motivoSecreto }, k);
+  h = await historico(id);
+  check(`${desc}: repetir a chave não duplica nada`, r.status === 200 && r.json?.repetida === true && h.length === nAntes
+    && ((await ler(id)).history || []).length === nEmbutidoAntes && h.filter(x => x.text === publica).length === 1
+    && (await outbox(id)).length <= 1, `HTTP ${r.status} ${nAntes}->${h.length}`);
+}
+// Sem linha pública para a etapa (Orçamento), com motivo: só a interna — nada é inventado.
+await semear(Q, { status: 'Em andamento' });
+r = await trocar(gestor, Q, { etapa: 'Em orçamento', motivo: 'refazer o orçamento' });
+check('voltar para Em orçamento com motivo: nenhuma linha pública (a etapa não tem texto público)',
+  r.status === 200 && (await historico(Q)).filter(x => x.visibility === 'public').length === 0, `HTTP ${r.status}`);
+
+// 16f. F2.0b (ressalva A do seguranca): o PATCH só troca a etapa no Aceitar, até a F2.3b.
+await semear(Q, { status: 'Nova OS' });
+r = await patch(gestor, { id: Q, updates: { status: 'Aguardando Parecer Técnico', priority: 'Alta' } });
+check('PATCH Aceitar (Nova OS → Aguardando Parecer Técnico) continua 200', r.status === 200
+  && (await ler(Q)).status === 'Aguardando Parecer Técnico' && (await ler(Q)).priority === 'Alta', `HTTP ${r.status}`);
+for (const [origem, destino] of [
+  ['Aguardando Orçamento', 'Aguardando Parecer Técnico'], // o destino do Aceitar, vindo de outra etapa
+  ['Nova OS', 'Aguardando Orçamento'], // saindo de Nova OS, mas não para Em análise
+  ['Nova OS', 'Aguardando Aprovação da Solução'], // outra etapa do grupo Em análise
+  ['Em andamento', 'Encerrada'],
+]) {
+  await semear(Q, { status: origem });
+  antes = await foto(Q);
+  r = await patch(gestor, { id: Q, updates: { status: destino, priority: 'Alta' } });
+  check(`PATCH ${origem} → ${destino} → 409 use-a-acao, nada gravado`, r.status === 409 && r.json?.codigo === 'use-a-acao'
+    && await intacta(Q, antes) && (await ler(Q)).priority === undefined, `HTTP ${r.status} ${r.json?.codigo}`);
+}
+await semear(Q, { status: 'Em andamento' });
+r = await patch(admin, { id: Q, updates: { status: 'Cancelada' } });
+check('PATCH do Admin também → 409 use-a-acao', r.status === 409 && r.json?.codigo === 'use-a-acao' && (await ler(Q)).status === 'Em andamento', `HTTP ${r.status}`);
+// O mesmo status (a nota da Caixa manda `status` sempre) segue passando, e o resto grava.
+await semear(Q, { status: 'Em andamento' });
+r = await patch(gestor, { id: Q, updates: { status: 'Em andamento', priority: 'Alta' } });
+check('PATCH com o MESMO status → 200, etapa intacta, o resto gravado', r.status === 200
+  && (await ler(Q)).status === 'Em andamento' && (await ler(Q)).priority === 'Alta', `HTTP ${r.status}`);
+r = await patch(gestor, { id: Q, updates: { status: 'Status Inventado' } });
+check('PATCH com status inexistente continua 400', r.status === 400 && (await ler(Q)).status === 'Em andamento', `HTTP ${r.status}`);
+// F2.0b (seguranca, B): o status cru não volta inteiro, nem na resposta nem na auditoria.
+const statusEnorme = `ZZ${'x'.repeat(5000)}`;
+r = await patch(gestor, { id: Q, updates: { status: statusEnorme } });
+const recusaDoEnorme = (await auditoria(Q)).find(a => a.action === 'tickets.update.rejected' && a.before?.motivo === 'status-invalido' && String(a.before?.detalhe).startsWith('ZZ'));
+check('status inválido enorme: resposta e auditoria com teto de 40', r.status === 400 && String(r.json?.error).length < 80
+  && recusaDoEnorme?.before?.detalhe?.length === 40, `HTTP ${r.status} erro=${String(r.json?.error).length} detalhe=${recusaDoEnorme?.before?.detalhe?.length}`);
+
+// 16d. TODA recusa da ação devolve `codigo`, e o código bate com o HTTP da tabela exportada.
+// 401 (sem token) fica fora: vem do `requireAuthenticatedUser`, antes da ação.
+const semCodigo = recusasDaAcao.filter(x => x.status !== 401 && !(typeof x.json?.codigo === 'string' && CODIGOS[x.json.codigo] === x.status));
+check(`toda recusa (${recusasDaAcao.length}) tem codigo da tabela, com o HTTP da tabela`, recusasDaAcao.length > 50 && semCodigo.length === 0,
+  JSON.stringify(semCodigo.slice(0, 3).map(x => [x.status, x.json?.codigo, x.json?.error])));
+const vistos = new Set(recusasDaAcao.map(x => x.json?.codigo));
+const esperados = ['metodo-nao-permitido', 'acao-desconhecida', 'papel', 'id-invalido', 'chave-invalida', 'dados-invalidos', 'etapa-invalida',
+  'de-invalido', 'motivo-invalido', 'classificacao-invalida', 'data-invalida', 'destinatarios-invalidos', 'nao-encontrada', 'chave-em-uso',
+  'etapa-mudou', 'mesma-etapa', 'motivo-ausente', 'sem-classificacao', 'classificacao-fora-do-catalogo', 'data-sem-abertura', 'data-da-etapa-invalida'];
+check('cada código da tabela (menos o inalcançável) apareceu em alguma recusa', esperados.every(c => vistos.has(c)), esperados.filter(c => !vistos.has(c)).join(','));
+check('fora do escopo NÃO tem código próprio na resposta (R3): só a auditoria distingue', !vistos.has('fora-do-escopo') && fora.json?.codigo === 'nao-encontrada', fora.json?.codigo);
 
 check('nenhuma recusa acima veio da criação de OS (a rota existe e é ela que recusa)', respostasDaCriacao.length === 0, `${respostasDaCriacao.length}`);
 

@@ -39,9 +39,8 @@ const CLOSED_STATUSES = new Set([TICKET_STATUS.CLOSED, TICKET_STATUS.CANCELED]);
  * @param {unknown} p.statusDate         a data informada (AAAA-MM-DD) ou nada
  * @param {unknown} p.avisarSolicitante  só `=== false` cala
  * @param {string[] | null} p.destinatariosDoAviso  lista já validada, ou null
- * @param {object} p.ticketDepois        a OS como fica (para decidir se o aviso chega)
+ * @param {object} p.ticketDepois        a OS como fica (se o aviso chega; base do `preliminaryActions`)
  * @param {string} [p.outboxKey]         id do item; padrão `etapa-<ms>`
- * @param {string | null} [p.motivo]     vai no item da outbox (motivo do cancelamento)
  * @returns {{ recusa: object } | { mudancas: object, itemDoAviso: object | null }}
  *   `recusa` tem a MESMA forma que o PATCH devolvia: invalidStatus, retiredStatus,
  *   invalidTransition ou invalidStatusDate.
@@ -58,7 +57,6 @@ export function aplicarTransicaoDeEtapa({
   destinatariosDoAviso,
   ticketDepois,
   outboxKey,
-  motivo = null,
 }) {
   // Integridade do fluxo: rejeita status inexistente e transições fora
   // do que o papel pode acionar (Admin/Gestor livres; Diretor restrito).
@@ -127,6 +125,23 @@ export function aplicarTransicaoDeEtapa({
     mudancas.avaliacao = null;
     // E o link também: quem recebeu o do 1º encerramento não avalia o próximo.
     mudancas.avaliacaoToken = null;
+    // ⚠️ REABRIR PARA EM EXECUÇÃO REPÕE O INÍCIO DA EXECUÇÃO (F2.0b, 03/12/2026). Era a
+    // Caixa que fazia, no cliente (`buildStatusSideEffects`): a ação e qualquer outra tela
+    // reabririam sem ele, e o acompanhamento público (TrackingView) e o checklist de
+    // encerramento leem `actualStartAt` como "quando a execução começou". Só preenche o
+    // que FALTA — nunca sobrescreve um início registrado. A data é a da entrada na etapa
+    // (a informada, se houver; senão o clique, como na Caixa).
+    // A base é `ticketDepois`: no PATCH, um `preliminaryActions` vindo junto não se perde.
+    // `updatedAt` do bloco NÃO muda: o acompanhamento lê dele a data das ações preliminares.
+    // Só na reabertura, como a Caixa; avançar para Em execução segue sem carimbo (decisão
+    // pendente do dono — mudar aqui mudaria o que o acompanhamento mostra em toda OS).
+    const preliminares = ticketDepois?.preliminaryActions;
+    if (status === TICKET_STATUS.IN_PROGRESS && !preliminares?.actualStartAt) {
+      mudancas.preliminaryActions = {
+        ...(preliminares && typeof preliminares === 'object' ? preliminares : {}),
+        actualStartAt: mudancas.stageEnteredAt,
+      };
+    }
   }
 
   // O marco PERMANENTE da etapa, ao lado do relógio que é sobrescrito.
@@ -198,8 +213,8 @@ export function aplicarTransicaoDeEtapa({
         // Do TOKEN, nunca do corpo (R8): é o papel daqui que decide, no despacho,
         // se o e-mail de encerramento leva o link de avaliação (R6).
         ator: { uid: user.uid || null, role: user.role, label: rotuloDoAtor },
-        // Só a ação manda: o motivo do cancelamento em CAMPO, não relido do histórico.
-        ...(motivo ? { motivo } : {}),
+        // ⚠️ SEM O MOTIVO (F2.0b, decisão do dono): ele é interno e o item vira e-mail ao
+        // solicitante. O motivo fica na entrada interna do histórico e na auditoria.
         createdAt: registradoAgora,
         updatedAt: registradoAgora,
       },

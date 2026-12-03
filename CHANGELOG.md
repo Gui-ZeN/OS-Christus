@@ -3,6 +3,29 @@
 Registro consolidado das mudanças. O histórico granular (com o "porquê") está
 nas mensagens de commit; este arquivo agrupa por tema para leitura rápida.
 
+## 2026-12-03 (F2.0b: as telas trocam a etapa pela ação do servidor)
+
+- A Gestão (Trocar etapa) e a Caixa (seletor do chat, Liberar para orçamento, Cancelar,
+  Recusar, Reabrir) passam a usar `POST /api/tickets?route=acao`. A regra aprovada na F2.0
+  (motivo ao voltar/pular/cancelar/reabrir, `de` contra "outra pessoa mudou") só valia para
+  quem chamasse a ação — e nenhuma tela chamava. O Aceitar segue pelo PATCH até a F2.3b.
+- O PATCH deixa de trocar etapa: só Nova OS → Aguardando Parecer Técnico (o Aceitar); o
+  resto é 409 `use-a-acao`, auditado. Fecha o atalho pelo devtools.
+- O motivo do cancelamento é interno (decisão do dono): não vai ao e-mail do solicitante
+  (texto genérico) nem ao acompanhamento, que mostra "OS cancelada." sem quem cancelou.
+  ⚠️ Pela Gestão, com "Avisar quem abriu", o motivo digitado ia inteiro no e-mail (achado do
+  auditor). Linhas ANTIGAS "OS cancelada por X. Motivo: …" saem cortadas no acompanhamento.
+- Com motivo, a linha pública da etapa ("OS encerrada.", "Execução iniciada.") continua
+  aparecendo; reabrir para execução repõe a data de início.
+- Toda recusa da ação traz `codigo`; a tela mostra a frase do servidor, não "verifique a
+  conexão", e nunca diz "a etapa não mudou" quando ela pode ter mudado.
+- A Gestão oferece classificar sempre que o destino exige; reabrir pelo menu ganhou modal de
+  motivo; o texto digitado junto com a troca pelo chat vira nota em vez de sumir; a nota
+  deixou de levar `status`.
+- Verificado: E2E do CI 43/43, vitest 1718, `acao-trocar-etapa` 167, `rastreio-publico` 18.
+  seguranca LIBERA COM RESSALVAS; auditor APROVADO COM RESSALVAS (limite: linha antiga
+  digitada à mão fora do padrão "Motivo:"/" por " ainda passa no filtro público).
+
 ## 2026-12-03 (remodelamento: páginas públicas, troca de etapa no servidor, primeiro acesso por código e Terceiros)
 
 - **Visual (`70aa3e0`):** logo novo ("SERV" + o 3 numa placa amarela, `Marca`; símbolo

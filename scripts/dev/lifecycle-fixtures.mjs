@@ -6,14 +6,20 @@
  * seria testar contra um mundo que não existe — e um dia alguém leria a fixture como
  * documentação do fluxo.
  */
+/**
+ * ⚠️ IDs NUMÉRICOS desde a F2.0b (03/12/2026): a ação `trocar-etapa` só aceita o formato
+ * real `OS-<número>` (`idDaOsValido` em api/_lib/acoesDaOs.js). Com `OS-E2E-…` toda troca
+ * de etapa destas OS era recusada com `id-invalido` antes de chegar à regra que o teste
+ * quer provar. Faixa 995xx: nenhuma outra fixture a usa.
+ */
 const LIFECYCLE_TICKET_IDS = {
-  payment: 'OS-E2E-PAYMENT',
+  payment: 'OS-99501',
   // As tres OS da troca de etapa pela Inbox. Nasceram de tres defeitos que chegaram
   // a producao juntos, em 12/08, e que NENHUM teste pegou — o de ciclo critico passa
   // pelo Financeiro, e o seletor da Inbox nao tinha cobertura nenhuma.
-  parecer: 'OS-E2E-PARECER',
-  encerrada: 'OS-E2E-ENCERRADA',
-  desistir: 'OS-E2E-DESISTIR',
+  parecer: 'OS-99502',
+  encerrada: 'OS-99503',
+  desistir: 'OS-99504',
 };
 
 /** A mensagem que TEM que sair no PDF do estado da OS. */

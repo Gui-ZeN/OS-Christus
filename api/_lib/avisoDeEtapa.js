@@ -151,7 +151,7 @@ function rotuloDaEtapa(status) {
   }
 }
 
-function textoDoAviso(status, corpo, motivoDoCancelamento) {
+function textoDoAviso(status, corpo) {
   const acompanhar = 'Acompanhar solicitação';
   switch (status) {
     case TICKET_STATUS.WAITING_TECH_OPINION:
@@ -173,40 +173,10 @@ function textoDoAviso(status, corpo, motivoDoCancelamento) {
       // O botão leva à avaliação: quem monta o link é o `handleSend` (mail.js).
       return { title: 'Obra concluída e encerrada', intro: 'Sua solicitação foi concluída. Conte para a gente: o serviço resolveu?', ctaLabel: 'Avaliar o serviço' };
     case TICKET_STATUS.CANCELED:
-      return { title: 'Solicitação encerrada', intro: motivoDoCancelamento || corpo, ctaLabel: 'Ver atualização' };
+      return { title: 'Solicitação encerrada', intro: corpo, ctaLabel: 'Ver atualização' };
     default:
       return { title: 'Atualização da solicitação', intro: corpo, ctaLabel: 'Ver atualização' };
   }
-}
-
-/** O motivo do cancelamento, lido da entrada "OS cancelada ... Motivo: X" mais recente. */
-function motivoDoCancelamento(historico) {
-  const itens = Array.isArray(historico) ? historico : [];
-  for (let i = itens.length - 1; i >= 0; i -= 1) {
-    const texto = String(itens[i]?.text || '').trim();
-    if (!texto || !/OS cancelada/i.test(texto)) continue;
-    const motivo = texto.match(/Motivo:\s*(.+)$/i)?.[1]?.trim();
-    return motivo || texto;
-  }
-  return null;
-}
-
-/**
- * ⚠️ O MOTIVO VAI AO SOLICITANTE, MAS NÃO COMO LINK (seguranca, R5; decisão do Chefe).
- * Quem cancela digita o motivo, e o corpo do e-mail passa por `linkifyEscaped`: uma URL
- * ali virava link clicável num e-mail com a cara do sistema — o formato de phishing. O
- * motivo não é recusado (a URL pode ser legítima); sai desarmado: `https[:]//evil[.]com`.
- *
- * ⚠️ SEM `\b` NO ESQUEMA (auditor, bloqueio da F2.0): `xhttps://evil` não tem fronteira de
- * palavra antes do `h`, passava inteiro, e o `linkifyEscaped` achava o `https://` no meio.
- * ⚠️ E O DOMÍNIO SEM ESQUEMA TAMBÉM: `christus-boleto.com/2via` o Gmail e o Outlook
- * linkificam sozinhos. Todo ponto entre letra/dígito/hífen e uma LETRA vira `[.]` — o lado
- * direito de um domínio é sempre letra; número com ponto (`R$ 12.480`, `3.2`) fica intacto.
- */
-function semLink(texto) {
-  return texto
-    .replace(/(?:https?|ftp):\/\//gi, esquema => esquema.replace('://', '[:]//'))
-    .replace(/(?<=[\p{L}\p{N}-])\.(?=\p{L})/gu, '[.]');
 }
 
 function resumoDaGarantia(ticket) {
@@ -230,15 +200,15 @@ export function montarAvisoAoSolicitante(ticket, item, { baseUrl, regions = [], 
     : String(ticket?.requesterEmail || '').trim();
   if (!toEmail) return null;
 
-  // O item da ação `trocar-etapa` traz o motivo em campo próprio; o do PATCH, não — para
-  // ele continua valendo a leitura do histórico.
-  const motivoBruto = status === TICKET_STATUS.CANCELED
-    ? (typeof item?.motivo === 'string' && item.motivo.trim() ? item.motivo.trim() : motivoDoCancelamento(ticket?.history))
-    : null;
-  const motivo = motivoBruto ? semLink(motivoBruto) : null;
-  const corpo = motivo || `Status alterado de "${anterior}" para "${status}".`;
+  // ⚠️ O MOTIVO DO CANCELAMENTO NÃO VAI AO SOLICITANTE (decisão do dono, F2.0b, 03/12/2026).
+  // Ele era a intro do e-mail — pelo campo do item (a ação) ou relido do histórico (o
+  // PATCH, regex /OS cancelada/) — e "o fornecedor X cobrou R$ 12.480 e brigou com a
+  // coordenação" chegou a quem abriu a OS. O motivo é interno; o e-mail diz só que a etapa
+  // mudou. Não releia o histórico aqui: a linha pública "OS cancelada." e "OS cancelada por
+  // <nome>." casariam o mesmo regex. Com isso saíram `motivoDoCancelamento` e `semLink`.
+  const corpo = `Status alterado de "${anterior}" para "${status}".`;
   const trackingUrl = `${baseUrl}/?tracking=${encodeURIComponent(String(ticket?.trackingToken || ''))}`;
-  const texto = textoDoAviso(status, corpo, motivo);
+  const texto = textoDoAviso(status, corpo);
   const regiao = resolveTicketRegion(ticket, regions, sites);
   const sede = resolveTicketSite(ticket, sites);
 

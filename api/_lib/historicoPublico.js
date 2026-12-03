@@ -118,3 +118,48 @@ export function isPublicTrackingHistoryEntry(item) {
 
   return temMarcadorPublicoLimpo(normalizeHistoryText(text));
 }
+
+// "Motivo:", "Motivos:", "Motivo da transição:", "MOTIVO DO CANCELAMENTO :" — o que vem
+// entre a palavra e os dois-pontos é livre (até 40), então acento e caixa não importam.
+const INICIO_DO_MOTIVO = /\bmotivos?\b[^:\n]{0,40}:/iu;
+const POR_QUEM = /\s+por\s+/iu;
+const RABO_DE_PONTUACAO = /[\s.,;:\-–—]+$/u;
+
+/**
+ * A ENTRADA COMO ELA SAI NO ACOMPANHAMENTO PÚBLICO, ou `null` se não sai.
+ *
+ * ⚠️ LINHA ANTIGA DE SISTEMA COM MOTIVO E NOME (seguranca, F2.0b, 03/12/2026). Sem
+ * `visibility`, o marcador ("os cancelada", "status atualizado de") tornava pública a
+ * linha INTEIRA, e o filtro de sensível só conhece dinheiro: "OS cancelada por Fulano
+ * (Gestor). Motivo: atestado do técnico" saía com o nome e com dado de saúde.
+ *
+ * Escolha (a), não tornar a linha interna: o solicitante continua vendo QUE a OS foi
+ * cancelada ou mudou de etapa — é a única notícia que ele tem. Então a linha de sistema
+ * sem `visibility` sai cortada no "Motivo…" e no primeiro " por " (quem fez), e com o
+ * remetente "Sistema". O cancelamento, também com `visibility` (o PATCH antigo gravava
+ * "OS cancelada." pública com o nome no remetente), nunca mostra quem cancelou — decisão
+ * do dono.
+ *
+ * O FILTRO DECIDE SOBRE O TEXTO INTEIRO, ANTES DO CORTE: linha barrada por valor colado
+ * ao marcador continua barrada. O corte só encurta o que já saía — nada público some.
+ * Linha `public` de propósito (as da ação), `tech` e `customer` saem como estão.
+ */
+export function entradaPublicaDoHistorico(item) {
+  if (!isPublicTrackingHistoryEntry(item)) return null;
+  const type = String(item.type || '').trim().toLowerCase();
+  if (type !== 'system') return item;
+  const visibility = String(item.visibility || '').trim().toLowerCase();
+  const cancelamento = normalizeHistoryText(item.text).includes('os cancelada');
+  if (visibility) return cancelamento ? { ...item, sender: 'Sistema' } : item;
+
+  let texto = String(item.text).trim();
+  const motivo = INICIO_DO_MOTIVO.exec(texto);
+  if (motivo) texto = texto.slice(0, motivo.index);
+  const porQuem = POR_QUEM.exec(texto);
+  if (porQuem) texto = texto.slice(0, porQuem.index);
+  texto = texto.replace(RABO_DE_PONTUACAO, '');
+  if (!texto) return null;
+  // Só reescreve o que mudou: linha limpa sai com o texto original, ponto e tudo.
+  const mudou = Boolean(motivo || porQuem);
+  return { ...item, sender: 'Sistema', text: mudou ? `${texto}.` : item.text };
+}

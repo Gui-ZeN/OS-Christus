@@ -140,24 +140,39 @@ test.describe('troca de etapa pela Inbox', () => {
     );
   });
 
-  /** O que a tela mandou: corpo de cada PATCH /api/tickets e de cada POST route=send. */
+  /**
+   * O que a tela mandou: corpo de cada PATCH /api/tickets, de cada ação (`?route=acao`) e
+   * de cada POST route=send.
+   */
   function gravarPedidos(page: import('@playwright/test').Page) {
     const patches: Record<string, unknown>[] = [];
+    const acoes: Record<string, unknown>[] = [];
     const envios: Record<string, unknown>[] = [];
     page.on('request', request => {
       const url = new URL(request.url());
       if (url.pathname === '/api/tickets' && request.method() === 'PATCH') {
         patches.push(JSON.parse(request.postData() || '{}'));
       }
+      if (url.pathname === '/api/tickets' && url.searchParams.get('route') === 'acao' && request.method() === 'POST') {
+        acoes.push(JSON.parse(request.postData() || '{}'));
+      }
       if (url.pathname === '/api/mail' && url.searchParams.get('route') === 'send') {
         envios.push(JSON.parse(request.postData() || '{}'));
       }
     });
-    return { patches, envios };
+    return { patches, acoes, envios };
+  }
+
+  /** A troca para Concluída, e a prova de que NENHUM PATCH tentou trocar a etapa (F2.0b). */
+  function trocaParaConcluida(patches: Record<string, unknown>[], acoes: Record<string, unknown>[]) {
+    expect(patches.filter(p => Object.prototype.hasOwnProperty.call(p.updates || {}, 'status'))).toEqual([]);
+    const trocas = acoes.filter(a => a.acao === 'trocar-etapa' && (a.dados as Record<string, unknown>)?.etapa === 'Concluída');
+    expect(trocas).toHaveLength(1);
+    return trocas[0] as { id: string; chave: string; dados: Record<string, unknown> };
   }
 
   test('o caminho normal grava: encerrar sem avisar o solicitante', async ({ page }) => {
-    const { patches, envios } = gravarPedidos(page);
+    const { patches, acoes, envios } = gravarPedidos(page);
     await loginWithPassword(page, managerEmail, password);
     await abrirSeletorDeEtapa(page, LIFECYCLE_TICKET_IDS.desistir);
 
@@ -168,16 +183,19 @@ test.describe('troca de etapa pela Inbox', () => {
       .poll(async () => (await readTicketState(LIFECYCLE_TICKET_IDS.desistir))?.status, { timeout: 15000 })
       .toBe('Encerrada');
     // Desde 02/12/2026 quem decide o aviso é o servidor: a tela só diz "não avise".
-    const daEtapa = patches.find(p => (p.updates as Record<string, unknown>)?.status === 'Encerrada');
-    expect(daEtapa?.avisarSolicitante).toBe(false);
-    expect(daEtapa).not.toHaveProperty('destinatarios');
+    // Desde 03/12 (F2.0b) pela ação, com a etapa que a tela mostrava (`de`) e o motivo.
+    const daEtapa = trocaParaConcluida(patches, acoes);
+    expect(daEtapa.id).toBe(LIFECYCLE_TICKET_IDS.desistir);
+    expect(daEtapa.chave).toMatch(/^etapa-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
+    expect(daEtapa.dados).toMatchObject({ de: 'Em análise', motivo: 'Serviço concluído e conferido.', avisar: false });
+    expect(daEtapa.dados).not.toHaveProperty('destinatarios');
     expect(envios).toHaveLength(0);
   });
 
-  // O aviso saiu do navegador (02/12/2026): a tela manda a lista no PATCH e depois só
+  // O aviso saiu do navegador (02/12/2026): a tela manda a lista na troca e depois só
   // pede a entrega do item que o SERVIDOR criou — sem texto, sem destinatário.
-  test('encerrar avisando: a lista vai no PATCH e a tela só pede a entrega do item', async ({ page }) => {
-    const { patches, envios } = gravarPedidos(page);
+  test('encerrar avisando: a lista vai na troca e a tela só pede a entrega do item', async ({ page }) => {
+    const { patches, acoes, envios } = gravarPedidos(page);
     await loginWithPassword(page, managerEmail, password);
     await abrirSeletorDeEtapa(page, LIFECYCLE_TICKET_IDS.desistir);
 
@@ -187,14 +205,72 @@ test.describe('troca de etapa pela Inbox', () => {
     await expect
       .poll(async () => (await readTicketState(LIFECYCLE_TICKET_IDS.desistir))?.status, { timeout: 15000 })
       .toBe('Encerrada');
-    const daEtapa = patches.find(p => (p.updates as Record<string, unknown>)?.status === 'Encerrada');
-    expect(daEtapa).not.toHaveProperty('avisarSolicitante');
-    expect(daEtapa?.destinatarios).toEqual(['solicitante.e2e@test.local']);
+    const daEtapa = trocaParaConcluida(patches, acoes);
+    expect(daEtapa.dados).not.toHaveProperty('avisar');
+    expect(daEtapa.dados.destinatarios).toEqual(['solicitante.e2e@test.local']);
 
+    // O item do aviso tem a chave da troca como id: é o que a tela pede para entregar.
     await expect.poll(() => envios.length, { timeout: 10000 }).toBe(1);
     expect(envios[0]).toEqual({
       ticketId: LIFECYCLE_TICKET_IDS.desistir,
-      outboxKey: expect.stringMatching(/^etapa-\d+$/),
+      outboxKey: daEtapa.chave,
     });
+  });
+
+  /** As entradas de histórico embutidas na OS, como o servidor gravou. */
+  async function historicoDaOs(ticketId: string) {
+    const os = await readTicketState(ticketId);
+    return (Array.isArray(os?.history) ? os.history : []) as Array<Record<string, unknown>>;
+  }
+
+  // F2.0b: com uma troca armada, o texto do composer era APAGADO sem ir a lugar nenhum.
+  // Agora vira nota interna — e a troca acontece do mesmo jeito.
+  test('texto digitado junto com a troca de etapa vira nota interna', async ({ page }) => {
+    const texto = 'Nota E2E escrita junto com a troca de etapa.';
+    await loginWithPassword(page, managerEmail, password);
+    await abrirSeletorDeEtapa(page, LIFECYCLE_TICKET_IDS.parecer);
+
+    await page.getByLabel('Nova etapa da OS').selectOption('Em orçamento');
+    await page.getByPlaceholder(/motivo da transição/i).fill('Parecer concluído.');
+    await page.getByPlaceholder(/consolide o parecer técnico/i).fill(texto);
+    await page.getByRole('button', { name: /Salvar e mover para/i }).click();
+    const semAvisar = page.getByRole('button', { name: /alterar sem avisar/i });
+    if (await semAvisar.isVisible().catch(() => false)) await semAvisar.click();
+
+    await expect
+      .poll(async () => (await readTicketState(LIFECYCLE_TICKET_IDS.parecer))?.status, { timeout: 15000 })
+      .toBe('Aguardando Orçamento');
+    const nota = (await historicoDaOs(LIFECYCLE_TICKET_IDS.parecer)).filter(e => e.text === texto);
+    expect(nota).toHaveLength(1);
+    expect(nota[0]).toMatchObject({ type: 'internal', visibility: 'internal' });
+  });
+
+  // F2.0b: reabrir pelo menu "Ações" lia o motivo do seletor de etapa, que ali nem
+  // aparece — com a ação exigindo motivo, o botão sempre falhava. Agora tem modal.
+  test('reabrir pelo menu pede o motivo num modal e grava', async ({ page }) => {
+    const motivo = 'Reaberta pelo menu: o serviço precisa ser refeito.';
+    await loginWithPassword(page, managerEmail, password);
+    await abrirSeletorDeEtapa(page, LIFECYCLE_TICKET_IDS.encerrada);
+
+    await page.getByRole('button', { name: 'Ações da OS' }).click();
+    await page.getByRole('button', { name: 'Reabrir OS', exact: true }).first().click();
+    await expect(page.getByRole('heading', { name: `Reabrir ${LIFECYCLE_TICKET_IDS.encerrada}` })).toBeVisible();
+
+    // Sem motivo: avisa e não grava.
+    await page.getByRole('button', { name: 'Confirmar reabertura' }).click();
+    await expect(page.getByText('Por favor, informe o motivo.')).toBeVisible();
+    expect((await readTicketState(LIFECYCLE_TICKET_IDS.encerrada))?.status).toBe('Encerrada');
+
+    await page.locator('#confirm-modal-reason').fill(motivo);
+    await page.getByRole('button', { name: 'Confirmar reabertura' }).click();
+
+    await expect(page.getByText(`OS ${LIFECYCLE_TICKET_IDS.encerrada} reaberta.`)).toBeVisible({ timeout: 10000 });
+    await expect
+      .poll(async () => (await readTicketState(LIFECYCLE_TICKET_IDS.encerrada))?.status, { timeout: 15000 })
+      .toBe('Em andamento');
+    // O motivo fica no histórico, e INTERNO.
+    const comMotivo = (await historicoDaOs(LIFECYCLE_TICKET_IDS.encerrada)).filter(e => String(e.text || '').includes(motivo));
+    expect(comMotivo.length).toBeGreaterThan(0);
+    for (const entrada of comMotivo) expect(entrada.visibility).toBe('internal');
   });
 });

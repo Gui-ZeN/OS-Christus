@@ -6,12 +6,18 @@
  * `stageEnteredAt`, `closedAt` e no marco da etapa. Este teste afirma o que fica
  * GRAVADO, não o que a resposta diz.
  *
+ * ⚠️ F2.0b (03/12/2026): o PATCH só troca a etapa no Aceitar (caso 1). As outras trocas
+ * passaram para a ação `?route=acao`, que resolve a data pela MESMA `aplicarTransicaoDeEtapa`.
+ * Pular, voltar e reabrir pedem motivo na ação; nos casos de data recusada o `codigo` prova
+ * que a recusa é da data, não do motivo.
+ *
  * Pré-requisitos: emulador (auth 9099 + firestore 8080) e `npm run dev:seed`.
  */
 process.env.FIRESTORE_EMULATOR_HOST ||= '127.0.0.1:8080';
 process.env.FIREBASE_AUTH_EMULATOR_HOST ||= '127.0.0.1:9099';
 process.env.FIREBASE_PROJECT_ID ||= 'os-christus';
 
+import { randomUUID } from 'node:crypto';
 import { initializeApp } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
 
@@ -41,8 +47,14 @@ async function login(email = 'admin@test.local') {
   return j.idToken;
 }
 
-function patch(token, body) {
-  const req = { method: 'PATCH', query: {}, headers: { authorization: `Bearer ${token}` }, body };
+const patch = (token, body) => chamar(token, 'PATCH', {}, body);
+// A troca de etapa que não é o Aceitar (F2.0b): pela ação.
+const trocar = (token, dados) =>
+  chamar(token, 'POST', { route: 'acao' }, { id: OS, acao: 'trocar-etapa', chave: `etapa-${randomUUID()}`, dados });
+const DATA_RECUSADA = 'data-da-etapa-invalida';
+
+function chamar(token, method, query, body) {
+  const req = { method, query, headers: { authorization: `Bearer ${token}` }, body };
   return new Promise((resolve, reject) => {
     const res = {
       statusCode: 200,
@@ -102,24 +114,24 @@ check('stageEnteredAt é o dia informado', emFortaleza(diaDe(t.stageEnteredAt)) 
 check('o marco da etapa é o dia informado', emFortaleza(diaDe(t.marcos?.['Aguardando Parecer Técnico'])) === dia(-7));
 
 // 2. Futuro: recusado, e nada muda.
-r = await patch(token, { id: OS, updates: { status: 'Em andamento' }, statusDate: dia(1) });
+r = await trocar(token, { etapa: 'Em execução', motivo: 'pulou etapas', data: dia(1) });
 t = await ler();
-check('data no futuro é recusada com 400', r.status === 400, `HTTP ${r.status} ${r.json?.error || ''}`);
+check('data no futuro é recusada com 400', r.status === 400 && r.json?.codigo === DATA_RECUSADA, `HTTP ${r.status} ${r.json?.error || ''}`);
 check('e a etapa não muda', t.status === 'Aguardando Parecer Técnico', t.status);
 
 // 3. Antes da abertura: recusado.
-r = await patch(token, { id: OS, updates: { status: 'Em andamento' }, statusDate: dia(-11) });
-check('data anterior à abertura é recusada com 400', r.status === 400, `HTTP ${r.status} ${r.json?.error || ''}`);
+r = await trocar(token, { etapa: 'Em execução', motivo: 'pulou etapas', data: dia(-11) });
+check('data anterior à abertura é recusada com 400', r.status === 400 && r.json?.codigo === DATA_RECUSADA, `HTTP ${r.status} ${r.json?.error || ''}`);
 
 // 3b. TRAVA (decisão do dono, 16/10): antes da entrada na etapa atual, não — o tempo
 // por etapa sairia negativo. A OS entrou na etapa atual em dia(-7).
-r = await patch(token, { id: OS, updates: { status: 'Encerrada' }, statusDate: dia(-8) });
+r = await trocar(token, { etapa: 'Concluída', motivo: 'pulou etapas', data: dia(-8) });
 t = await ler();
-check('data anterior à entrada na etapa atual é recusada com 400', r.status === 400, `HTTP ${r.status} ${r.json?.error || ''}`);
+check('data anterior à entrada na etapa atual é recusada com 400', r.status === 400 && r.json?.codigo === DATA_RECUSADA, `HTTP ${r.status} ${r.json?.error || ''}`);
 check('e a OS continua aberta', t.status === 'Aguardando Parecer Técnico', t.status);
 
 // 4. Conclusão registrada atrasada: a data vira o closedAt (o que os indicadores leem).
-r = await patch(token, { id: OS, updates: { status: 'Encerrada' }, statusDate: dia(-2) });
+r = await trocar(token, { etapa: 'Concluída', motivo: 'pulou etapas', data: dia(-2) });
 t = await ler();
 check('encerra com a data informada', r.status === 200 && t.status === 'Encerrada', `HTTP ${r.status}`);
 check('closedAt é o dia da conclusão informada', emFortaleza(diaDe(t.closedAt)) === dia(-2), emFortaleza(diaDe(t.closedAt)));
@@ -127,7 +139,7 @@ const registro = (Date.now() - diaDe(t.closedRegisteredAt).getTime()) / 1000;
 check('o registro do encerramento é AGORA (o prazo do link conta daqui)', registro >= 0 && registro < 60, `${registro.toFixed(1)}s`);
 
 // 5. Sem data: continua valendo o clique (tela antiga não quebra).
-r = await patch(token, { id: OS, updates: { status: 'Aguardando Parecer Técnico' } });
+r = await trocar(token, { etapa: 'Em análise', motivo: 'reabrir' });
 t = await ler();
 const segundos = (Date.now() - diaDe(t.stageEnteredAt).getTime()) / 1000;
 check('sem statusDate vale o clique', r.status === 200 && segundos >= 0 && segundos < 60, `${segundos.toFixed(1)}s atrás`);
@@ -136,11 +148,11 @@ check('reabrir limpa o closedAt e o registro', !t.closedAt && !t.closedRegistere
 // 6. Encerrou por engano HOJE. A trava impede encerrar de novo com data anterior sem
 // antes reabrir; a correção é REABRIR informando a data real (reabrir não trava pela
 // etapa atual) e encerrar com a data real. O marco acompanha.
-r = await patch(token, { id: OS, updates: { status: 'Encerrada' } });
+r = await trocar(token, { etapa: 'Concluída', motivo: 'pulou etapas' });
 check('encerramento por engano, hoje', r.status === 200, `HTTP ${r.status}`);
-r = await patch(token, { id: OS, updates: { status: 'Aguardando Parecer Técnico' }, statusDate: dia(-3) });
+r = await trocar(token, { etapa: 'Em análise', motivo: 'encerrou por engano', data: dia(-3) });
 check('reabrir com data anterior ao encerramento errado é aceito', r.status === 200, `HTTP ${r.status} ${r.json?.error || ''}`);
-r = await patch(token, { id: OS, updates: { status: 'Encerrada' }, statusDate: dia(-1) });
+r = await trocar(token, { etapa: 'Concluída', motivo: 'pulou etapas', data: dia(-1) });
 t = await ler();
 check(
   'reentrar com data informada sobrescreve o marco — closedAt e linha do tempo concordam',

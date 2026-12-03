@@ -32,7 +32,7 @@ import { fetchSettings, saveSettings } from '../services/settingsApi';
 import { uploadMessageAttachment } from '../services/ticketStorage';
 import { deleteTicketInApi, fetchTicketHistoryPage } from '../services/ticketsApi';
 import { getAuthenticatedActorHeaders } from '../services/actorHeaders';
-import { buildValidationClosureChecklist } from '../utils/closureChecklist';
+import { useTrocaDeEtapa } from '../hooks/useTrocaDeEtapa';
 import { formatDateTimeSafe } from '../utils/date';
 import { getTicketRegionLabel, getTicketSiteLabel } from '../utils/ticketTerritory';
 import { DateTimePicker } from './inbox/DateTimePicker';
@@ -126,6 +126,9 @@ export function InboxView() {
     addTicket,
     currentUser,
   } = useApp();
+  // Toda troca de etapa desta tela vai pela ação do servidor (F2.0b). O Aceitar OS ainda
+  // não: vira a ação `aceitar` na F2.3b.
+  const trocarEtapa = useTrocaDeEtapa();
 
   const [replyMode, setReplyMode] = useState<'public' | 'internal' | 'director'>('internal');
   const [sendStatusEmailUpdate, setSendStatusEmailUpdate] = useState(false);
@@ -906,27 +909,6 @@ export function InboxView() {
       activeTicket
     );
 
-  const buildStatusSideEffects = (nextStatus: string, when: Date) => {
-    const nextPreliminaryActions =
-      nextStatus === TICKET_STATUS.IN_PROGRESS && activeTicket.preliminaryActions
-        ? {
-            ...activeTicket.preliminaryActions,
-            actualStartAt: activeTicket.preliminaryActions.actualStartAt || when,
-            updatedAt: when,
-          }
-        : activeTicket.preliminaryActions;
-
-    const nextClosureChecklist =
-      nextStatus === TICKET_STATUS.WAITING_MAINTENANCE_APPROVAL || nextStatus === TICKET_STATUS.WAITING_PAYMENT
-        ? buildValidationClosureChecklist(activeTicket, when)
-        : activeTicket.closureChecklist;
-
-    return {
-      preliminaryActions: nextPreliminaryActions,
-      closureChecklist: nextClosureChecklist,
-    };
-  };
-
   const resolveReopenStatus = () => {
     if (activeTicket.status === TICKET_STATUS.CLOSED) return TICKET_STATUS.IN_PROGRESS;
     if (activeTicket.status === TICKET_STATUS.CANCELED) return TICKET_STATUS.NEW;
@@ -1229,7 +1211,9 @@ export function InboxView() {
 
       if (replyMode === 'internal') {
         const items: HistoryItem[] = [];
-        let newStatus = activeTicket.status;
+        // A troca de etapa desta interação, se houver. Vai pela AÇÃO do servidor (F2.0b),
+        // que monta a entrada de histórico dela; o PATCH abaixo leva só o que não é etapa.
+        let troca: { status: Ticket['status']; motivo?: string } | null = null;
         // Decisão de e-mail da mudança de status (definida pelo modal, quando a
         // transição é voltada pra fora). Passos internos não avisam.
         let notifyRequesterOfStatus = false;
@@ -1249,10 +1233,9 @@ export function InboxView() {
             setIsSending(false);
             return;
           }
-          newStatus = requestedStatus;
           // Transição voltada pra fora → pergunta se avisa o solicitante por
           // e-mail (dois botões + preview). Interna → resolve 'silent' na hora.
-          const emailDecision = await requestStatusEmailDecision(activeTicket.status, newStatus);
+          const emailDecision = await requestStatusEmailDecision(activeTicket.status, requestedStatus);
           if (emailDecision === 'cancel') {
             // Sair em silêncio é o que faz parecer defeito: a pessoa clica, nada
             // acontece, e ela conclui que o sistema não deixa alterar.
@@ -1264,15 +1247,21 @@ export function InboxView() {
           // A lista conferida no modal só vale para o encerramento; nas outras etapas
           // o aviso segue para o solicitante, como sempre.
           destinatariosDoEncerramento =
-            notifyRequesterOfStatus && newStatus === TICKET_STATUS.CLOSED ? destinatariosDoAvisoRef.current : undefined;
-          items.push({
-            id: crypto.randomUUID(),
-            type: 'system',
-            sender,
-            time: now,
-            text: `Transição manual via chat: ${activeTicket.status} -> ${requestedStatus}. Motivo: ${statusReason}.`,
-            visibility: 'internal',
-          });
+            notifyRequesterOfStatus && requestedStatus === TICKET_STATUS.CLOSED ? destinatariosDoAvisoRef.current : undefined;
+          troca = { status: requestedStatus, motivo: statusReason };
+          // ⚠️ O TEXTO DIGITADO JUNTO COM A TROCA VIRA NOTA (F2.0b, decisão do Chefe). Antes
+          // ele era apagado do composer sem ir a lugar nenhum — só os anexos chegavam à OS.
+          if (trimmedReply || uploadedReplyAttachments.length > 0) {
+            items.push({
+              id: crypto.randomUUID(),
+              type: 'internal',
+              sender,
+              time: now,
+              text: messageWithAttachments || 'Atualização interna com anexos.',
+              visibility: 'internal',
+              attachments: uploadedReplyAttachments.length > 0 ? uploadedReplyAttachments : undefined,
+            });
+          }
         } else if (activeTicket.status === TICKET_STATUS.WAITING_TECH_OPINION) {
           // A trava de classificação mora em `motivoQueImpedeEtapa` — a mesma que a
           // tela de Gestão consulta. Enquanto ela vivia só aqui, qualquer tela nova
@@ -1291,7 +1280,7 @@ export function InboxView() {
           // botão continua indo para orçamento de propósito: ele se chama "Liberar
           // para orçamento" e é isso que a pessoa espera dele. Quem precisa registrar
           // a espera por aprovação escolhe a etapa no seletor, que agora a oferece.
-          newStatus = TICKET_STATUS.WAITING_BUDGET;
+          troca = { status: TICKET_STATUS.WAITING_BUDGET };
           if (trimmedReply || uploadedReplyAttachments.length > 0) {
             items.push({
               id: crypto.randomUUID(),
@@ -1303,14 +1292,8 @@ export function InboxView() {
               attachments: uploadedReplyAttachments.length > 0 ? uploadedReplyAttachments : undefined,
             });
           }
-          items.push({
-            id: crypto.randomUUID(),
-            type: 'system',
-            sender,
-            time: new Date(now.getTime() + 1),
-            text: 'Parecer consolidado. OS liberada para orçamento.',
-            visibility: 'internal',
-          });
+          // ⚠️ "Parecer consolidado. OS liberada para orçamento." saiu daqui (F2.0b): era a
+          // entrada da TROCA, e quem a escreve agora é o servidor, junto com a troca.
         } else if (trimmedReply || uploadedReplyAttachments.length > 0) {
           items.push({
             id: crypto.randomUUID(),
@@ -1323,33 +1306,64 @@ export function InboxView() {
           });
         }
 
-        if (items.length > 0 || newStatus !== activeTicket.status) {
-          if (newStatus !== activeTicket.status && !dataDaEtapaOk()) return;
-          const persisted = await updateTicket(activeTicket.id, {
-            status: newStatus,
-            priority: ticketPriority || activeTicket.priority,
-            assignedTeam: techTeam || activeTicket.assignedTeam || '',
-            // Nota/resposta segue mesmo sem diretório, mas sem tocar no terceiro (F1),
-            // e só grava terceiro se a PESSOA mexeu na escolha: senão regravaria a
-            // escolha montada ao abrir e desfaria o que outro gestor gravou depois.
-            ...(escolhaMudou(escolhaAtual(), escolhaMontada.current) ? camposDoTerceiro() : {}),
-            // Persiste a seleção viva de diretores. O roteamento por diretoria saiu
-            // com a etapa de aprovação; a lista continua porque a Diretoria segue
-            // recebendo mensagem — só não decide mais etapa.
-            directorIds: selectedDirectors.map(director => director.id),
-            directorEmails: selectedDirectors.map(director => director.email).filter(Boolean),
-            attachments:
-              uploadedReplyAttachments.length > 0
-                ? [...(activeTicket.attachments || []), ...uploadedReplyAttachments]
-                : activeTicket.attachments,
-            history: [...activeTicket.history, ...items],
-          }, newStatus !== activeTicket.status
-            ? {
-                sendEmailUpdate: notifyRequesterOfStatus,
-                statusDate: dataDaEtapa,
-                ...(destinatariosDoEncerramento ? { destinatarios: destinatariosDoEncerramento } : {}),
-              }
-            : undefined);
+        if (troca && !dataDaEtapaOk()) return;
+
+        /**
+         * O QUE VAI PELO PATCH, separado da troca (F2.0b).
+         *
+         * · Nota sozinha: o mesmo de antes, MENOS o `status`. Ele ia sempre, igual ao da
+         *   tela — e com a tela desatualizada, a nota de um Gestor devolvia a OS à etapa
+         *   velha pelo PATCH, por cima da troca que outra pessoa tinha feito.
+         * · "Liberar para orçamento": só a entrada do parecer (e os anexos dela), sem
+         *   urgência, equipe nem diretores. A ação `escrever` chega na F2.2a.
+         * · Troca pelo seletor: só os anexos e o que a pessoa MEXEU — como o terceiro,
+         *   que já seguia a escolha (`escolhaMudou`).
+         */
+        let nota: Partial<Ticket> | null = null;
+        const anexosDaNota =
+          uploadedReplyAttachments.length > 0 ? [...(activeTicket.attachments || []), ...uploadedReplyAttachments] : null;
+        if (!troca) {
+          if (items.length > 0) {
+            nota = {
+              priority: ticketPriority || activeTicket.priority,
+              assignedTeam: techTeam || activeTicket.assignedTeam || '',
+              // Nota/resposta segue mesmo sem diretório, mas sem tocar no terceiro (F1),
+              // e só grava terceiro se a PESSOA mexeu na escolha: senão regravaria a
+              // escolha montada ao abrir e desfaria o que outro gestor gravou depois.
+              ...(escolhaMudou(escolhaAtual(), escolhaMontada.current) ? camposDoTerceiro() : {}),
+              // Persiste a seleção viva de diretores. O roteamento por diretoria saiu
+              // com a etapa de aprovação; a lista continua porque a Diretoria segue
+              // recebendo mensagem — só não decide mais etapa.
+              directorIds: selectedDirectors.map(director => director.id),
+              directorEmails: selectedDirectors.map(director => director.email).filter(Boolean),
+              attachments: anexosDaNota || activeTicket.attachments,
+              history: [...activeTicket.history, ...items],
+            };
+          }
+        } else {
+          const parcial: Partial<Ticket> = {};
+          if (items.length > 0) parcial.history = [...activeTicket.history, ...items];
+          if (anexosDaNota) parcial.attachments = anexosDaNota;
+          if (hasManualStatusTransition) {
+            if (ticketPriority && ticketPriority !== (activeTicket.priority || '')) parcial.priority = ticketPriority;
+            if (escolhaMudou(escolhaAtual(), escolhaMontada.current)) {
+              if (techTeam && techTeam !== (activeTicket.assignedTeam || '')) parcial.assignedTeam = techTeam;
+              Object.assign(parcial, camposDoTerceiro());
+            }
+            const diretoresAntes = Array.isArray(activeTicket.directorIds) ? activeTicket.directorIds : [];
+            const diretoresAgora = selectedDirectors.map(director => director.id);
+            if (diretoresAntes.length !== diretoresAgora.length || diretoresAntes.some(id => !diretoresAgora.includes(id))) {
+              parcial.directorIds = diretoresAgora;
+              parcial.directorEmails = selectedDirectors.map(director => director.email).filter(Boolean);
+            }
+          }
+          if (Object.keys(parcial).length > 0) nota = parcial;
+        }
+
+        // A nota ANTES da troca: o parecer fica antes da liberação no histórico, e se a
+        // troca for recusada a nota já está salva — tentar de novo só repete a troca.
+        if (nota) {
+          const persisted = await updateTicket(activeTicket.id, nota);
           // Não persistiu: preserva o texto digitado e avisa (o retorno pula a
           // limpeza do composer no fim; o finally reseta isSending).
           if (!persisted) {
@@ -1357,7 +1371,32 @@ export function InboxView() {
             return;
           }
           escolhaMontada.current = escolhaAtual();
-          if (newStatus !== activeTicket.status) voltarDataParaHoje();
+        }
+
+        if (troca) {
+          const resultado = await trocarEtapa(activeTicket, {
+            etapa: etapaDe(troca.status),
+            ...(troca.motivo ? { motivo: troca.motivo } : {}),
+            data: dataDaEtapa,
+            // Só `false` cala; a lista conferida no modal só vai ao encerrar, avisando.
+            ...(notifyRequesterOfStatus
+              ? (destinatariosDoEncerramento ? { destinatarios: destinatariosDoEncerramento } : {})
+              : { avisar: false }),
+          });
+          if (resultado.ok === false) {
+            // A etapa escolhida e o motivo ficam, para tentar de novo. O que a nota levou
+            // já gravou: sai do composer, senão a nova tentativa gravaria de novo.
+            if (nota) {
+              setReplyTextValue('');
+              setReplyFiles([]);
+              setInlineImages([]);
+              if (replyFileRef.current) replyFileRef.current.value = '';
+            }
+            const frase = resultado.incerto ? resultado.mensagem : `A etapa não mudou: ${resultado.mensagem}`;
+            showToast(nota ? `A nota foi salva. ${frase}` : frase, 6000);
+            return;
+          }
+          voltarDataParaHoje();
 
           /*
            * DIZER QUE DEU CERTO.
@@ -1374,14 +1413,12 @@ export function InboxView() {
            * A frase nomeia a etapa nova, que é a confirmação que a pessoa foi
            * procurar na lista e não achou.
            */
-          if (newStatus !== activeTicket.status) {
-            const saiuDaLista = isFinalizedTicketStatus(newStatus) && !showFinalized;
-            showToast(
-              `${activeTicket.id} agora está em "${newStatus}".` +
-                (saiuDaLista ? ' Ela saiu da lista — use "Mostrar encerradas" para vê-la.' : ''),
-              saiuDaLista ? 6000 : 3500
-            );
-          }
+          const saiuDaLista = isFinalizedTicketStatus(troca.status) && !showFinalized;
+          showToast(
+            `${activeTicket.id} agora está em "${troca.status}".` +
+              (saiuDaLista ? ' Ela saiu da lista — use "Mostrar encerradas" para vê-la.' : ''),
+            saiuDaLista ? 6000 : 3500
+          );
         }
       } else if (replyMode === 'public') {
         if (!trimmedReply && uploadedReplyAttachments.length === 0) {
@@ -1501,7 +1538,7 @@ export function InboxView() {
 
   const [showDeleteTicketModal, setShowDeleteTicketModal] = useState(false);
   const [showCancelTicketModal, setShowCancelTicketModal] = useState(false);
-  const [pendingCancelTicketUpdates, setPendingCancelTicketUpdates] = useState<Partial<Ticket> | null>(null);
+  const [showReopenTicketModal, setShowReopenTicketModal] = useState(false);
   const [isDeletingTicket, setIsDeletingTicket] = useState(false);
   const [historyLoadingTicketId, setHistoryLoadingTicketId] = useState<string | null>(null);
   // Chaves de idempotência dos comandos financeiros, por escopo (mesmo padrão da
@@ -1577,7 +1614,7 @@ export function InboxView() {
     }));
   const isMobileOverlayOpen = showMobileTicketList || showMobileContext;
   const shouldLockBodyScroll =
-    isMobileOverlayOpen || showDeleteTicketModal || showCancelTicketModal;
+    isMobileOverlayOpen || showDeleteTicketModal || showCancelTicketModal || showReopenTicketModal;
 
   useEffect(() => {
     function handleEsc(event: KeyboardEvent) {
@@ -1596,7 +1633,7 @@ export function InboxView() {
     setShowActionsMenu(false);
     setShowDeleteTicketModal(false);
     setShowCancelTicketModal(false);
-    setPendingCancelTicketUpdates(null);
+    setShowReopenTicketModal(false);
     setShowMobileTicketList(false);
     setShowMobileContext(false);
     setStatusTransitionReason('');
@@ -1932,105 +1969,91 @@ export function InboxView() {
 
   const handleCancelTicket = () => {
     if (activeTicket.status === TICKET_STATUS.CANCELED) return;
-    setPendingCancelTicketUpdates({ status: TICKET_STATUS.CANCELED });
     voltarDataParaHoje();
     setShowActionsMenu(false);
     setShowCancelTicketModal(true);
   };
 
+  /**
+   * Cancelar e Recusar são a MESMA troca: para Cancelada, com motivo (F2.0b).
+   *
+   * As duas entradas de histórico ("OS cancelada." pública e o motivo interno) saíram
+   * daqui: o servidor as grava junto com a troca, a pública SEM o nome de quem cancelou
+   * (decisão do dono). O motivo é obrigatório lá também.
+   */
   const handleConfirmCancelTicket = async (reason?: string) => {
-    if (activeTicket.status === TICKET_STATUS.CANCELED) return;
+    if (isSending || activeTicket.status === TICKET_STATUS.CANCELED) return;
     const reasonText = String(reason || '').trim();
     if (!reasonText) return;
     if (!dataDaEtapaOk()) return;
-    const updates = pendingCancelTicketUpdates || { status: TICKET_STATUS.CANCELED };
+    setIsSending(true);
     try {
-      const persisted = await updateTicket(activeTicket.id, {
-        ...updates,
-        status: TICKET_STATUS.CANCELED,
-        history: [
-          ...activeTicket.history,
-          // Mesma separação do aceite: "OS cancelada" também é marcador público, e o
-          // motivo do cancelamento é justamente onde se escreve o que não deve sair.
-          {
-            id: crypto.randomUUID(),
-            type: 'system',
-            sender: displayActorLabel,
-            time: new Date(),
-            text: `OS cancelada por ${displayActorLabel}.`,
-          },
-          {
-            id: crypto.randomUUID(),
-            type: 'system' as const,
-            sender: displayActorLabel,
-            time: new Date(),
-            text: `Motivo do cancelamento: ${reasonText}.`,
-            visibility: 'internal' as const,
-          },
-        ],
-      }, { sendEmailUpdate: sendStatusEmailUpdate, statusDate: dataDaEtapa });
-      if (!persisted) {
+      const resultado = await trocarEtapa(activeTicket, {
+        etapa: etapaDe(TICKET_STATUS.CANCELED),
+        motivo: reasonText,
+        data: dataDaEtapa,
+        ...(sendStatusEmailUpdate ? {} : { avisar: false }),
+      });
+      if (resultado.ok === false) {
         // O usuário PRECISA saber que a OS continua ativa. Modal aberto preserva
         // o motivo digitado para ele tentar de novo.
-        showToast('A OS não foi cancelada — verifique a conexão e tente de novo.', 5000);
+        showToast(resultado.incerto ? resultado.mensagem : `OS não foi cancelada: ${resultado.mensagem}`, 6000);
         return;
       }
       voltarDataParaHoje();
-      setPendingCancelTicketUpdates(null);
       setShowCancelTicketModal(false);
       setShowActionsMenu(false);
       showToast(`OS ${activeTicket.id} cancelada.`, 3000);
-    } catch (error) {
-      showToast(
-        `OS não foi cancelada: ${mensagemDeErro(error, 'Falha ao cancelar a OS.')}`,
-        5000
-      );
+    } finally {
+      setIsSending(false);
     }
   };
 
-  const handleReopenTicket = async () => {
+  /**
+   * REABRIR TEM MODAL PRÓPRIO, com o motivo (F2.0b). Pela ação o motivo é obrigatório, e
+   * o botão do menu e o do painel liam o campo do SELETOR de etapa — que só aparece com
+   * uma troca armada. Sem onde digitar, reabrir por ali sempre voltava `motivo-ausente`.
+   */
+  const handleReopenTicket = () => {
     if (!([TICKET_STATUS.CLOSED, TICKET_STATUS.CANCELED] as Ticket['status'][]).includes(activeTicket.status)) {
       showToast('Erro: apenas OS encerrada ou cancelada pode ser reaberta.', 3000);
       return;
     }
-    const statusReason = statusTransitionReason.trim();
-    if (!statusReason) {
-      showToast('Informe o motivo para reabrir a OS.', 3000);
-      return;
-    }
+    voltarDataParaHoje();
+    setShowActionsMenu(false);
+    setShowReopenTicketModal(true);
+  };
+
+  /** Reabrir também é a troca pela ação, com motivo (F2.0b). O início da execução quem repõe é o servidor. */
+  const handleConfirmReopenTicket = async (reason?: string) => {
+    if (isSending) return;
+    if (!([TICKET_STATUS.CLOSED, TICKET_STATUS.CANCELED] as Ticket['status'][]).includes(activeTicket.status)) return;
+    const statusReason = String(reason || '').trim();
+    if (!statusReason) return;
     if (!dataDaEtapaOk()) return;
     const nextStatus = resolveReopenStatus();
+    setIsSending(true);
     try {
-      const persisted = await updateTicket(activeTicket.id, {
-        status: nextStatus,
-        ...buildStatusSideEffects(nextStatus, new Date()),
-        history: [
-          ...activeTicket.history,
-          {
-            id: crypto.randomUUID(),
-            type: 'system',
-            sender: displayActorLabel,
-            time: new Date(),
-            text: `OS reaberta pelo gestor para ${nextStatus}. Motivo da transição: ${statusReason}.`,
-            visibility: 'internal',
-          },
-        ],
-      }, { sendEmailUpdate: sendStatusEmailUpdate, statusDate: dataDaEtapa });
-      if (!persisted) {
-        showToast('A OS não foi reaberta — verifique a conexão e tente de novo.', 5000);
+      const resultado = await trocarEtapa(activeTicket, {
+        etapa: etapaDe(nextStatus),
+        motivo: statusReason,
+        data: dataDaEtapa,
+        ...(sendStatusEmailUpdate ? {} : { avisar: false }),
+      });
+      if (resultado.ok === false) {
+        // Modal aberto preserva o motivo digitado para tentar de novo.
+        showToast(resultado.incerto ? resultado.mensagem : `OS não foi reaberta: ${resultado.mensagem}`, 6000);
         return;
       }
       voltarDataParaHoje();
       // statusDraft só acompanha DEPOIS da confirmação: antes, o seletor mostrava
       // o novo status mesmo quando a OS continuava encerrada no servidor.
       setStatusDraft(nextStatus);
+      setShowReopenTicketModal(false);
       setShowActionsMenu(false);
       showToast(`OS ${activeTicket.id} reaberta.`, 3000);
-    } catch (error) {
-      showToast(
-        `OS não foi reaberta: ${mensagemDeErro(error, 'Falha ao reabrir a OS.')}`,
-        5000
-      );
+    } finally {
+      setIsSending(false);
     }
   };
 
@@ -3305,8 +3328,7 @@ export function InboxView() {
                           Salvar painel
                         </button>
                       )}
-                      {canManageStatus && ([TICKET_STATUS.CLOSED, TICKET_STATUS.CANCELED] as Ticket['status'][]).includes(activeTicket.status) &&
-                        campoDataDaEtapa('Data da reabertura')}
+                      {/* A data da reabertura mora no modal, junto do motivo (F2.0b). */}
                       {canManageStatus && ([TICKET_STATUS.CLOSED, TICKET_STATUS.CANCELED] as Ticket['status'][]).includes(activeTicket.status) && (
                         <button
                           onClick={handleReopenTicket}
@@ -3461,19 +3483,29 @@ export function InboxView() {
 
       <ConfirmModal
         isOpen={showCancelTicketModal}
-        onClose={() => {
-          setShowCancelTicketModal(false);
-          setPendingCancelTicketUpdates(null);
-        }}
+        onClose={() => setShowCancelTicketModal(false)}
         onConfirm={handleConfirmCancelTicket}
         title={`Cancelar ${activeTicket.id}`}
-        description="Informe o motivo do cancelamento. Esse texto ficará registrado no histórico da OS e será usado na comunicação com o solicitante."
+        description="Informe o motivo do cancelamento. Ele fica registrado no histórico interno da OS."
         confirmText="Confirmar cancelamento"
         isDestructive
         requireReason
         isLoading={isSending}
       >
         {campoDataDaEtapa('Data do cancelamento')}
+      </ConfirmModal>
+
+      <ConfirmModal
+        isOpen={showReopenTicketModal}
+        onClose={() => setShowReopenTicketModal(false)}
+        onConfirm={handleConfirmReopenTicket}
+        title={`Reabrir ${activeTicket.id}`}
+        description="Informe o motivo da reabertura. Ele fica registrado no histórico interno da OS."
+        confirmText="Confirmar reabertura"
+        requireReason
+        isLoading={isSending}
+      >
+        {campoDataDaEtapa('Data da reabertura')}
       </ConfirmModal>
 
       {/* Delete Modal */}

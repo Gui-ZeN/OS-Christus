@@ -1,0 +1,90 @@
+import { getAuthenticatedActorHeaders } from './actorHeaders';
+import { readApiJson, resolveApiError } from './apiClient';
+import { hydrateTicket, type AvisoDeEtapa } from './ticketsApi';
+import type { Ticket } from '../types';
+
+/**
+ * AS AÇÕES DA OS pela tela — `POST /api/tickets?route=acao` (F2.0b, 03/12/2026).
+ *
+ * A tela diz a INTENÇÃO ("trocar a etapa para Y, por este motivo") e o servidor decide o
+ * resto sobre o estado que ele lê. O contrato e as regras estão em `api/_lib/acoesDaOs.js`.
+ *
+ * ⚠️ NÃO ENGOLE A MENSAGEM DO SERVIDOR. O `updateTicket` devolve só `true/false`, e por
+ * isso a trava de classificação (409) chegava à pessoa como "verifique a conexão". Aqui a
+ * recusa volta com o `error` que o servidor escreveu, e a tela mostra ele.
+ */
+
+export type DadosDaTrocaDeEtapa = {
+  /** Uma das oito etapas (`ETAPA` em api/_lib/etapas.js), nunca o status cru. */
+  etapa: string;
+  /** A etapa que a tela MOSTRAVA quando a pessoa decidiu. Diferente da gravada = 409. */
+  de?: string;
+  motivo?: string;
+  /** Só os ids: os nomes o servidor tira do catálogo. */
+  classificacao?: { macroServiceId: string; serviceCatalogId: string };
+  /** AAAA-MM-DD em que a OS entrou na etapa. */
+  data?: string;
+  /** Só `false` cala o aviso ao solicitante. */
+  avisar?: boolean;
+  destinatarios?: string[];
+};
+
+export type ResultadoDaAcao =
+  | { ok: true; ticket: Ticket; repetida: boolean; avisoDeEtapa?: AvisoDeEtapa }
+  /** `status` 0 = a resposta não chegou (rede). `codigo` pode faltar em servidor antigo. */
+  | { ok: false; status: number; codigo: string | null; error: string };
+
+/** A chave de idempotência de UMA tentativa: `<prefixo>-<uuid>`. */
+export function novaChave(prefixo: string) {
+  return `${prefixo}-${crypto.randomUUID()}`;
+}
+
+export async function executarAcao(
+  id: string,
+  acao: 'trocar-etapa',
+  chave: string,
+  dados: DadosDaTrocaDeEtapa
+): Promise<ResultadoDaAcao> {
+  let response: Response;
+  try {
+    const headers = await getAuthenticatedActorHeaders();
+    response = await fetch('/api/tickets?route=acao', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...headers },
+      body: JSON.stringify({ id, acao, chave, dados }),
+    });
+  } catch {
+    // Não dá para dizer "nada mudou": a gravação pode ter acontecido e só a resposta se
+    // perdido. Tentar de novo com a MESMA chave é seguro — o servidor responde `repetida`.
+    return {
+      ok: false,
+      status: 0,
+      codigo: null,
+      error: 'Não foi possível falar com o servidor. Confira a conexão e tente de novo.',
+    };
+  }
+
+  const json = await readApiJson<{
+    ok?: boolean;
+    ticket?: Parameters<typeof hydrateTicket>[0];
+    repetida?: boolean;
+    avisoDeEtapa?: AvisoDeEtapa;
+    codigo?: unknown;
+    error?: unknown;
+  }>(response);
+
+  if (response.ok && json?.ok && json.ticket) {
+    return {
+      ok: true,
+      ticket: hydrateTicket(json.ticket),
+      repetida: json.repetida === true,
+      ...(json.avisoDeEtapa ? { avisoDeEtapa: json.avisoDeEtapa } : {}),
+    };
+  }
+  return {
+    ok: false,
+    status: response.status,
+    codigo: typeof json?.codigo === 'string' ? json.codigo : null,
+    error: resolveApiError(json, `O servidor recusou a ação (HTTP ${response.status}).`),
+  };
+}

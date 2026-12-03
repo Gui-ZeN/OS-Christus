@@ -146,11 +146,11 @@ describe('montarAvisoAoSolicitante', () => {
     requester: 'Ana', requesterEmail: 'ana@x.example', sede: 'PQL3',
     history: [{ text: 'OS cancelada. Motivo: duplicada' }],
   };
-  it('vai ao solicitante, com o motivo do cancelamento e o link de acompanhamento', () => {
+  it('vai ao solicitante, com o texto genérico do cancelamento e o link de acompanhamento', () => {
     const corpo = montarAvisoAoSolicitante(ticket, { previousStatus: 'Em andamento' }, { baseUrl: 'https://s.teste' });
     expect(corpo?.toEmail).toBe('ana@x.example');
     expect(corpo?.trigger).toBe('EMAIL-OS-CANCELADA');
-    expect(corpo?.templateData.intro).toBe('duplicada');
+    expect(corpo?.templateData.intro).toBe('Status alterado de "Em andamento" para "Cancelada".');
     expect(corpo?.templateData.ctaUrl).toBe('https://s.teste/?tracking=trk_1');
     expect(corpo).not.toHaveProperty('overrideConversationCopies');
   });
@@ -169,62 +169,38 @@ describe('montarAvisoAoSolicitante', () => {
     expect(montarAvisoAoSolicitante(ticket, { destinatarios: [] }, { baseUrl: 'x' })).toBeNull();
   });
 
-  // F2.0: a ação `trocar-etapa` grava o motivo no item da outbox — campo, não regex.
-  it('o motivo que veio no item vence o texto do histórico', () => {
-    const corpo = montarAvisoAoSolicitante(ticket, { previousStatus: 'Em andamento', motivo: 'obra suspensa' }, { baseUrl: 'https://s.teste' });
-    expect(corpo?.templateData.intro).toBe('obra suspensa');
-    expect(corpo?.variables.message.body).toBe('obra suspensa');
-  });
-
-  // Decisão do Chefe (seguranca, R5): o motivo é digitado por quem cancela e vai ao
-  // solicitante. Aceito como está, mas URL nele não vira link — e-mail "do sistema" com
-  // link escolhido por quem digitou é o formato de phishing.
-  it('URL no motivo do cancelamento não vira link no e-mail', () => {
-    for (const item of [{ motivo: 'veja https://evil.example/pagar?x=1 e www.evil.example' }, {}]) {
-      const comUrl = { ...ticket, history: [{ text: 'OS cancelada. Motivo: veja https://evil.example/pagar?x=1 e www.evil.example' }] };
-      const corpo = montarAvisoAoSolicitante(comUrl, { previousStatus: 'Em andamento', ...item }, { baseUrl: 'https://s.teste' });
-      const intro = String(corpo?.templateData.intro);
-      expect(intro).toContain('evil');
-      expect(intro).not.toMatch(/https?:\/\//);
-      expect(intro).not.toMatch(/www\./);
-      expect(corpo?.variables.message.body).toBe(intro);
-      const { html, text } = buildTicketEmailTemplate({ trigger: corpo?.trigger, intro, bodyText: corpo?.variables.message.body, ctaUrl: corpo?.templateData.ctaUrl });
-      expect(html).not.toContain('href="https://evil');
-      expect(html).toContain('href="https://s.teste/?tracking=trk_1"');
-      expect(text).not.toContain('https://evil');
-    }
-  });
-
-  // Auditor (bloqueio da F2.0): o regex começava com `\b`, e `xhttps://…` não tem fronteira
-  // de palavra antes do `h` — passava inteiro, e o `linkifyEscaped` achava o `https://` no
-  // meio. E domínio sem esquema o Gmail e o Outlook linkificam sozinhos.
-  const MOTIVOS_COM_LINK = [
-    'veja xhttps://evil.example/pagar',
-    'veja 1https://evil.example/pagar',
-    'veja _https://evil.example/pagar',
-    'veja HTTPS://evil.example/pagar',
-    'pague em christus-boleto.com/2via hoje',
-    'pague em evil.example/pagar',
-    'acesse portal.pagamentos.evil.example/x',
-    'acesse www.evil.example',
+  /**
+   * ⚠️ O MOTIVO DO CANCELAMENTO É INTERNO (decisão do dono, F2.0b, 03/12/2026). Antes ele
+   * era a intro do e-mail — "o fornecedor X cobrou R$ 12.480 e brigou com a coordenação"
+   * chegou ao solicitante. Nem pelo campo do item (a ação gravava), nem pelo histórico (o
+   * PATCH: "OS cancelada. Motivo: X", "OS cancelada por <nome>.", "Motivo do cancelamento:
+   * X.", e a linha pública nova "OS cancelada."). Nada do que foi digitado, nem quem
+   * cancelou, aparece em campo nenhum do corpo nem no e-mail montado.
+   */
+  const SENSIVEL = 'o fornecedor X cobrou R$ 12.480 e brigou com a coordenação, ver https://evil.example/pagar e christus-boleto.com/2via';
+  const HISTORICOS = [
+    [],
+    [{ text: `OS cancelada. Motivo: ${SENSIVEL}` }],
+    [{ text: 'OS cancelada por Fulano de Tal.' }, { text: `Motivo do cancelamento: ${SENSIVEL}.`, visibility: 'internal' }],
+    [{ text: 'OS cancelada.', sender: 'Sistema', visibility: 'public' }, { text: `Etapa alterada de "Em execução" para "Cancelada". Motivo: ${SENSIVEL}`, visibility: 'internal' }],
   ];
-  it.each(MOTIVOS_COM_LINK)('nenhum link externo no e-mail: %s', motivoDigitado => {
-    for (const item of [{ motivo: motivoDigitado }, {}]) {
-      const comUrl = { ...ticket, history: [{ text: `OS cancelada. Motivo: ${motivoDigitado}` }] };
-      const corpo = montarAvisoAoSolicitante(comUrl, { previousStatus: 'Em andamento', ...item }, { baseUrl: 'https://s.teste' });
-      const intro = String(corpo?.templateData.intro);
-      // Nenhum "rótulo.rótulo" de domínio sobrevive inteiro.
-      expect(intro).not.toMatch(/[\p{L}\p{N}-]\.\p{L}/u);
-      expect(intro).not.toMatch(/https?:\/\//i);
-      const { html, text } = buildTicketEmailTemplate({ trigger: corpo?.trigger, intro, bodyText: corpo?.variables.message.body, ctaUrl: corpo?.templateData.ctaUrl });
-      const hrefs = [...html.matchAll(/href="([^"]*)"/g)].map(m => m[1]);
-      expect(hrefs).toEqual(['https://s.teste/?tracking=trk_1']);
-      expect(text).not.toMatch(/https?:\/\/(?!s\.teste\/)/i);
+  it.each(HISTORICOS.flatMap(h => [[h, { motivo: SENSIVEL }], [h, {}]]))('nem o motivo nem quem cancelou vão no e-mail: %j %j', (history, item) => {
+    const corpo = montarAvisoAoSolicitante({ ...ticket, history }, { previousStatus: 'Em andamento', ...item }, { baseUrl: 'https://s.teste' });
+    const tudo = JSON.stringify(corpo);
+    expect(tudo).not.toContain('12.480');
+    expect(tudo).not.toContain('fornecedor');
+    expect(tudo).not.toContain('Fulano');
+    expect(tudo).not.toContain('evil');
+    expect(corpo?.templateData.intro).toBe('Status alterado de "Em andamento" para "Cancelada".');
+    expect(corpo?.variables.message.body).toBe(corpo?.templateData.intro);
+    const { html, text } = buildTicketEmailTemplate({ trigger: corpo?.trigger, intro: corpo?.templateData.intro, bodyText: corpo?.variables.message.body, ctaUrl: corpo?.templateData.ctaUrl });
+    for (const saida of [html, text]) {
+      expect(saida).not.toContain('12.480');
+      expect(saida).not.toContain('fornecedor');
+      expect(saida).not.toContain('Fulano');
+      expect(saida).not.toContain('evil');
     }
-  });
-
-  it('número com ponto não é tocado (valor, item 3.2)', () => {
-    const corpo = montarAvisoAoSolicitante(ticket, { previousStatus: 'Em andamento', motivo: 'custaria R$ 12.480, ver item 3.2' }, { baseUrl: 'https://s.teste' });
-    expect(corpo?.templateData.intro).toBe('custaria R$ 12.480, ver item 3.2');
+    // O único link do e-mail é o do acompanhamento.
+    expect([...html.matchAll(/href="([^"]*)"/g)].map(m => m[1])).toEqual(['https://s.teste/?tracking=trk_1']);
   });
 });

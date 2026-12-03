@@ -10,6 +10,11 @@
  * o MIME lido aqui é o que sairia. A entrega "do cron" é a mesma chamada que o worker
  * faz (Bearer CRON_SECRET + outboxKey).
  *
+ * ⚠️ F2.0b (03/12/2026): o PATCH só troca a etapa no Aceitar (Nova OS → Aguardando Parecer
+ * Técnico). As outras trocas daqui passaram para a ação `?route=acao`, que enfileira o MESMO
+ * aviso pela mesma `aplicarTransicaoDeEtapa`; as asserções não mudaram. O Aceitar (seções 6
+ * e 7) e o Diretor (seção 8) continuam pelo PATCH.
+ *
  * Pré-requisitos: emulador (auth 9099 + firestore 8080) e `npm run dev:seed`.
  */
 process.env.FIRESTORE_EMULATOR_HOST ||= '127.0.0.1:8080';
@@ -23,6 +28,7 @@ process.env.TICKET_NOTIFICATION_EMAIL = 'os@christus.com.br';
 process.env.APP_BASE_URL = 'https://serv3.teste';
 process.env.CRON_SECRET = 'segredo-do-cron-de-teste-com-mais-de-32-caracteres';
 
+import { randomUUID } from 'node:crypto';
 import { google } from 'googleapis';
 import { initializeApp } from 'firebase-admin/app';
 import { getFirestore, Timestamp } from 'firebase-admin/firestore';
@@ -68,6 +74,11 @@ function chamar(handler, { method, query = {}, token, body }) {
   });
 }
 const patch = (token, body) => chamar(tickets, { method: 'PATCH', token, body });
+// A troca de etapa que não é o Aceitar (F2.0b). `extra` vai no corpo, fora de `dados`.
+const trocar = (token, id, dados, extra = {}) => chamar(tickets, {
+  method: 'POST', query: { route: 'acao' }, token,
+  body: { id, acao: 'trocar-etapa', chave: `etapa-${randomUUID()}`, dados, ...extra },
+});
 const enviar = (token, body) => chamar(mail, { method: 'POST', query: { route: 'send' }, token, body });
 const peloCron = (id, outboxKey) => enviar(process.env.CRON_SECRET, { ticketId: id, outboxKey });
 
@@ -125,15 +136,17 @@ const diretor = await login('diretor.e2e@test.local');
 const [A, B, C, D] = OS;
 
 // ── 1. Gestor encerra com a lista do modal: o item nasce na transação, com ator do token
-let r = await patch(gestor, {
-  id: A,
-  updates: { status: 'Encerrada' },
-  destinatarios: ['sol@cliente.example', 'Quem.Pediu@cliente.example'],
-  // Forjados: nada disto pode chegar ao item nem ao e-mail (R8).
+// Forjados: nada disto pode chegar ao item nem ao e-mail (R8) — no corpo E em `dados`.
+const FORJADOS = {
   actor: 'Diretoria', ator: { role: 'Admin' }, actorRole: 'Admin',
   html: '<b>PHISH-MARCA</b>', subject: 'PHISH-MARCA', toEmail: 'fora@evil.example',
   templateData: { ctaUrl: 'https://evil.example/PHISH-MARCA' },
-});
+};
+let r = await trocar(gestor, A, {
+  etapa: 'Concluída',
+  destinatarios: ['sol@cliente.example', 'Quem.Pediu@cliente.example'],
+  ...FORJADOS,
+}, FORJADOS);
 let lista = await itens(A);
 const item = lista[0];
 check('encerrar responde 200 com o aviso pronto para sair', r.status === 200 && r.json?.avisoDeEtapa?.agora === true, JSON.stringify(r.json));
@@ -181,7 +194,7 @@ for (const ruim of [
   [42],
 ]) {
   const antes = (await itens(B)).length;
-  r = await patch(gestor, { id: B, updates: { status: 'Encerrada' }, destinatarios: ruim });
+  r = await trocar(gestor, B, { etapa: 'Concluída', destinatarios: ruim });
   check(`lista malformada → 400, OS intacta: ${JSON.stringify(ruim).slice(0, 40)}`,
     r.status === 400 && (await ler(B)).status === 'Em andamento' && (await itens(B)).length === antes, `HTTP ${r.status}`);
 }
@@ -189,8 +202,8 @@ for (const ruim of [
 // Com o aviso desligado a lista grande não trava o encerramento (auditor, achado 3).
 await semear(B);
 for (const d of (await db.collection('emailOutbox').where('ticketId', '==', B).get()).docs) await d.ref.delete();
-r = await patch(gestor, {
-  id: B, updates: { status: 'Encerrada' }, avisarSolicitante: false,
+r = await trocar(gestor, B, {
+  etapa: 'Concluída', avisar: false,
   destinatarios: Array.from({ length: 15 }, (_, i) => `p${i}@x.example`),
 });
 check('aviso desligado + lista de 15: encerra, sem aviso', r.status === 200 && (await ler(B)).status === 'Encerrada' && (await itens(B)).length === 0, `HTTP ${r.status}`);
@@ -198,16 +211,16 @@ await semear(B);
 for (const d of (await db.collection('emailOutbox').where('ticketId', '==', B).get()).docs) await d.ref.delete();
 
 // ── 3. Lista vazia ao encerrar = ninguém; fora do encerramento a lista é ignorada
-r = await patch(gestor, { id: B, updates: { status: 'Encerrada' }, destinatarios: [] });
+r = await trocar(gestor, B, { etapa: 'Concluída', destinatarios: [] });
 check('encerrar com lista vazia não enfileira aviso', r.status === 200 && (await itens(B)).length === 0 && !r.json?.avisoDeEtapa);
-r = await patch(gestor, { id: B, updates: { status: 'Em andamento' }, destinatarios: ['fora@x.example'] });
+r = await trocar(gestor, B, { etapa: 'Em execução', motivo: 'reabrir', destinatarios: ['fora@x.example'] });
 lista = await itens(B);
 check('reabrir com lista: a lista é ignorada, o aviso é do solicitante (A3)', lista.length === 1 && lista[0].destinatarios == null, JSON.stringify(lista.map(i => i.destinatarios)));
 
 // ── 4. Só `avisarSolicitante === false` cala (R2)
-r = await patch(gestor, { id: C, updates: { status: 'Encerrada' }, avisarSolicitante: 'false' });
+r = await trocar(gestor, C, { etapa: 'Concluída', avisar: 'false' });
 check('"false" em texto NÃO cala o aviso', (await itens(C)).length === 1);
-r = await patch(gestor, { id: C, updates: { status: 'Em andamento' }, avisarSolicitante: false });
+r = await trocar(gestor, C, { etapa: 'Em execução', motivo: 'reabrir', avisar: false });
 check('false cala: nenhum item novo', (await itens(C)).length === 1);
 const auditoriaC = (await db.collection('auditLogs').where('entityId', '==', C).get()).docs
   .map(d => d.data()).filter(a => a.action === 'tickets.status.change')
@@ -216,10 +229,10 @@ check('quem calou o aviso fica na auditoria', auditoriaC?.after?.avisoDeEtapa?.a
 
 // ── 5. Encerrar → reabrir → encerrar: o item do 1º encerramento não sai (R3)
 await semear(D, { status: 'Em andamento' });
-await patch(gestor, { id: D, updates: { status: 'Encerrada' }, destinatarios: ['lista1@cliente.example'] });
+await trocar(gestor, D, { etapa: 'Concluída', destinatarios: ['lista1@cliente.example'] });
 const velho = (await itens(D))[0];
-await patch(gestor, { id: D, updates: { status: 'Em andamento' }, avisarSolicitante: false });
-await patch(gestor, { id: D, updates: { status: 'Encerrada' }, destinatarios: ['lista2@cliente.example'] });
+await trocar(gestor, D, { etapa: 'Em execução', motivo: 'reabrir', avisar: false });
+await trocar(gestor, D, { etapa: 'Concluída', destinatarios: ['lista2@cliente.example'] });
 const novo = (await itens(D)).find(i => i.id !== velho.id && i.etapa === 'Encerrada');
 // R7: só um encerramento por janela fura a fila. O 2º, minutos depois, espera.
 const esperaDoNovo = novo?.nextAttemptAt?.toDate?.().getTime() - Date.now();
@@ -277,7 +290,7 @@ check('sem link de avaliação fora do encerramento', !mimeC.includes('?avaliar=
 check('com o link de acompanhamento', mimeC.includes('?tracking='));
 
 // ── 8. Etapa interna não avisa; Diretor não troca etapa
-await patch(gestor, { id: C, updates: { status: 'Aguardando Orçamento' } });
+await trocar(gestor, C, { etapa: 'Em orçamento' });
 check('etapa interna (orçamento) não enfileira aviso', (await itens(C)).length === 1);
 // O PATCH do Diretor só grava `viewingBy` e `history` (ticketPatchScope.js): o status
 // é descartado, e desde a F2.0 a tentativa fica registrada. O que importa é o efeito.

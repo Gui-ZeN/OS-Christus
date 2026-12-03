@@ -29,6 +29,48 @@ export function podeExecutarAcao(nome, papel) {
   return Boolean(acao) && typeof papel === 'string' && acao.papeis.includes(papel);
 }
 
+/**
+ * ⚠️ O `codigo` DE TODA RECUSA DA AÇÃO (F2.0b, 03/12/2026) → o HTTP com que ele sai.
+ *
+ * A recusa responde `{ ok: false, codigo, error }`: `error` é frase para gente, `codigo` é
+ * o que a TELA usa para decidir (recarregar, pedir motivo, pedir classificação). Sucesso é
+ * `{ ok: true, ticket, repetida?, avisoDeEtapa? }`.
+ *
+ * O mesmo código vai para a auditoria (`tickets.acao.rejected`, `before.motivo`), com UMA
+ * exceção: fora do escopo responde `nao-encontrada`, igual a inexistente (R3), e só a
+ * auditoria registra `fora-do-escopo`. Um código próprio na resposta seria o oráculo que
+ * o R3 fechou.
+ *
+ * Sem `codigo`, tratar pelo HTTP: 401 (token — renovar e tentar de novo), corpo ilegível
+ * e 5xx. Esses saem antes da ação ou fora dela (`requireAuthenticatedUser`, `sendError`).
+ */
+export const CODIGOS_DE_RECUSA_DA_ACAO = Object.freeze({
+  'metodo-nao-permitido': 405, // só POST
+  'acao-desconhecida': 400,
+  papel: 403, // o papel do token não executa esta ação
+  'id-invalido': 400,
+  'chave-invalida': 400, // fora do formato etapa-<uuid>
+  'dados-invalidos': 400,
+  'etapa-invalida': 400,
+  'de-invalido': 400,
+  'motivo-invalido': 400, // caractere proibido ou longo demais
+  'classificacao-invalida': 400, // forma errada
+  'data-invalida': 400, // não é texto
+  'destinatarios-invalidos': 400,
+  'nao-encontrada': 404, // inexistente OU fora do escopo (R3)
+  'chave-em-uso': 409, // a chave já foi usada em OUTRO pedido: gere outra
+  'etapa-mudou': 409, // `de` não é mais a etapa atual: recarregar antes de decidir
+  'mesma-etapa': 409,
+  'motivo-ausente': 400, // voltar, pular, cancelar e reabrir pedem motivo
+  'sem-classificacao': 409, // de Orçamento em diante: classificar o serviço
+  'classificacao-fora-do-catalogo': 400,
+  'data-sem-abertura': 400,
+  'data-da-etapa-invalida': 400, // futura, antes da abertura ou da etapa atual
+  // Inalcançável hoje (Admin/Gestor têm transição livre e o destino é sempre canônico);
+  // fica para a resposta nunca sair sem código se a regra de transição apertar.
+  'transicao-nao-permitida': 409,
+});
+
 // ── Formatos fechados ────────────────────────────────────────────────────────────
 
 /** `OS-0100`. Sem isto, `OS-1/historyEntries/x` virava um caminho válido no Firestore. */

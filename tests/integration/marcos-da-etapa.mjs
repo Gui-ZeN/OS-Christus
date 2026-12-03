@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { initializeApp } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
 
@@ -14,6 +15,13 @@ import { getFirestore } from 'firebase-admin/firestore';
  * O unitário cobre a regra (`addStageMarco`). Este cobre o que só o servidor de
  * verdade prova: que o marco atravessa a transação, que a REABERTURA não apaga a data
  * original, e que o cliente não consegue forjar o campo.
+ *
+ * ⚠️ F2.0b (03/12/2026): o PATCH só troca a etapa no Aceitar. As transições daqui vão pela
+ * ação `?route=acao` (mesma `aplicarTransicaoDeEtapa`, mesmos marcos); as FORJAS continuam
+ * pelo PATCH, sem status — é na allow-list dele que `marcos`/`marcosSemData` são barrados.
+ * O passo 4 entrava em "Aguardando Ações Preliminares", que a ação não grava (só o status
+ * canônico da etapa); agora volta para "Em análise" (`Aguardando Parecer Técnico`), que
+ * também nasce sem data na `d1` — o que se prova é o mesmo: o marco sem data ganha data.
  */
 
 process.env.FIRESTORE_EMULATOR_HOST ||= '127.0.0.1:8080';
@@ -22,7 +30,8 @@ initializeApp({ projectId: 'os-christus' });
 const db = getFirestore();
 const API = 'http://127.0.0.1:3001';
 const AUTH = 'http://127.0.0.1:9099';
-const OS_ID = 'OS-MARCOS-1';
+// Numérico desde a F2.0b: a ação só aceita `OS-<dígitos>` (era 'OS-MARCOS-1').
+const OS_ID = 'OS-99771';
 
 const results = [];
 function check(name, pass, detail = '') {
@@ -49,6 +58,16 @@ async function patch(token, updates) {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json', authorization: `Bearer ${token}` },
     body: JSON.stringify({ id: OS_ID, updates }),
+  });
+  return { status: res.status, json: await res.json().catch(() => ({})) };
+}
+
+// A troca de etapa que não é o Aceitar (F2.0b): pela ação.
+async function trocar(token, dados) {
+  const res = await fetch(`${API}/api/tickets?route=acao`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', authorization: `Bearer ${token}` },
+    body: JSON.stringify({ id: OS_ID, acao: 'trocar-etapa', chave: `etapa-${randomUUID()}`, dados }),
   });
   return { status: res.status, json: await res.json().catch(() => ({})) };
 }
@@ -87,7 +106,7 @@ async function main() {
   check('OS legada começa sem o mapa', !(await ler()).marcos);
 
   // --- 1. a transição grava o marco
-  const r1 = await patch(token, { status: 'Aguardando Orçamento' });
+  const r1 = await trocar(token, { etapa: 'Em orçamento' });
   const d1 = await ler();
   check('transição aceita', r1.status === 200, `HTTP ${r1.status}`);
   check(
@@ -103,8 +122,9 @@ async function main() {
   );
 
   // --- 2. avançar preserva o marco anterior (o que stageEnteredAt não faz)
-  await patch(token, { status: 'Em andamento' });
+  const r2 = await trocar(token, { etapa: 'Em execução', motivo: 'pulou a contratação' });
   const d2 = await ler();
+  check('pular para Em execução aceito', r2.status === 200, `HTTP ${r2.status}`);
   check(
     'etapa anterior PRESERVADA ao avançar',
     Boolean(d2.marcos?.['Aguardando Orçamento']) && Boolean(d2.marcos?.['Em andamento']),
@@ -118,12 +138,14 @@ async function main() {
 
   // --- 3. REABERTURA não apaga a linha do tempo
   const marcoExecucaoOriginal = d2.marcos['Em andamento'].toDate().toISOString();
-  await patch(token, { status: 'Encerrada' });
+  const r3 = await trocar(token, { etapa: 'Concluída' });
   const d3 = await ler();
+  check('concluir aceito', r3.status === 200, `HTTP ${r3.status}`);
   check('marco de conclusão gravado', Boolean(d3.marcos?.Encerrada));
 
-  await patch(token, { status: 'Em andamento' });
+  const r4 = await trocar(token, { etapa: 'Em execução', motivo: 'reabrir' });
   const d4 = await ler();
+  check('reabrir aceito', r4.status === 200, `HTTP ${r4.status}`);
   check(
     'reabrir NÃO reescreve o início da execução',
     d4.marcos['Em andamento'].toDate().toISOString() === marcoExecucaoOriginal,
@@ -141,10 +163,11 @@ async function main() {
 
   // --- 4. o cliente não forja marco
   const forja = await patch(token, {
-    status: 'Aguardando Ações Preliminares',
     marcos: { 'Aguardando Orçamento': new Date('2020-01-01T00:00:00Z').toISOString() },
   });
+  const r5 = await trocar(token, { etapa: 'Em análise', motivo: 'voltar para a visita' });
   const d5 = await ler();
+  check('voltar para Em análise aceito', r5.status === 200, `HTTP ${r5.status}`);
   check('PATCH com marcos forjados não é erro (o campo é só ignorado)', forja.status === 200, `HTTP ${forja.status}`);
   check(
     'a data forjada NÃO entrou — marcos está fora da allow-list do PATCH',
@@ -153,13 +176,13 @@ async function main() {
   );
   check(
     'e a etapa da própria transição foi gravada normalmente',
-    Boolean(d5.marcos?.['Aguardando Ações Preliminares'])
+    Boolean(d5.marcos?.['Aguardando Parecer Técnico'])
   );
 
   // --- 5. a linha do tempo inteira, que é o ponto
   check(
     'a OS terminou com a linha do tempo completa do que percorreu',
-    ['Aguardando Orçamento', 'Em andamento', 'Encerrada', 'Aguardando Ações Preliminares'].every(
+    ['Aguardando Orçamento', 'Em andamento', 'Encerrada', 'Aguardando Parecer Técnico'].every(
       etapa => Boolean(d5.marcos?.[etapa])
     ),
     Object.keys(d5.marcos || {}).join(' · ')
@@ -189,16 +212,17 @@ async function main() {
   );
   check(
     'o marco que GANHOU carimbo sai da lista — a ressalva some sozinha',
-    !d5.marcosSemData?.includes('Aguardando Ações Preliminares'),
+    Array.isArray(d5.marcosSemData) && d2.marcosSemData?.includes('Aguardando Parecer Técnico')
+      && !d5.marcosSemData.includes('Aguardando Parecer Técnico'),
     JSON.stringify(d5.marcosSemData)
   );
 
   const forjaSemData = await patch(token, {
-    status: 'Encerrada',
     marcosSemData: ['Aguardando Orçamento', 'inventado'],
   });
+  const r6 = await trocar(token, { etapa: 'Concluída', motivo: 'pulou etapas' });
   const d6 = await ler();
-  check('PATCH com marcosSemData forjado não é erro (o campo é ignorado)', forjaSemData.status === 200);
+  check('PATCH com marcosSemData forjado não é erro (o campo é ignorado)', forjaSemData.status === 200 && r6.status === 200, `PATCH ${forjaSemData.status} ação ${r6.status}`);
   check(
     'o cliente NÃO escreve marcosSemData — campo só-servidor, como marcos',
     !d6.marcosSemData?.includes('inventado') && !d6.marcosSemData?.includes('Aguardando Orçamento'),

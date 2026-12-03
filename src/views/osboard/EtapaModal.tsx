@@ -7,16 +7,16 @@ import { ListaDeDestinatarios, destinatariosIniciais, listaCabeNoAviso } from '.
 import { useApp } from '../../context/AppContext';
 import { getAllowedNextStatuses, type AppActorRole } from '../../constants/statusFlow';
 import { TICKET_STATUS, type TicketStatus } from '../../constants/ticketStatus';
-import { bloqueioParaAvancar, motivoQueImpedeEtapa } from '../../utils/statusChangeGuard';
+import { bloqueioParaAvancar, destinoExigeClassificacao, motivoQueImpedeEtapa } from '../../utils/statusChangeGuard';
 import { shouldNotifyRequesterForStatus } from '../../services/ticketEmail';
 import {
   fetchCatalog,
   type CatalogMacroService,
   type CatalogServiceItem,
 } from '../../services/catalogApi';
-import { mensagemDeErro } from '../../utils/errorMessage';
+import { useTrocaDeEtapa } from '../../hooks/useTrocaDeEtapa';
+import { ORDEM_DAS_ETAPAS, etapaDe, statusCanonicoDaEtapa } from '../../../api/_lib/etapas.js';
 import { repairMojibake } from '../../utils/text';
-import type { HistoryItem } from '../../types';
 
 /**
  * Trocar a etapa sem abrir a OS inteira.
@@ -28,17 +28,21 @@ import type { HistoryItem } from '../../types';
  *
  * O que este modal NÃO faz, de propósito: não reimplementa a troca. Usa as mesmas
  * permissões (`getAllowedNextStatuses`), a mesma trava de conteúdo
- * (`motivoQueImpedeEtapa`), a mesma escrita (`updateTicket`) e o mesmo registro no
- * histórico. Segundo caminho para mudar etapa não pode virar segunda regra.
+ * (`motivoQueImpedeEtapa`) e a mesma escrita da Caixa — desde a F2.0b, a ação
+ * `trocar-etapa` do servidor (`useTrocaDeEtapa`), que também monta o histórico.
+ * Segundo caminho para mudar etapa não pode virar segunda regra.
  */
 export function EtapaModal({ ticketId, onClose }: { ticketId: string; onClose: () => void }) {
-  const { tickets, currentUser, updateTicket } = useApp();
+  const { tickets, currentUser } = useApp();
+  const trocarEtapa = useTrocaDeEtapa();
   // A OS viva do contexto, não uma cópia: se alguém mudar a etapa em outra aba
   // enquanto este modal está aberto, as opções oferecidas acompanham.
   const ticket = tickets.find(item => item.id === ticketId) || null;
   const actorRole = (currentUser?.role || 'Usuario') as AppActorRole;
 
-  const [destino, setDestino] = useState<TicketStatus | ''>('');
+  // A ETAPA escolhida (uma das oito), não o status: é o que a ação recebe. Desde a F2.0b
+  // este modal oferece as mesmas etapas do seletor da Caixa, e não os treze status.
+  const [destino, setDestino] = useState('');
   const [motivo, setMotivo] = useState('');
   // Dia em que a OS entrou na nova etapa (16/10/2026) — o mesmo campo da Caixa.
   // O modal nasce a cada abertura, então começa sempre em hoje.
@@ -57,13 +61,34 @@ export function EtapaModal({ ticketId, onClose }: { ticketId: string; onClose: (
   const [macroEscolhido, setMacroEscolhido] = useState('');
   const [servicoEscolhido, setServicoEscolhido] = useState('');
 
-  const opcoes = useMemo(
-    () => (ticket ? getAllowedNextStatuses(actorRole, 'inbox', ticket.status as TicketStatus) : []),
-    [actorRole, ticket]
-  );
+  // As etapas dos status que o papel pode escolher, menos a atual — a mesma derivação do
+  // `etapasSelecionaveis` da Caixa. A ação recusaria a etapa atual (`mesma-etapa`).
+  const opcoes = useMemo(() => {
+    if (!ticket) return [];
+    const atual = etapaDe(ticket.status);
+    const permitidas = new Set(getAllowedNextStatuses(actorRole, 'inbox', ticket.status as TicketStatus).map(etapaDe));
+    return ORDEM_DAS_ETAPAS.filter(etapa => etapa !== atual && permitidas.has(etapa));
+  }, [actorRole, ticket]);
+  // O status que a etapa grava — para as regras que ainda falam em status.
+  const statusDestino = (destino ? statusCanonicoDaEtapa(destino) : null) as TicketStatus | null;
 
   const bloqueio = ticket ? bloqueioParaAvancar(ticket) : null;
-  const precisaClassificar = bloqueio?.campo === 'classificacao';
+  /**
+   * ⚠️ A TRAVA É PELO DESTINO, NÃO SÓ PELA SAÍDA DO PARECER (auditor, 03/12/2026). O
+   * servidor exige classificação válida de Orçamento em diante, venha a OS de onde vier:
+   * Nova OS → Em orçamento era recusada com "Classifique o serviço" e o modal não tinha
+   * onde classificar. "Válida" = no catálogo, ativa e coerente, como o servidor confere;
+   * enquanto o catálogo não chega, os dois ids preenchidos bastam.
+   */
+  const destinoExige = Boolean(statusDestino) && destinoExigeClassificacao(statusDestino as string);
+  const [catalogoCarregado, setCatalogoCarregado] = useState(false);
+  const classificacaoGravadaValida =
+    Boolean(ticket?.macroServiceId && ticket?.serviceCatalogId) &&
+    (!catalogoCarregado ||
+      (macros.some(m => m.id === ticket?.macroServiceId) &&
+        servicos.some(s => s.id === ticket?.serviceCatalogId && s.macroServiceId === ticket?.macroServiceId)));
+  const precisaCatalogo = bloqueio?.campo === 'classificacao' || destinoExige;
+  const precisaClassificar = bloqueio?.campo === 'classificacao' || (destinoExige && !classificacaoGravadaValida);
 
   /**
    * Este destino gera aviso ao solicitante? Seis etapas internas não geram, por regra
@@ -72,11 +97,11 @@ export function EtapaModal({ ticketId, onClose }: { ticketId: string; onClose: (
    * promessa quebrada.
    */
   const avisoChegaAoSolicitante = Boolean(
-    ticket && destino && shouldNotifyRequesterForStatus(ticket, destino, ticket.status)
+    ticket && statusDestino && shouldNotifyRequesterForStatus(ticket, statusDestino, ticket.status)
   );
 
   useEffect(() => {
-    if (!precisaClassificar) return;
+    if (!precisaCatalogo || catalogoCarregado) return;
     let cancelado = false;
     (async () => {
       try {
@@ -84,6 +109,7 @@ export function EtapaModal({ ticketId, onClose }: { ticketId: string; onClose: (
         if (cancelado) return;
         setMacros((catalogo.macroServices || []).filter(m => m.active !== false));
         setServicos((catalogo.serviceCatalog || []).filter(s => s.active !== false));
+        setCatalogoCarregado(true);
       } catch {
         if (!cancelado) setErro('Não foi possível carregar o catálogo de serviços.');
       }
@@ -91,7 +117,7 @@ export function EtapaModal({ ticketId, onClose }: { ticketId: string; onClose: (
     return () => {
       cancelado = true;
     };
-  }, [precisaClassificar]);
+  }, [precisaCatalogo, catalogoCarregado]);
 
   if (!ticket) return null;
 
@@ -101,8 +127,14 @@ export function EtapaModal({ ticketId, onClose }: { ticketId: string; onClose: (
   const ticketComClassificacao = precisaClassificar
     ? { ...ticket, macroServiceId: macroEscolhido, serviceCatalogId: servicoEscolhido }
     : ticket;
-  const impedimento = destino ? motivoQueImpedeEtapa(ticketComClassificacao, destino) : null;
-  const encerrando = destino === TICKET_STATUS.CLOSED;
+  const classificouAqui = Boolean(macroEscolhido && servicoEscolhido);
+  const impedimento =
+    precisaClassificar && destinoExige && !classificouAqui
+      ? 'Classifique o serviço para avançar.'
+      : statusDestino
+        ? motivoQueImpedeEtapa(ticketComClassificacao, statusDestino)
+        : null;
+  const encerrando = statusDestino === TICKET_STATUS.CLOSED;
   const avisoSemNinguem = encerrando && avisarSolicitante && avisoChegaAoSolicitante && destinatarios.length === 0;
   // Acima do teto o servidor recusa e a OS não encerra; a lista diz por quê.
   const avisoGrandeDemais =
@@ -120,42 +152,28 @@ export function EtapaModal({ ticketId, onClose }: { ticketId: string; onClose: (
     setSalvando(true);
     setErro('');
     try {
-      const entrada: HistoryItem = {
-        id: crypto.randomUUID(),
-        type: 'system',
-        sender: currentUser?.name || 'Sistema',
-        time: new Date(),
-        text: `Transição manual via Gestão: ${ticket.status} -> ${destino}. Motivo: ${motivo.trim()}.`,
-        visibility: 'internal',
-      };
+      const avisar = avisarSolicitante && avisoChegaAoSolicitante;
       // Classificar e avançar numa escrita só: duas escritas separadas deixariam a OS
-      // classificada e parada se a segunda falhasse — que é a situação de hoje.
-      const classificacao = precisaClassificar
-        ? {
-            macroServiceId: macroEscolhido,
-            macroServiceName: macros.find(m => m.id === macroEscolhido)?.name || '',
-            serviceCatalogId: servicoEscolhido,
-            serviceCatalogName: servicos.find(s => s.id === servicoEscolhido)?.name || '',
-          }
-        : {};
-      const ok = await updateTicket(
-        ticket.id,
-        { ...classificacao, status: destino, history: [...(ticket.history || []), entrada] },
-        {
-          sendEmailUpdate: avisarSolicitante && avisoChegaAoSolicitante,
-          statusDate: dataDaEtapa,
-          ...(encerrando ? { destinatarios } : {}),
-        }
-      );
-      // `updateTicket` reverte o otimista sozinho e não lança — o modal fica aberto
-      // com o texto digitado em vez de fechar fingindo que salvou.
-      if (!ok) {
-        setErro('Não foi possível salvar. Verifique a conexão e tente de novo — seu texto foi mantido.');
+      // classificada e parada se a segunda falhasse. Só os ids: os nomes o servidor
+      // tira do catálogo.
+      const resultado = await trocarEtapa(ticket, {
+        etapa: destino,
+        motivo: motivo.trim(),
+        data: dataDaEtapa,
+        // Só com os dois escolhidos: campo vazio o servidor recusa (`classificacao-invalida`),
+        // e cancelar uma OS do Parecer não precisa de classificação.
+        ...(precisaClassificar && classificouAqui
+          ? { classificacao: { macroServiceId: macroEscolhido, serviceCatalogId: servicoEscolhido } }
+          : {}),
+        // Só `false` cala; a lista só vai com o aviso ligado, e só ao encerrar.
+        ...(avisar ? (encerrando ? { destinatarios } : {}) : { avisar: false }),
+      });
+      // Recusado: o modal fica aberto, com o texto digitado e a frase do servidor.
+      if (resultado.ok === false) {
+        setErro(resultado.incerto ? resultado.mensagem : `A etapa não mudou: ${resultado.mensagem} Seu texto foi mantido.`);
         return;
       }
       onClose();
-    } catch (e) {
-      setErro(mensagemDeErro(e, 'Não foi possível trocar a etapa.'));
     } finally {
       setSalvando(false);
     }
@@ -200,17 +218,17 @@ export function EtapaModal({ ticketId, onClose }: { ticketId: string; onClose: (
           <select
             value={destino}
             onChange={event => {
-              const proximo = event.target.value as TicketStatus;
+              const proximo = event.target.value;
               setDestino(proximo);
               // Encerrar avisa por padrão: sem o e-mail, ninguém avalia o serviço.
               // Nas outras etapas o padrão continua desmarcado.
-              setAvisarSolicitante(proximo === TICKET_STATUS.CLOSED);
+              setAvisarSolicitante(statusCanonicoDaEtapa(proximo) === TICKET_STATUS.CLOSED);
             }}
             className="w-full rounded-sm border border-roman-border bg-roman-surface px-3 py-2 text-sm text-roman-text-main outline-none focus:border-roman-primary"
           >
             <option value="">Escolha para onde vai…</option>
-            {opcoes.map(status => (
-              <option key={status} value={status}>{status}</option>
+            {opcoes.map(etapa => (
+              <option key={etapa} value={etapa}>{etapa}</option>
             ))}
           </select>
         </label>
@@ -218,7 +236,7 @@ export function EtapaModal({ ticketId, onClose }: { ticketId: string; onClose: (
         {precisaClassificar && (
           <div className="space-y-3 rounded-sm border border-roman-primary/35 bg-roman-primary/12 p-3">
             <p className="text-sm text-roman-primary">
-              <strong>{bloqueio?.motivo}.</strong> Classifique aqui e a OS avança na mesma ação.
+              <strong>{bloqueio?.motivo || 'Esta etapa exige o serviço classificado'}.</strong> Classifique aqui e a OS avança na mesma ação.
             </p>
             <label className="block">
               <span className="mb-1 block text-xs font-medium text-roman-primary">Macroserviço</span>
@@ -323,12 +341,12 @@ export function EtapaModal({ ticketId, onClose }: { ticketId: string; onClose: (
           </div>
         )}
 
-        {erro && <div className="rounded-sm border border-roman-danger/35 bg-roman-danger/12 p-3 text-sm text-roman-danger">{erro}</div>}
+        {erro && <div role="alert" className="rounded-sm border border-roman-danger/35 bg-roman-danger/12 p-3 text-sm text-roman-danger">{erro}</div>}
 
-        {destino === TICKET_STATUS.CANCELED && (
+        {statusDestino === TICKET_STATUS.CANCELED && (
           <div className="rounded-sm border border-roman-border bg-roman-bg p-3 text-sm text-roman-text-sub">
             Cancelar não é o mesmo que encerrar. Se o serviço foi feito, use{' '}
-            <strong className="text-roman-text-main">Encerrada</strong> — o relatório separa os dois.
+            <strong className="text-roman-text-main">Concluída</strong> — o relatório separa os dois.
           </div>
         )}
       </div>

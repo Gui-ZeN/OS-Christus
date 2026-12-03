@@ -22,7 +22,7 @@ test.describe('a interface não declara sucesso sem confirmação do servidor', 
     await resetLifecycleFixtures();
   });
 
-  test('PATCH falhando: cancelamento mostra erro, não sucesso — e a OS continua ativa', async ({
+  test('gravação falhando: cancelamento mostra erro, não sucesso — e a OS continua ativa', async ({
     page,
   }) => {
     await loginWithPassword(page, managerEmail, password);
@@ -34,10 +34,13 @@ test.describe('a interface não declara sucesso sem confirmação do servidor', 
     await page.getByTitle('Caixa de Entrada').click();
     await page.getByText(ticketId, { exact: false }).first().click();
 
-    // Só o PATCH é derrubado: o resto da tela continua funcionando, então o teste
-    // isola exatamente o caminho de gravação.
+    // Só a gravação é derrubada: o resto da tela continua funcionando, então o teste
+    // isola exatamente o caminho de gravação. Desde a F2.0b (03/12/2026) o cancelamento
+    // vai pela ação (`POST ?route=acao`), não pelo PATCH — os dois caem aqui.
     await page.route('**/api/tickets**', async route => {
-      if (route.request().method() === 'PATCH') {
+      const pedido = route.request();
+      const ehAcao = pedido.method() === 'POST' && new URL(pedido.url()).searchParams.get('route') === 'acao';
+      if (pedido.method() === 'PATCH' || ehAcao) {
         await route.fulfill({
           status: 500,
           contentType: 'application/json',

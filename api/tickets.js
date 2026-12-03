@@ -32,7 +32,7 @@ import { canUserAccessTicket, readAccessibleTickets, readTerritoryCatalog, readT
 import { projetarOsParaPapel } from './_lib/projecaoDaOs.js';
 import { validarDestinatarios } from './_lib/avisoDeEtapa.js';
 import { buildListaPdf, descreverRecorte } from './_lib/listaPdf.js';
-import { isPublicTrackingHistoryEntry } from './_lib/historicoPublico.js';
+import { entradaPublicaDoHistorico } from './_lib/historicoPublico.js';
 import { lerAvaliacao, podeAvaliar, textoDaAvaliacao } from './_lib/avaliacao.js';
 import { garantirTokenDeAvaliacao, tokenDeAvaliacaoValido } from './_lib/linkDeAvaliacao.js';
 import {
@@ -235,7 +235,8 @@ function sanitizeTicketForPublicTracking(ticket) {
   if (!ticket || typeof ticket !== 'object') return ticket;
 
   const history = Array.isArray(ticket.history)
-    ? ticket.history.filter(isPublicTrackingHistoryEntry).map(sanitizePublicHistoryEntry)
+    // F2.0b: além de filtrar, CORTA a linha antiga de sistema no motivo e em quem fez.
+    ? ticket.history.map(entradaPublicaDoHistorico).filter(Boolean).map(sanitizePublicHistoryEntry)
     : [];
 
   let closureChecklist = null;
@@ -1789,7 +1790,7 @@ async function handleAcaoDaOs(req, res) {
   try {
     if (req.method !== 'POST') {
       res.setHeader('Allow', 'POST');
-      return sendJson(res, 405, { ok: false, error: 'Método não permitido.' });
+      return sendJson(res, 405, { ok: false, codigo: 'metodo-nao-permitido', error: 'Método não permitido.' });
     }
     // R1: quem é e que papel tem vem do TOKEN. actor/ator/sender do corpo não são lidos.
     const user = await requireAuthenticatedUser(req);
@@ -1797,10 +1798,10 @@ async function handleAcaoDaOs(req, res) {
     const corpo = body && typeof body === 'object' && !Array.isArray(body) ? body : {};
     // R2: nome exato, tabela em Map. Papel conferido ANTES de ler a OS.
     if (!acaoDaOs(corpo.acao)) {
-      return sendJson(res, 400, { ok: false, error: 'Ação desconhecida.' });
+      return sendJson(res, 400, { ok: false, codigo: 'acao-desconhecida', error: 'Ação desconhecida.' });
     }
     if (!podeExecutarAcao(corpo.acao, user.role)) {
-      return sendJson(res, 403, { ok: false, error: 'Seu perfil não pode executar esta ação.' });
+      return sendJson(res, 403, { ok: false, codigo: 'papel', error: 'Seu perfil não pode executar esta ação.' });
     }
     return await trocarEtapa(res, getAdminDb(), user, corpo);
   } catch (error) {
@@ -1815,7 +1816,9 @@ async function trocarEtapa(res, db, user, corpo) {
   const idValido = idDaOsValido(id);
 
   // R12: a recusa também vira registro — sem dado pessoal, só o que ajuda a entender.
-  const recusar = async (status, codigo, mensagem) => {
+  // F2.0b: o `codigo` sai também na resposta, para a tela decidir (tabela e exceção do R3
+  // em `CODIGOS_DE_RECUSA_DA_ACAO`, acoesDaOs.js). `codigoDaResposta` só difere no escopo.
+  const recusar = async (status, codigo, mensagem, codigoDaResposta = codigo) => {
     await writeAuditLog({
       actor: rotuloDoAtor,
       action: 'tickets.acao.rejected',
@@ -1824,7 +1827,7 @@ async function trocarEtapa(res, db, user, corpo) {
       before: { acao: 'trocar-etapa', motivo: codigo, chave: chaveDaAcaoValida(chave) ? chave : null, papel: user.role },
       after: null,
     });
-    return sendJson(res, status, { ok: false, error: mensagem });
+    return sendJson(res, status, { ok: false, codigo: codigoDaResposta, error: mensagem });
   };
 
   // ── O que não depende do estado da OS: conferido antes de ler qualquer coisa ──
@@ -1868,6 +1871,7 @@ async function trocarEtapa(res, db, user, corpo) {
     etapa, motivo, classificacao, data: dataInformada || null, de: dados.de ?? null, avisar, destinatarios,
   });
   const docRef = db.collection('tickets').doc(id);
+  const idDaLinhaPublica = `${chave}-publica`;
   const territory = user.role === 'Admin' ? { regions: [], sites: [] } : await readTerritoryCatalog(db);
 
   // R9: tudo decidido sobre o snapshot DESTA transação. Leituras (OS, entrada da chave,
@@ -1885,12 +1889,18 @@ async function trocarEtapa(res, db, user, corpo) {
     // R7: idempotência ANTES da transição, na mesma transação. A chave é o id da entrada
     // de histórico, e o escritor dela faz merge — por isso entrada alheia com o mesmo id
     // é conflito, nunca sobrescrita.
-    const entradaSnap = await tx.get(ticketHistoryEntryRef(docRef, chave));
+    // A linha pública (transição com motivo) tem id derivado da chave: ocupado por outra entrada
+    // também é conflito (o mesmo merge a sobrescreveria).
+    const [entradaSnap, linhaPublicaSnap] = await tx.getAll(
+      ticketHistoryEntryRef(docRef, chave),
+      ticketHistoryEntryRef(docRef, idDaLinhaPublica)
+    );
     if (entradaSnap.exists) {
       const acaoGravada = entradaSnap.data()?.acao;
       const mesmoPedido = acaoGravada?.tipo === 'trocar-etapa' && acaoGravada?.chave === chave && acaoGravada?.impressao === impressao;
       return mesmoPedido ? { repetida: true } : { chaveEmUso: true };
     }
+    if (linhaPublicaSnap.exists) return { chaveEmUso: true };
 
     const etapaAtual = etapaDe(data.status);
     if (dados.de !== undefined && etapaAtual !== dados.de) return { mudou: true };
@@ -1934,7 +1944,6 @@ async function trocarEtapa(res, db, user, corpo) {
       destinatariosDoAviso: destinatarios,
       ticketDepois: { ...data, ...(classificacaoGravada || {}), status: statusDestino },
       outboxKey: chave,
-      motivo: statusDestino === TICKET_STATUS.CANCELED ? motivo : null,
     });
     if (transicao.recusa) return { recusaDaTransicao: transicao.recusa };
 
@@ -1975,10 +1984,27 @@ async function trocarEtapa(res, db, user, corpo) {
         : { text: automatica.text, visibility: automatica.visibility }),
       acao: { tipo: 'trocar-etapa', chave, impressao },
     };
+    // ⚠️ COM MOTIVO, A LINHA PÚBLICA NÃO SOME (F2.0b, 03/12/2026). A entrada acima fica
+    // interna (leva o motivo), e sem esta o solicitante perdia "OS encerrada.", "Execução
+    // iniciada." etc. justamente quando alguém pulou, voltou ou reabriu. É a MESMA entrada
+    // automática do caminho sem motivo (`buildAutomaticStatusHistoryEntry`, a função do PATCH),
+    // e só existe se ela for pública. Sem `acao`: a repetição é reconhecida pela entrada da
+    // chave, e as duas nascem na mesma transação.
+    // Exceção, Cancelada (decisão do dono): "OS cancelada." com remetente "Sistema" — o
+    // `sender` também sai na página pública, e o solicitante não vê quem cancelou.
+    const linhaPublica = motivo && automatica.visibility === 'public'
+      ? {
+          ...automatica,
+          id: idDaLinhaPublica,
+          time: agora,
+          ...(statusDestino === TICKET_STATUS.CANCELED ? { sender: 'Sistema' } : {}),
+        }
+      : null;
+    const novas = linhaPublica ? [linhaPublica, entrada] : [entrada];
     const freshHistory = Array.isArray(data.history) ? data.history : [];
-    payload.history = boundEmbeddedHistory([...freshHistory, entrada], data.historySubcollectionReady === true);
+    payload.history = boundEmbeddedHistory([...freshHistory, ...novas], data.historySubcollectionReady === true);
 
-    writeTicketHistoryEntries(tx, docRef, [entrada]);
+    writeTicketHistoryEntries(tx, docRef, novas);
     tx.set(docRef, payload, { merge: true });
     if (transicao.itemDoAviso) tx.set(transicao.itemDoAviso.ref, transicao.itemDoAviso.dados);
     return {
@@ -1990,7 +2016,7 @@ async function trocarEtapa(res, db, user, corpo) {
 
   // Fora do escopo e inexistente: MESMA resposta (R3). A diferença fica só no registro.
   if (r.naoEncontrada) return recusar(404, 'nao-encontrada', OS_NAO_ENCONTRADA);
-  if (r.foraDoEscopo) return recusar(404, 'fora-do-escopo', OS_NAO_ENCONTRADA);
+  if (r.foraDoEscopo) return recusar(404, 'fora-do-escopo', OS_NAO_ENCONTRADA, 'nao-encontrada');
   if (r.chaveEmUso) return recusar(409, 'chave-em-uso', 'Esta chave já foi usada em outro pedido.');
   if (r.mudou) return recusar(409, 'etapa-mudou', 'A OS mudou de etapa. Recarregue antes de decidir.');
   if (r.mesmaEtapa) return recusar(409, 'mesma-etapa', 'A OS já está nesta etapa.');
@@ -2686,6 +2712,21 @@ export default async function handler(req, res) {
         let itemDoAviso = null;
         const statusChanged = updates.status && updates.status !== data.status;
 
+        // ⚠️ O PATCH SÓ TROCA A ETAPA NO ACEITAR (F2.0b, ressalva A do seguranca; vale até a
+        // F2.3b). Pelo devtools, Admin/Gestor cancelavam e reabriam sem motivo, sem `de` e sem
+        // idempotência — e reabrir descarta a avaliação. Toda outra troca vai pela ação
+        // `?route=acao`. Status igual ao gravado não é troca (a nota da Caixa o manda sempre);
+        // status inexistente segue para a recusa de sempre (400).
+        // Recusa a requisição INTEIRA, antes de qualquer escrita: aceitar o resto e descartar
+        // o status diria "salvo" para uma troca que não aconteceu.
+        if (
+          statusChanged &&
+          isValidStatus(updates.status) &&
+          !(data.status === TICKET_STATUS.NEW && updates.status === TICKET_STATUS.WAITING_TECH_OPINION)
+        ) {
+          return { useAAcao: { from: String(data.status || ''), to: updates.status } };
+        }
+
         // A transição mora em api/_lib/transicaoDeEtapa.js desde a F2.0 (02/12/2026): a
         // ação `?route=acao` usa a MESMA regra. Os ⚠️ de cada campo foram junto com ela.
         if (statusChanged) {
@@ -2830,8 +2871,9 @@ export default async function handler(req, res) {
        * o segundo já tem trilha própria no acesso negado.
        */
       const recusa =
+        (txResult.useAAcao && { motivo: 'use-a-acao', detalhe: `${txResult.useAAcao.from} -> ${txResult.useAAcao.to}` }) ||
         (txResult.retiredStatus && { motivo: 'etapa-aposentada', detalhe: txResult.retiredStatus }) ||
-        (txResult.invalidStatus && { motivo: 'status-invalido', detalhe: txResult.invalidStatus }) ||
+        (txResult.invalidStatus && { motivo: 'status-invalido', detalhe: String(txResult.invalidStatus).slice(0, 40) }) ||
         (txResult.invalidStatusDate && { motivo: 'data-da-etapa-invalida', detalhe: String(body?.statusDate || '').slice(0, 40) }) ||
         (txResult.semClassificacao && {
           motivo: 'sem-classificacao',
@@ -2860,6 +2902,9 @@ export default async function handler(req, res) {
       if (txResult.forbidden) {
         return sendJson(res, 403, { ok: false, error: 'Você não tem acesso a esta OS.' });
       }
+      if (txResult.useAAcao) {
+        return sendJson(res, 409, { ok: false, codigo: 'use-a-acao', error: 'Troque a etapa pela ação da OS.' });
+      }
       if (txResult.retiredStatus) {
         return sendJson(res, 409, {
           ok: false,
@@ -2867,7 +2912,8 @@ export default async function handler(req, res) {
         });
       }
       if (txResult.invalidStatus) {
-        return sendJson(res, 400, { ok: false, error: `Status inválido: "${txResult.invalidStatus}".` });
+        // Teto como o da data (seguranca, F2.0b): o status veio cru do corpo.
+        return sendJson(res, 400, { ok: false, error: `Status inválido: "${String(txResult.invalidStatus).slice(0, 40)}".` });
       }
       if (txResult.invalidStatusDate) {
         return sendJson(res, 400, { ok: false, error: txResult.invalidStatusDate });

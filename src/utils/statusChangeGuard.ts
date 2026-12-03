@@ -1,6 +1,26 @@
 import { TICKET_STATUS } from '../constants/ticketStatus';
 import type { Ticket } from '../types';
 import * as compartilhado from '../../api/_lib/indicadores.js';
+import { ETAPA, etapaDe } from '../../api/_lib/etapas.js';
+
+/**
+ * O DESTINO exige o serviço classificado? De Orçamento em diante, venha de onde vier;
+ * Nova OS, Em análise e Cancelada ficam livres.
+ *
+ * ⚠️ ESPELHO de `exigeClassificacao` (api/_lib/transicaoDeEtapa.js), que não pode vir ao
+ * navegador: aquele módulo importa `node:crypto`. `tests/unit/exigeClassificacaoEspelho`
+ * compara os dois para todo status e toda etapa — se um mudar sozinho, o teste quebra.
+ */
+const ETAPAS_QUE_EXIGEM_CLASSIFICACAO = new Set<string>([
+  ETAPA.ORCAMENTO,
+  ETAPA.CONTRATACAO,
+  ETAPA.AGUARDANDO_EXECUCAO,
+  ETAPA.EXECUCAO,
+  ETAPA.CONCLUIDA,
+]);
+export function destinoExigeClassificacao(statusDestino: string): boolean {
+  return ETAPAS_QUE_EXIGEM_CLASSIFICACAO.has(etapaDe(statusDestino));
+}
 
 /**
  * Regras que dependem do CONTEÚDO da OS, não do papel de quem mexe.

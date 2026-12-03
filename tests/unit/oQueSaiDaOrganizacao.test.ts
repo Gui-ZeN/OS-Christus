@@ -1,5 +1,10 @@
 import { describe, it, expect } from 'vitest';
-import { isPublicTrackingHistoryEntry } from '../../api/_lib/historicoPublico.js';
+import * as historicoPublico from '../../api/_lib/historicoPublico.js';
+
+const { isPublicTrackingHistoryEntry } = historicoPublico;
+// F2.0b: `?? (() => undefined)` para o arquivo rodar (e falhar) antes de a função existir.
+const entradaPublicaDoHistorico: (item: Record<string, unknown>) => Record<string, unknown> | null =
+  (historicoPublico as Record<string, unknown>).entradaPublicaDoHistorico as never ?? (() => undefined);
 
 /**
  * A REGRA QUE DECIDE O QUE SAI DA ORGANIZAÇÃO — E QUE NÃO TINHA UM TESTE SÓ.
@@ -118,5 +123,61 @@ describe('o que NÃO pode sair', () => {
   it('continua barrando quem não tem marcador nenhum', () => {
     expect(isPublicTrackingHistoryEntry(entrada({ text: 'Painel da OS atualizado.' }))).toBe(false);
     expect(isPublicTrackingHistoryEntry({ type: 'internal', text: 'Triagem concluída.' })).toBe(false);
+  });
+});
+
+/**
+ * ⚠️ LINHA ANTIGA DE SISTEMA COM MOTIVO E NOME (seguranca, F2.0b, 03/12/2026).
+ *
+ * Sem `visibility`, o marcador ("os cancelada", "status atualizado de") tornava a linha
+ * pública INTEIRA, e o filtro de sensível só conhece dinheiro: "atestado do técnico"
+ * (saúde) e "fornecedor brigou com a coordenação" saíam, com o nome de quem cancelou. A
+ * linha continua saindo — o solicitante precisa saber que a OS foi cancelada —, mas
+ * cortada no "Motivo" e no "por <nome>", e com o remetente "Sistema".
+ */
+describe('entradaPublicaDoHistorico — a linha antiga sai sem motivo e sem nome', () => {
+  const NOME = 'Fulano de Tal (Gestor)';
+  it.each([
+    ['OS cancelada por Fulano de Tal (Gestor). Motivo: fornecedor brigou com a coordenação.', 'OS cancelada.'],
+    ['Status atualizado de "Em andamento" para "Cancelada". Motivo: atestado do técnico', 'Status atualizado de "Em andamento" para "Cancelada".'],
+    ['OS cancelada por J. Silva (Gestor). Motivo: atestado médico', 'OS cancelada.'],
+    ['OS cancelada por Guilherme.', 'OS cancelada.'],
+    ['OS cancelada por Ana. MOTIVO: licença de saúde', 'OS cancelada.'],
+    ['Status atualizado de "A" para "B". motivo da transicao : atestado', 'Status atualizado de "A" para "B".'],
+    ['Status atualizado de "A" para "B" — Motivo da Transição: internação do técnico', 'Status atualizado de "A" para "B".'],
+    ['Triagem concluída. OS aceita com prioridade Alta, local Refeitório. Motivo da transição: equipe disponível na sexta.',
+      'Triagem concluída. OS aceita com prioridade Alta, local Refeitório.'],
+    ['OS encerrada por Fulano de Tal (Gestor).', 'OS encerrada.'],
+    ['Execução iniciada. Motivos: o técnico voltou do afastamento', 'Execução iniciada.'],
+  ])('%s', (text, esperado) => {
+    const saida = entradaPublicaDoHistorico({ type: 'system', sender: NOME, text });
+    expect(saida?.text).toBe(esperado);
+    expect(saida?.sender).toBe('Sistema');
+    expect(JSON.stringify(saida)).not.toMatch(/Fulano|Silva|Guilherme|Ana\b|atestado|sa[uú]de|interna[cç][aã]o|afastamento|fornecedor|sexta/i);
+  });
+
+  it('o cancelamento nunca mostra quem cancelou — nem com visibility pública (PATCH antigo)', () => {
+    const saida = entradaPublicaDoHistorico({ type: 'system', sender: NOME, text: 'OS cancelada.', visibility: 'public' });
+    expect(saida).toMatchObject({ text: 'OS cancelada.', sender: 'Sistema' });
+  });
+
+  it('o que já sai limpo não muda (o filtro decide sobre o texto INTEIRO, antes do corte)', () => {
+    // Valor colado ao marcador continua barrando a linha inteira: o corte não a "limpa".
+    expect(entradaPublicaDoHistorico(entrada({
+      text: 'Triagem concluída. OS aceita e encaminhada para Fornecedor X. Motivo da transição: aprovado o orçamento de R$ 12.480,00 com o João.',
+    }))).toBeNull();
+    expect(entradaPublicaDoHistorico({ type: 'system', text: 'Motivo do cancelamento: atestado.', visibility: 'internal' })).toBeNull();
+    expect(entradaPublicaDoHistorico(entrada({ text: 'Painel da OS atualizado.' }))).toBeNull();
+    for (const text of ['Orçamento aprovado.', 'Status atualizado de "Aguardando Orçamento" para "Em execução".', 'Contrato anexado pelo gestor.']) {
+      expect(entradaPublicaDoHistorico({ type: 'system', sender: 'Sistema', text })?.text, text).toBe(text);
+    }
+    // A linha pública nova da ação (decisão do Chefe): texto e remetente como foram gravados.
+    const daAcao = { type: 'system', sender: NOME, text: 'OS encerrada.', visibility: 'public' };
+    expect(entradaPublicaDoHistorico(daAcao)).toEqual(daAcao);
+    // O que alguém publicou de propósito, e o solicitante, não são reescritos.
+    const tech = { type: 'tech', visibility: 'public', sender: NOME, text: 'Visita remarcada por Ana. Motivo: chuva.' };
+    expect(entradaPublicaDoHistorico(tech)).toEqual(tech);
+    const cliente = { type: 'customer', sender: 'Solicitante', text: 'Motivo: preciso da sala.' };
+    expect(entradaPublicaDoHistorico(cliente)).toEqual(cliente);
   });
 });

@@ -13,6 +13,7 @@ process.env.FIRESTORE_EMULATOR_HOST ||= '127.0.0.1:8080';
 process.env.FIREBASE_AUTH_EMULATOR_HOST ||= '127.0.0.1:9099';
 process.env.FIREBASE_PROJECT_ID ||= 'os-christus';
 
+import { randomUUID } from 'node:crypto';
 import { initializeApp } from 'firebase-admin/app';
 import { getFirestore, Timestamp } from 'firebase-admin/firestore';
 
@@ -207,7 +208,10 @@ r = await chamar('PATCH', { token: admin, body: { id: OS.TIPOS[0], updates: { av
 check('Admin mandando `avaliacao` pelo painel: o campo é descartado', !(await ler(OS.TIPOS[0])).avaliacao, `HTTP ${r.status}`);
 
 // ── reabrir apaga a avaliação daquele encerramento
-r = await chamar('PATCH', { token: admin, body: { id: OS.B[0], updates: { status: 'Em andamento' }, statusDate: hoje } });
+// F2.0b: reabrir é pela ação (o PATCH só troca a etapa no Aceitar), com motivo.
+r = await chamar('POST', { token: admin, query: { route: 'acao' }, body: {
+  id: OS.B[0], acao: 'trocar-etapa', chave: `etapa-${randomUUID()}`, dados: { etapa: 'Em execução', motivo: 'retrabalho', data: hoje },
+} });
 const tb = await ler(OS.B[0]);
 check('reabrir a OS limpa a avaliação e troca o link', r.status === 200 && tb.avaliacao == null && tb.avaliacaoToken == null, `HTTP ${r.status} ${JSON.stringify(r.json).slice(0, 100)}`);
 r = await avaliar(aval(OS.B[1]), { nota: 5, resolveu: true });
