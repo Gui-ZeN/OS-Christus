@@ -60,6 +60,25 @@ const SENTINELAS = {
 
 const S = SENTINELAS;
 
+/**
+ * A1, A3 e A8 (seguranca, 03/12/2026). Cada porta em verificação própria, para o
+ * vermelho dizer QUAL estava aberta.
+ *  - A1: vincular uma mensagem da fila grava `customer` + `internal` (`mail.js`,
+ *    `anexarMensagemDaFila`) com o corpo e o remetente de qualquer e-mail.
+ *  - A3: `tech` sem `visibility` (a caixa de resposta gravava assim entre 24/02 e
+ *    20/03/2026) ou com valor inválido; o filtro de sensível só conhece dinheiro.
+ *  - A8: a nota de encerramento é interna (decisão do dono, 03/12/2026).
+ */
+const PORTAS = {
+  'A1: e-mail vinculado pela fila (customer + internal)': 'SENTINELA-EMAIL-VINCULADO',
+  'A1: remetente do e-mail vinculado': 'SENTINELA-REMETENTE-DA-FILA',
+  'A1: CUSTOMER maiúsculo + internal': 'SENTINELA-CUSTOMER-MAIUSCULO',
+  'A3: tech sem visibility com dado de saúde': 'SENTINELA-TECH-SEM-VISIBILIDADE',
+  'A3: tech com visibility inválida': 'SENTINELA-TECH-VISIBILIDADE-INVALIDA',
+  'A3: tech sem visibility colado num marcador público': 'SENTINELA-TECH-NO-MARCADOR',
+  'A8: nota de encerramento (closureNotes)': 'SENTINELA-NOTA-DE-ENCERRAMENTO',
+};
+
 // F2.0b: quem cancelou e o motivo digitado (até dado de saúde), em linhas antigas sem
 // `visibility`. A página mostra que a OS foi cancelada — e só isso.
 const NOME_LEGADO = 'Fulano Sentinela (Gestor)';
@@ -106,6 +125,7 @@ async function semear() {
       infrastructureApprovalPrimary: true,
       infrastructureApprovalSecondary: false,
       documents: [{ id: 'd1', name: S['documento de encerramento'], path: 'x/y' }],
+      closureNotes: `${PORTAS['A8: nota de encerramento (closureNotes)']} técnico afastado por atestado`,
     },
     preliminaryActions: { plannedStartAt: dias(2), blockerNotes: S['nota de bloqueio'] },
     history: [
@@ -128,6 +148,22 @@ async function semear() {
       // ⚠️ F2.0b (seguranca): linhas ANTIGAS, sem `visibility`, como a Caixa e o servidor
       // gravavam. O marcador as torna públicas; o motivo e o nome não podem ir junto.
       ...LEGADAS,
+      // A1: como `anexarMensagemDaFila` grava (id `dropped-…`).
+      { id: 'dropped-teste-a1', type: 'customer', visibility: 'internal', time: dias(-4),
+        sender: `Fornecedor ${PORTAS['A1: remetente do e-mail vinculado']}`,
+        text: `${PORTAS['A1: e-mail vinculado pela fila (customer + internal)']} Segue o orçamento: R$ 12.480,00.` },
+      { id: 'dropped-teste-a1-caixa', type: 'CUSTOMER', visibility: 'internal', time: dias(-4), sender: 'Colega',
+        text: `${PORTAS['A1: CUSTOMER maiúsculo + internal']} o técnico está de licença médica.` },
+      // A3: linhas `tech` antigas.
+      { id: 'tech-sem-visibilidade', type: 'tech', time: dias(-5), sender: 'Gestora',
+        text: `${PORTAS['A3: tech sem visibility com dado de saúde']} técnico afastado por atestado (CID F32).` },
+      { id: 'tech-visibilidade-invalida', type: 'tech', visibility: 'privado', time: dias(-5), sender: 'Gestora',
+        text: `${PORTAS['A3: tech com visibility inválida']} técnico afastado por atestado.` },
+      { id: 'tech-no-marcador', type: 'tech', time: dias(-5), sender: 'Gestora',
+        text: `Triagem concluída. ${PORTAS['A3: tech sem visibility colado num marcador público']} afastado.` },
+      // O lado de lá: `tech` marcada pública de propósito continua saindo.
+      { id: 'tech-publica', type: 'tech', visibility: 'public', time: dias(-1), sender: 'Gestora',
+        text: 'Visita técnica marcada para sexta pela manhã.' },
     ],
   });
 
@@ -185,6 +221,14 @@ async function main() {
     vazados.length === 0,
     vazados.length ? `VAZOU: ${vazados.join(', ')}` : 'nada vazou'
   );
+
+  for (const [porta, sentinela] of Object.entries(PORTAS)) {
+    check(`${porta}: não aparece no JSON`, !inteiro.includes(sentinela), inteiro.includes(sentinela) ? 'VAZOU' : 'fechado');
+  }
+  check('A3, o lado de lá: a entrada tech marcada pública continua chegando',
+    (json.ticket.history || []).some(h => h.id === 'tech-publica'), JSON.stringify((json.ticket.history || []).map(h => h.id)));
+  check('A7: o acompanhamento sai com Cache-Control: private, no-store',
+    String(res.headers.get('cache-control') || '').replace(/\s/g, '') === 'private,no-store', String(res.headers.get('cache-control')));
 
   // ── A entrada interna do histórico não pode nem existir na lista.
   const temInterna = (json.ticket.history || []).some(h => String(h.visibility || '') === 'internal');

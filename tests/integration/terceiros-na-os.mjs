@@ -182,9 +182,12 @@ check('4 Usuario → 403 e o doc não muda',
 const listaUsuario = await listar(usuario);
 const listaDiretor = await listar(diretor);
 const listaGestor = await listar(gestor);
-check('5 controle: o Usuario vê a OS da sede dele, com vendorIds (mesmo critério de assignedEmail)',
-  JSON.stringify(listaUsuario.find(t => t.id === OS_USUARIO)?.vendorIds) === '["gesso-silva"]',
-  `${listaUsuario.length} na lista`);
+// 03/12/2026: quem não é da equipe recebe a OS por lista de permitidos (`projecaoDaOs.js`),
+// e terceiro/pessoa interna não está nela — o mesmo critério de `assignedEmail`, agora fora.
+const osDoUsuario = listaUsuario.find(t => t.id === OS_USUARIO);
+check('5 controle: o Usuario vê a OS da sede dele, sem vendorIds (mesmo critério de assignedEmail)',
+  Boolean(osDoUsuario) && !('vendorIds' in osDoUsuario) && !('assignedEmail' in osDoUsuario),
+  `${listaUsuario.length} na lista; chaves: ${osDoUsuario ? Object.keys(osDoUsuario).filter(k => /vendor|assigned/i.test(k)).join(',') || 'nenhuma de terceiro' : 'sem a OS'}`);
 check('5 controle: o Diretor vê a OS do território dele, com vendorIds',
   JSON.stringify(listaDiretor.find(t => t.id === OS_GESTOR)?.vendorIds) === '["gesso-silva"]',
   `${listaDiretor.length} na lista`);

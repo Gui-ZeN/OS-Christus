@@ -29,7 +29,7 @@ import {
 import { FieldPath } from 'firebase-admin/firestore';
 import { hasWaterIssueSignal } from './_lib/inboundBody.js';
 import { canUserAccessTicket, readAccessibleTickets, readTerritoryCatalog, readTicketsChangedSince } from './_lib/ticketAccess.js';
-import { projetarOsParaPapel } from './_lib/projecaoDaOs.js';
+import { ehDaEquipe, projetarOsParaPapel } from './_lib/projecaoDaOs.js';
 import { validarDestinatarios } from './_lib/avisoDeEtapa.js';
 import { buildListaPdf, descreverRecorte } from './_lib/listaPdf.js';
 import { entradaPublicaDoHistorico } from './_lib/historicoPublico.js';
@@ -247,6 +247,9 @@ function sanitizeTicketForPublicTracking(ticket) {
     delete closureChecklist.infrastructureApprovedByRafael;
     delete closureChecklist.infrastructureApprovedByFernando;
     delete closureChecklist.documents;
+    // ⚠️ A8 (decisão do dono, 03/12/2026): a nota de encerramento é INTERNA. Saía no
+    // JSON público porque esta é uma deny-list — campo novo vaza até entrar aqui.
+    delete closureChecklist.closureNotes;
   }
 
   let executionProgress = null;
@@ -2336,6 +2339,10 @@ export default async function handler(req, res) {
         });
       }
 
+      // A7 (seguranca, 03/12/2026): daqui para baixo a resposta é a OS de alguém — o
+      // acompanhamento, as páginas do histórico, a lista e o delta. Nenhum cache guarda.
+      res.setHeader('Cache-Control', 'private, no-store');
+
       const trackingToken = String(req.query?.tracking || '').trim();
       if (trackingToken) {
         // Rate-limit por IP no acompanhamento público. O token tem 64 bits (brute
@@ -2376,6 +2383,18 @@ export default async function handler(req, res) {
       const historyTicketId = String(req.query?.historyTicketId || '').trim().toUpperCase();
       if (historyTicketId) {
         const user = await requireAuthenticatedUser(req);
+        /**
+         * ⚠️ AS PÁGINAS DO HISTÓRICO SÃO SÓ DA EQUIPE (seguranca, D2/A6, 03/12/2026). Elas
+         * saíam cruas — nota interna, Diretoria, motivos, anexos — para qualquer papel com
+         * escopo na OS. Nenhuma tela de fora da equipe pede páginas (só a Caixa), e a lista
+         * já entrega `history: []` a esse papel (`projecaoDaOs.js`).
+         *
+         * ANTES de ler a OS, e com a mesma resposta do escopo: depois da leitura, 404 × 403
+         * dizia se o id existe, e os ids são sequenciais.
+         */
+        if (!ehDaEquipe(user.role)) {
+          return sendJson(res, 403, { ok: false, error: 'Você não tem acesso a esta OS.' });
+        }
         const ticketRef = col.doc(historyTicketId);
         const ticketSnap = await ticketRef.get();
         if (!ticketSnap.exists) return sendJson(res, 404, { ok: false, error: 'OS não encontrada.' });

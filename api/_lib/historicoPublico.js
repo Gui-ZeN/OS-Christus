@@ -47,11 +47,6 @@ const PUBLIC_HISTORY_SENSITIVE_MARKERS = [
   'r$',
 ];
 
-const PUBLIC_HISTORY_INTERNAL_MARKERS = [
-  'parecer consolidado e enviado para aprovacao da diretoria',
-  'painel da os atualizado',
-];
-
 /**
  * O texto que sobra depois de tirar o que e ESTRUTURA.
  *
@@ -100,20 +95,26 @@ export function isPublicTrackingHistoryEntry(item) {
 
   const type = String(item.type || '').trim().toLowerCase();
   const visibility = String(item.visibility || '').trim().toLowerCase();
-  if (type === 'customer') return true;
-  if (type === 'tech') {
-    if (visibility === 'internal') return false;
-
-    const normalizedText = normalizeHistoryText(text);
-    if (temMarcadorPublicoLimpo(normalizedText)) return true;
-
-    if (visibility === 'public') return true;
-    const hasSensitiveMarker = PUBLIC_HISTORY_SENSITIVE_MARKERS.some(marker => normalizedText.includes(marker));
-    const hasInternalMarker = PUBLIC_HISTORY_INTERNAL_MARKERS.some(marker => normalizedText.includes(marker));
-    return !hasSensitiveMarker && !hasInternalMarker;
-  }
-  if (type !== 'system') return false;
+  /**
+   * ⚠️ `internal` BARRA QUALQUER TIPO, e vem ANTES do `customer` (seguranca, A1, 03/12/2026).
+   * O `customer` saía sempre, sem olhar a visibilidade — e vincular uma mensagem da fila
+   * (`anexarMensagemDaFila`, `mail.js`) grava `customer` + `internal` com o corpo e o
+   * remetente de QUALQUER e-mail: fornecedor com orçamento, colega, Diretoria respondendo
+   * a thread. Quem tivesse o link do acompanhamento lia tudo, e a tela também mostrava.
+   */
   if (visibility === 'internal') return false;
+  if (type === 'customer') return true;
+  /**
+   * ⚠️ `tech` SÓ COM `public` EXPLÍCITO (seguranca, A3, 03/12/2026). Antes, `tech` sem
+   * `visibility` (ou com valor inválido) saía se o texto não tivesse marcador de dinheiro
+   * — e o filtro de sensível só conhece dinheiro: "afastado por atestado (CID F32)" saía
+   * no JSON. Entre 24/02 e 20/03/2026 a caixa de resposta gravava `tech` sem `visibility`
+   * (`3f7c7af`). A tela do rastreio já era opt-in (`TrackingView`,
+   * `shouldShowMessageInPublicTimeline`): nada que ela mostrava some; só o JSON para de
+   * carregar o que ela escondia.
+   */
+  if (type === 'tech') return visibility === 'public';
+  if (type !== 'system') return false;
   if (visibility === 'public') return true;
 
   return temMarcadorPublicoLimpo(normalizeHistoryText(text));

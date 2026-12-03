@@ -3,6 +3,28 @@
 Registro consolidado das mudanças. O histórico granular (com o "porquê") está
 nas mensagens de commit; este arquivo agrupa por tema para leitura rápida.
 
+## 2026-12-03 (o Usuario vê só o público; vazamentos do acompanhamento fechados)
+
+- Quem não é da equipe (papel fora de Admin, Gestor e Diretor, inclusive papel desconhecido
+  ou legado) recebe a OS por LISTA DE PERMITIDOS e com `history: []`. ⚠️ Antes recebia o
+  histórico inteiro das OS da sede (notas internas, Diretoria), anexos, e-mails, terceiros,
+  bloqueios e o comentário das avaliações — a tela não mostrava, o devtools sim. A tela do
+  Usuario lê a parte pública pelo link de acompanhamento, como antes.
+- `?historyTicketId=` → 403 para quem não é da equipe, antes de ler a OS.
+- Acompanhamento público: ⚠️ o e-mail vinculado da fila (`customer` + `internal`) aparecia
+  para quem tivesse o link — inclusive orçamento de fornecedor; agora `internal` barra
+  qualquer tipo. `tech` só sai com `public` explícito (a tela já fazia isso; o JSON não).
+  As observações de encerramento (`closureNotes`) viram internas (decisão do dono).
+- `Cache-Control: private, no-store` na lista, no delta, nas páginas do histórico e no
+  acompanhamento.
+- Verificado: integração do CI completa 1097/0 (`usuario-historico` 64, `rastreio-publico`
+  27), vitest 1741, E2E do CI 49/49, tsc. Início e Indicadores do Usuario com o mesmo texto
+  antes e depois; JSON da equipe byte a byte igual. seguranca LIBERA COM RESSALVAS; auditor
+  APROVADO COM RESSALVAS.
+- Antes de publicar: contar `users.role` em produção e migrar papel legado que seja da
+  equipe (senão perde histórico e anexos). Fica para depois: o Usuario agir (validar,
+  mensagem, avaliar) só nas OS que ele abriu; notificação sem `audienceRoles` chega a todos.
+
 ## 2026-12-03 (F2.2a: escrever na OS vira ação do servidor)
 
 - Nota interna, resposta ao solicitante e mensagem à Diretoria (Caixa e `ConversaModal`)

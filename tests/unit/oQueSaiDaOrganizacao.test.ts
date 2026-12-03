@@ -124,6 +124,34 @@ describe('o que NÃO pode sair', () => {
     expect(isPublicTrackingHistoryEntry(entrada({ text: 'Painel da OS atualizado.' }))).toBe(false);
     expect(isPublicTrackingHistoryEntry({ type: 'internal', text: 'Triagem concluída.' })).toBe(false);
   });
+
+  /**
+   * A1 (seguranca, 03/12/2026): vincular uma mensagem da fila grava `customer` +
+   * `internal` com o e-mail de QUALQUER remetente. O `customer` saía antes de alguém
+   * olhar a visibilidade.
+   */
+  it('A1: `customer` marcado interno não sai, em qualquer caixa', () => {
+    for (const type of ['customer', 'CUSTOMER', 'Customer ']) {
+      for (const visibility of ['internal', 'INTERNAL', ' Internal']) {
+        expect(isPublicTrackingHistoryEntry({ type, visibility, text: 'Orçamento do fornecedor: R$ 12.480.' }), `${type}/${visibility}`).toBe(false);
+      }
+    }
+    // O lado de lá: a mensagem do solicitante continua saindo.
+    expect(isPublicTrackingHistoryEntry({ type: 'customer', visibility: 'public', text: 'Obrigado.' })).toBe(true);
+    expect(isPublicTrackingHistoryEntry({ type: 'customer', text: 'Mensagem antiga sem visibilidade.' })).toBe(true);
+  });
+
+  /**
+   * A3 (seguranca, 03/12/2026): `tech` só com `public` explícito, como a tela do
+   * rastreio já fazia. O filtro de sensível só conhece dinheiro.
+   */
+  it('A3: `tech` sem `public` explícito não sai, nem com marcador público', () => {
+    for (const visibility of [undefined, '', 'privado', 'publico']) {
+      expect(isPublicTrackingHistoryEntry({ type: 'tech', visibility, text: 'Técnico afastado por atestado (CID F32).' }), String(visibility)).toBe(false);
+      expect(isPublicTrackingHistoryEntry({ type: 'tech', visibility, text: 'Triagem concluída.' }), String(visibility)).toBe(false);
+    }
+    expect(isPublicTrackingHistoryEntry({ type: 'tech', visibility: 'public', text: 'Visita marcada para sexta.' })).toBe(true);
+  });
 });
 
 /**
