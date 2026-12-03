@@ -30,7 +30,10 @@ export function diaEmFortaleza(instante) {
 export function resolverDataDaEtapa(statusDate, { agora, abertaEm = null, entrouNaAtualEm = null }) {
   const informada = String(statusDate || '').trim();
   if (!informada) return { data: agora };
-  if (!DATA_VALIDA.test(informada) || Number.isNaN(new Date(`${informada}T12:00:00Z`).getTime())) {
+  // ⚠️ IDA E VOLTA (seguranca, R8): `new Date('2026-02-30T12:00:00Z')` é válido em JS e
+  // vira 02/03 — a etapa ganharia um dia que ninguém digitou. Só passa a data que volta igual.
+  const meioDia = new Date(`${informada}T12:00:00Z`);
+  if (!DATA_VALIDA.test(informada) || Number.isNaN(meioDia.getTime()) || meioDia.toISOString().slice(0, 10) !== informada) {
     return { erro: 'Data da etapa inválida: use AAAA-MM-DD.' };
   }
 

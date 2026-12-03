@@ -44,6 +44,16 @@ describe('data da etapa', () => {
     expect('erro' in resolver('16/10/2026')).toBe(true);
     expect('erro' in resolver('2026-13-01')).toBe(true);
   });
+
+  // ⚠️ `new Date('2026-02-30T12:00:00Z')` é válido em JS: vira 02/03. A data ia para o
+  // banco como outro dia, sem ninguém ter digitado esse dia (seguranca, R8).
+  it('dia que não existe no calendário é recusado, não empurrado para o mês seguinte', () => {
+    for (const impossivel of ['2026-02-30', '2026-02-29', '2026-04-31', '2026-10-00']) {
+      expect(resolverDataDaEtapa(impossivel, { agora })).toEqual({ erro: 'Data da etapa inválida: use AAAA-MM-DD.' });
+    }
+    // 2024 é bissexto: 29/02 existe.
+    expect('data' in resolverDataDaEtapa('2024-02-29', { agora })).toBe(true);
+  });
 });
 
 describe('trava: não antes da entrada na etapa atual (16/10/2026)', () => {

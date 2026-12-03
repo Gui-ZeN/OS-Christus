@@ -191,6 +191,24 @@ function motivoDoCancelamento(historico) {
   return null;
 }
 
+/**
+ * ⚠️ O MOTIVO VAI AO SOLICITANTE, MAS NÃO COMO LINK (seguranca, R5; decisão do Chefe).
+ * Quem cancela digita o motivo, e o corpo do e-mail passa por `linkifyEscaped`: uma URL
+ * ali virava link clicável num e-mail com a cara do sistema — o formato de phishing. O
+ * motivo não é recusado (a URL pode ser legítima); sai desarmado: `https[:]//evil[.]com`.
+ *
+ * ⚠️ SEM `\b` NO ESQUEMA (auditor, bloqueio da F2.0): `xhttps://evil` não tem fronteira de
+ * palavra antes do `h`, passava inteiro, e o `linkifyEscaped` achava o `https://` no meio.
+ * ⚠️ E O DOMÍNIO SEM ESQUEMA TAMBÉM: `christus-boleto.com/2via` o Gmail e o Outlook
+ * linkificam sozinhos. Todo ponto entre letra/dígito/hífen e uma LETRA vira `[.]` — o lado
+ * direito de um domínio é sempre letra; número com ponto (`R$ 12.480`, `3.2`) fica intacto.
+ */
+function semLink(texto) {
+  return texto
+    .replace(/(?:https?|ftp):\/\//gi, esquema => esquema.replace('://', '[:]//'))
+    .replace(/(?<=[\p{L}\p{N}-])\.(?=\p{L})/gu, '[.]');
+}
+
 function resumoDaGarantia(ticket) {
   const inicio = toDateOrNull(ticket?.guarantee?.startAt);
   const fim = toDateOrNull(ticket?.guarantee?.endAt);
@@ -212,7 +230,12 @@ export function montarAvisoAoSolicitante(ticket, item, { baseUrl, regions = [], 
     : String(ticket?.requesterEmail || '').trim();
   if (!toEmail) return null;
 
-  const motivo = status === TICKET_STATUS.CANCELED ? motivoDoCancelamento(ticket?.history) : null;
+  // O item da ação `trocar-etapa` traz o motivo em campo próprio; o do PATCH, não — para
+  // ele continua valendo a leitura do histórico.
+  const motivoBruto = status === TICKET_STATUS.CANCELED
+    ? (typeof item?.motivo === 'string' && item.motivo.trim() ? item.motivo.trim() : motivoDoCancelamento(ticket?.history))
+    : null;
+  const motivo = motivoBruto ? semLink(motivoBruto) : null;
   const corpo = motivo || `Status alterado de "${anterior}" para "${status}".`;
   const trackingUrl = `${baseUrl}/?tracking=${encodeURIComponent(String(ticket?.trackingToken || ''))}`;
   const texto = textoDoAviso(status, corpo, motivo);

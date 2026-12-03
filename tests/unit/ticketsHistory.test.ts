@@ -39,6 +39,25 @@ describe('sanitizeClientHistoryEntry (anti-forja)', () => {
     expect(sanitizeClientHistoryEntry({ id: 'x', type: 'tech' }, SENDER).type).toBe('tech');
   });
 
+  // F2.0 (seguranca, item 1): o Diretor não troca etapa, mas mandava
+  // `{type:'system', visibility:'public', text:'OS encerrada.'}` e a entrada aparecia no
+  // acompanhamento público como comunicado do sistema. `customer` é a mesma forja: a
+  // página pública mostra esse tipo sempre.
+  it('quem não troca etapa não grava entrada de sistema nem de solicitante — vira interna', () => {
+    const semEtapa = { podeTrocarEtapa: false };
+    for (const type of ['system', 'customer']) {
+      const out = sanitizeClientHistoryEntry({ id: 'x', type, visibility: 'public', text: 'OS encerrada.' }, SENDER, semEtapa);
+      expect(out.type).toBe('internal');
+      expect(out.visibility).toBe('internal');
+    }
+    // A resposta pública legítima do Diretor (modo "público" da Caixa) continua pública.
+    const resposta = sanitizeClientHistoryEntry({ id: 'x', type: 'tech', visibility: 'public', text: 'Olá' }, SENDER, semEtapa);
+    expect(resposta.type).toBe('tech');
+    expect(resposta.visibility).toBe('public');
+    // Admin/Gestor (padrão) seguem gravando entrada de sistema.
+    expect(sanitizeClientHistoryEntry({ id: 'x', type: 'system', visibility: 'public' }, SENDER).type).toBe('system');
+  });
+
   it('NÃO toca em visibility ausente (preserva marcos públicos por marcador)', () => {
     const out = sanitizeClientHistoryEntry({ id: 'x', type: 'system', text: 'Triagem concluída' }, SENDER);
     expect(out.visibility).toBeUndefined();

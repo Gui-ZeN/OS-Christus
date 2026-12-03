@@ -59,12 +59,19 @@ const dia = v => (v?.toDate ? v.toDate() : new Date(v)).toISOString().slice(0, 1
 async function main() {
   const token = await signIn('admin@test.local');
 
+  // Desde a F2.0 (02/12/2026) sair de "Em análise" exige classificação válida no
+  // catálogo, também pelo PATCH. A fixture nasce classificada: o assunto aqui é o marco.
+  await db.collection('macroServices').doc('macro-marcos').set({ name: 'Macro dos marcos', active: true });
+  await db.collection('serviceCatalog').doc('servico-marcos').set({ name: 'Serviço dos marcos', macroServiceId: 'macro-marcos', active: true });
+
   // OS nasce direto no banco (sem marcos), simulando as 181 que existiam antes deste
   // campo — é justamente nelas que o mapa precisa saber nascer.
   await db.collection('tickets').doc(OS_ID).set({
     id: OS_ID,
     subject: 'Fixture de marcos',
     status: 'Aguardando Parecer Técnico',
+    macroServiceId: 'macro-marcos',
+    serviceCatalogId: 'servico-marcos',
     requester: 'Fixture',
     requesterEmail: 'fixture@test.local',
     regionId: 'regiao-sul',

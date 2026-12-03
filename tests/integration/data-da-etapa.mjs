@@ -67,6 +67,10 @@ async function limpar() {
 }
 
 await limpar();
+// Desde a F2.0 (02/12/2026) sair de "Em análise" exige classificação válida no catálogo,
+// também pelo PATCH — os ids 'm'/'s' de antes não existem nele.
+await db.collection('macroServices').doc('m').set({ name: 'Macro da data', active: true });
+await db.collection('serviceCatalog').doc('s').set({ name: 'Serviço da data', macroServiceId: 'm', active: true });
 const abertaEm = new Date(`${dia(-10)}T09:00:00-03:00`);
 await db.collection('tickets').doc(OS).set({
   id: OS,

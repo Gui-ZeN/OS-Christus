@@ -92,8 +92,13 @@ async function limpar() {
 }
 
 await limpar();
+// Classificadas: desde a correção da F2.0 todo destino de Orçamento em diante (inclusive
+// reabrir para Em andamento) exige classificação válida no catálogo.
+await db.collection('macroServices').doc('macro-avaliacao').set({ name: 'Macro da avaliação', active: true });
+await db.collection('serviceCatalog').doc('servico-avaliacao').set({ name: 'Serviço da avaliação', macroServiceId: 'macro-avaliacao', active: true });
 for (const [id, token, status, fechou] of Object.values(OS)) {
   await db.collection('tickets').doc(id).set({
+    macroServiceId: 'macro-avaliacao', serviceCatalogId: 'servico-avaliacao',
     subject: 'Teste da avaliação', status, requester: 'Solicitante Teste', sede: 'DL', region: 'Universidade',
     trackingToken: token, time: dias(-40), stageEnteredAt: fechou == null ? dias(-3) : dias(fechou),
     ...(id === OS.SEM_LINK[0] ? { updatedAt: dias(-1) } : { avaliacaoToken: aval(token) }),

@@ -108,10 +108,15 @@ async function semear(id, extra = {}) {
     requester: 'Solicitante Teste', requesterEmail: 'sol@cliente.example',
     requesterCcEmails: ['copia@cliente.example'],
     trackingToken: `trk_etapa_${id.slice(-3)}`, time: dias(-20), stageEnteredAt: dias(-1), history: [],
+    // Classificadas: desde a F2.0 todo destino de Orçamento em diante exige classificação
+    // válida no catálogo, também pelo PATCH.
+    macroServiceId: 'macro-aviso', serviceCatalogId: 'servico-aviso',
     ...extra,
   });
 }
 
+await db.collection('macroServices').doc('macro-aviso').set({ name: 'Macro do aviso', active: true });
+await db.collection('serviceCatalog').doc('servico-aviso').set({ name: 'Serviço do aviso', macroServiceId: 'macro-aviso', active: true });
 await limpar();
 for (const id of OS) await semear(id);
 
@@ -275,7 +280,7 @@ check('com o link de acompanhamento', mimeC.includes('?tracking='));
 await patch(gestor, { id: C, updates: { status: 'Aguardando Orçamento' } });
 check('etapa interna (orçamento) não enfileira aviso', (await itens(C)).length === 1);
 // O PATCH do Diretor só grava `viewingBy` e `history` (ticketPatchScope.js): o status
-// é descartado e a resposta é 200 sem mudança. O que importa é o efeito.
+// é descartado, e desde a F2.0 a tentativa fica registrada. O que importa é o efeito.
 r = await patch(diretor, { id: C, updates: { status: 'Encerrada' } });
 check('Diretor não encerra e não gera aviso', (await ler(C)).status === 'Aguardando Orçamento' && (await itens(C)).length === 1 && !r.json?.avisoDeEtapa, `HTTP ${r.status}`);
 

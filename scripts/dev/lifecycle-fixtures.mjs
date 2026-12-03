@@ -132,6 +132,12 @@ export async function seedLifecycleFixtures(
     serviceCatalogId: 'serv-e2e',
     serviceCatalogName: 'Reforma',
   };
+  // ⚠️ A classificação precisa EXISTIR no catálogo: desde a F2.0 (12/2026) o servidor
+  // confere o item ao sair de Em análise e recusa com 409 o que não acha.
+  await Promise.all([
+    db.collection('macroServices').doc('macro-e2e').set({ name: 'Estrutura Civil', active: true }),
+    db.collection('serviceCatalog').doc('serv-e2e').set({ name: 'Reforma', macroServiceId: 'macro-e2e', active: true }),
+  ]);
 
   await Promise.all([
     parecerRef.set(createTicket({

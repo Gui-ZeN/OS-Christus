@@ -30,8 +30,7 @@ import { FieldPath } from 'firebase-admin/firestore';
 import { hasWaterIssueSignal } from './_lib/inboundBody.js';
 import { canUserAccessTicket, readAccessibleTickets, readTerritoryCatalog, readTicketsChangedSince } from './_lib/ticketAccess.js';
 import { projetarOsParaPapel } from './_lib/projecaoDaOs.js';
-import { agendarAviso, avisoChegaAoSolicitante, validarDestinatarios } from './_lib/avisoDeEtapa.js';
-import { EMAIL_OUTBOX_TYPES } from './_lib/emailOutbox.js';
+import { validarDestinatarios } from './_lib/avisoDeEtapa.js';
 import { buildListaPdf, descreverRecorte } from './_lib/listaPdf.js';
 import { isPublicTrackingHistoryEntry } from './_lib/historicoPublico.js';
 import { lerAvaliacao, podeAvaliar, textoDaAvaliacao } from './_lib/avaliacao.js';
@@ -52,11 +51,11 @@ import { enforceRateLimit } from './_lib/rateLimit.js';
 import { assertAllowedAttachmentContent } from './_lib/attachments.js';
 import { slugFilename } from './_lib/text.js';
 import { parseEmailList } from './_lib/email.js';
-import { TICKET_STATUS, addStageMarco, aplicarMarcosSemData, canTransitionStatus, isRetiredStatus, isTicketOpen, isValidStatus } from './_lib/statusFlow.js';
+import { TICKET_STATUS, addStageMarco, aplicarMarcosSemData, isTicketOpen, isValidStatus } from './_lib/statusFlow.js';
 
 /** As duas saídas da fila. Cancelada conta: a OS deixa de ser pendência do mesmo jeito. */
 const CLOSED_STATUSES = new Set([TICKET_STATUS.CLOSED, TICKET_STATUS.CANCELED]);
-import { filterTicketPatchFields } from './_lib/ticketPatchScope.js';
+import { filterTicketPatchFields, patchFieldsForRole } from './_lib/ticketPatchScope.js';
 import { pinServerOnlyAttachmentFields } from './_lib/attachmentAccess.js';
 import { notificationTtlAt } from './_lib/notificationState.js';
 import { handleResumoExecutivo } from './_lib/resumoExecutivo.js';
@@ -64,7 +63,17 @@ import { MENSAGEM_DE_LINK_EXPIRADO, acompanhamentoExpirado } from './_lib/valida
 
 const MENSAGEM_DE_AVALIACAO_EXPIRADA =
   'Este link de avaliação expirou: a OS foi encerrada há mais de 30 dias.';
-import { resolverDataDaEtapa } from './_lib/dataDaEtapa.js';
+import { aplicarTransicaoDeEtapa, conferirClassificacao, exigeClassificacao, impressaoDoPedido, lerClassificacao } from './_lib/transicaoDeEtapa.js';
+import {
+  acaoDaOs,
+  chaveDaAcaoValida,
+  etapaDeDestinoValida,
+  idDaOsValido,
+  lerMotivo,
+  motivoExigido,
+  podeExecutarAcao,
+} from './_lib/acoesDaOs.js';
+import { etapaDe, statusCanonicoDaEtapa } from './_lib/etapas.js';
 // A rota /api/report-pdf vive AQUI (relatório gerencial DAS OS). Limite de 12
 // Serverless Functions no plano Hobby: o vercel.json reescreve /api/report-pdf ->
 // /api/tickets?route=report-pdf, então o front continua igual.
@@ -138,13 +147,24 @@ function isSafeAttachmentUrl(url) {
   return /^https?:\/\//i.test(value) || value.startsWith('/api/attachments');
 }
 
-export function sanitizeClientHistoryEntry(entry, senderLabel) {
+// ⚠️ `podeTrocarEtapa: false` (F2.0, seguranca item 1): quem não troca etapa — o Diretor —
+// mandava `{type:'system', visibility:'public', text:'OS encerrada.'}` e a entrada saía no
+// acompanhamento público como comunicado do sistema. `customer` é a mesma forja: a página
+// pública mostra esse tipo SEMPRE. As duas viram nota interna. A resposta pública
+// legítima dele (`tech`, modo "público" da Caixa, que também vai por e-mail) não muda.
+const TIPOS_SO_DE_QUEM_TROCA_ETAPA = new Set(['system', 'customer']);
+
+export function sanitizeClientHistoryEntry(entry, senderLabel, { podeTrocarEtapa = true } = {}) {
   const sanitized = {
     ...entry,
     type: HISTORY_ENTRY_TYPES.has(entry?.type) ? entry.type : 'internal',
     sender: senderLabel,
   };
   if (entry?.visibility !== undefined && entry.visibility !== 'public' && entry.visibility !== 'internal') {
+    sanitized.visibility = 'internal';
+  }
+  if (!podeTrocarEtapa && TIPOS_SO_DE_QUEM_TROCA_ETAPA.has(sanitized.type)) {
+    sanitized.type = 'internal';
     sanitized.visibility = 'internal';
   }
   // Escova as URLs dos anexos da entrada; url insegura vira '' (o anexo fica sem link).
@@ -1749,6 +1769,271 @@ async function handleRevisaoSemanal(req, res) {
   }
 }
 
+/**
+ * AS AÇÕES DA OS — `POST /api/tickets?route=acao` (F2.0, 02/12/2026).
+ *
+ * O PATCH recebe o documento montado pela tela e tenta deduzir a intenção ("mudou o
+ * status? então foi uma troca de etapa, e o histórico que veio junto é dela"). A ação diz
+ * a intenção — `{ id, acao: 'trocar-etapa', chave, dados: { etapa, motivo?, … } }` — e o
+ * servidor decide o resto sobre o estado que ELE lê, na transação. A tabela de quem pode
+ * o quê mora em `api/_lib/acoesDaOs.js`, que a tela também importa.
+ *
+ * Requisitos do `seguranca` (parecer F2.0, R1–R12): papel e ator só do token; ação, etapa,
+ * chave e id em formato fechado; fora do escopo responde IGUAL a inexistente, antes de
+ * qualquer validação que dependa do estado; tudo decidido sobre o snapshot da transação;
+ * mesma chave + mesmo pedido = 200 sem efeito.
+ */
+const OS_NAO_ENCONTRADA = 'OS não encontrada.';
+
+async function handleAcaoDaOs(req, res) {
+  try {
+    if (req.method !== 'POST') {
+      res.setHeader('Allow', 'POST');
+      return sendJson(res, 405, { ok: false, error: 'Método não permitido.' });
+    }
+    // R1: quem é e que papel tem vem do TOKEN. actor/ator/sender do corpo não são lidos.
+    const user = await requireAuthenticatedUser(req);
+    const body = await readJsonBody(req);
+    const corpo = body && typeof body === 'object' && !Array.isArray(body) ? body : {};
+    // R2: nome exato, tabela em Map. Papel conferido ANTES de ler a OS.
+    if (!acaoDaOs(corpo.acao)) {
+      return sendJson(res, 400, { ok: false, error: 'Ação desconhecida.' });
+    }
+    if (!podeExecutarAcao(corpo.acao, user.role)) {
+      return sendJson(res, 403, { ok: false, error: 'Seu perfil não pode executar esta ação.' });
+    }
+    return await trocarEtapa(res, getAdminDb(), user, corpo);
+  } catch (error) {
+    return sendError(res, error, 'Falha na ação da OS.');
+  }
+}
+
+async function trocarEtapa(res, db, user, corpo) {
+  const actor = resolveActor(user);
+  const rotuloDoAtor = buildActorLabel(user, actor);
+  const { id, chave } = corpo;
+  const idValido = idDaOsValido(id);
+
+  // R12: a recusa também vira registro — sem dado pessoal, só o que ajuda a entender.
+  const recusar = async (status, codigo, mensagem) => {
+    await writeAuditLog({
+      actor: rotuloDoAtor,
+      action: 'tickets.acao.rejected',
+      entity: 'ticket',
+      entityId: idValido ? id : null,
+      before: { acao: 'trocar-etapa', motivo: codigo, chave: chaveDaAcaoValida(chave) ? chave : null, papel: user.role },
+      after: null,
+    });
+    return sendJson(res, status, { ok: false, error: mensagem });
+  };
+
+  // ── O que não depende do estado da OS: conferido antes de ler qualquer coisa ──
+  if (!idValido) return recusar(400, 'id-invalido', 'id da OS inválido.');
+  if (!chaveDaAcaoValida(chave)) return recusar(400, 'chave-invalida', 'chave inválida: use etapa-<uuid>.');
+  const dados = corpo.dados;
+  if (!dados || typeof dados !== 'object' || Array.isArray(dados)) {
+    return recusar(400, 'dados-invalidos', 'dados é obrigatório.');
+  }
+  // R4: igualdade exata com uma das oito etapas; nada de status cru.
+  if (!etapaDeDestinoValida(dados.etapa)) return recusar(400, 'etapa-invalida', 'Etapa inválida.');
+  const etapa = dados.etapa;
+  // R9: `de` é pré-condição opcional — a etapa que a tela mostrava quando a pessoa decidiu.
+  if (dados.de !== undefined && !etapaDeDestinoValida(dados.de)) {
+    return recusar(400, 'de-invalido', 'Etapa de origem inválida.');
+  }
+  // R5
+  const lidoMotivo = lerMotivo(dados.motivo);
+  if (lidoMotivo.erro) return recusar(400, 'motivo-invalido', lidoMotivo.erro);
+  const motivo = lidoMotivo.motivo;
+  // R6 (a forma; o catálogo é conferido na transação)
+  const lidaClassificacao = lerClassificacao(dados.classificacao);
+  if (lidaClassificacao.erro) return recusar(400, 'classificacao-invalida', lidaClassificacao.erro);
+  const classificacao = lidaClassificacao.classificacao;
+  // R8: só string. `['2026-12-01']` viraria data pelo String() do resolvedor.
+  if (dados.data !== undefined && dados.data !== null && typeof dados.data !== 'string') {
+    return recusar(400, 'data-invalida', 'Data da etapa inválida: use AAAA-MM-DD.');
+  }
+  const dataInformada = typeof dados.data === 'string' ? dados.data.trim() : '';
+  // R11: só `=== false` cala; a lista passa pela MESMA validação do PATCH.
+  const avisar = dados.avisar !== false;
+  let destinatarios = null;
+  if (dados.destinatarios !== undefined && avisar) {
+    const validacao = validarDestinatarios(dados.destinatarios);
+    if (validacao.erro) return recusar(400, 'destinatarios-invalidos', validacao.erro);
+    destinatarios = validacao.lista;
+  }
+
+  const statusDestino = statusCanonicoDaEtapa(etapa);
+  const impressao = impressaoDoPedido({
+    etapa, motivo, classificacao, data: dataInformada || null, de: dados.de ?? null, avisar, destinatarios,
+  });
+  const docRef = db.collection('tickets').doc(id);
+  const territory = user.role === 'Admin' ? { regions: [], sites: [] } : await readTerritoryCatalog(db);
+
+  // R9: tudo decidido sobre o snapshot DESTA transação. Leituras (OS, entrada da chave,
+  // catálogo) antes da primeira escrita — exigência do Firestore.
+  const r = await db.runTransaction(async tx => {
+    const snap = await tx.get(docRef);
+    if (!snap.exists) return { naoEncontrada: true };
+    const data = snap.data() || {};
+    // R3: escopo ANTES de qualquer validação que dependa do estado — senão "voltar sem
+    // motivo" responderia 400 e contaria a etapa de uma OS de outra região.
+    if (!canUserAccessTicket(user, { id: snap.id, ...data }, territory.regions, territory.sites)) {
+      return { foraDoEscopo: true };
+    }
+
+    // R7: idempotência ANTES da transição, na mesma transação. A chave é o id da entrada
+    // de histórico, e o escritor dela faz merge — por isso entrada alheia com o mesmo id
+    // é conflito, nunca sobrescrita.
+    const entradaSnap = await tx.get(ticketHistoryEntryRef(docRef, chave));
+    if (entradaSnap.exists) {
+      const acaoGravada = entradaSnap.data()?.acao;
+      const mesmoPedido = acaoGravada?.tipo === 'trocar-etapa' && acaoGravada?.chave === chave && acaoGravada?.impressao === impressao;
+      return mesmoPedido ? { repetida: true } : { chaveEmUso: true };
+    }
+
+    const etapaAtual = etapaDe(data.status);
+    if (dados.de !== undefined && etapaAtual !== dados.de) return { mudou: true };
+    // R4: a mesma etapa reescreveria o status canônico e zeraria o relógio da etapa.
+    if (etapaAtual === etapa) return { mesmaEtapa: true };
+    // R5 / R10: voltar, pular, cancelar e reabrir pedem motivo.
+    if (!motivo && motivoExigido(data.status, etapa)) return { semMotivo: true };
+
+    // R6: classificação contra o catálogo — a que veio agora, ou a já gravada. Exigida
+    // pelo DESTINO: de Orçamento em diante, venha de onde vier (decisão do dono).
+    let classificacaoGravada = null;
+    if (classificacao || exigeClassificacao(statusDestino)) {
+      const alvo = classificacao || { macroServiceId: data.macroServiceId, serviceCatalogId: data.serviceCatalogId };
+      const conferida = await conferirClassificacao(tx, db, alvo);
+      if (!conferida.ok) return classificacao ? { classificacaoInvalida: true } : { semClassificacao: true };
+      if (classificacao) {
+        // Os nomes vêm do CATÁLOGO, nunca do corpo.
+        classificacaoGravada = {
+          macroServiceId: classificacao.macroServiceId,
+          macroServiceName: conferida.nomes.macroServiceName,
+          serviceCatalogId: classificacao.serviceCatalogId,
+          serviceCatalogName: conferida.nomes.serviceCatalogName,
+        };
+      }
+    }
+
+    // R8: sem data de abertura não há contra o que conferir a data informada.
+    if (dataInformada && !(toDateOrNull(data.time) || toDateOrNull(data.createdAt))) {
+      return { dataSemAbertura: true };
+    }
+
+    const transicao = aplicarTransicaoDeEtapa({
+      db,
+      ticketId: id,
+      data,
+      status: statusDestino,
+      user,
+      rotuloDoAtor,
+      statusDate: dataInformada || undefined,
+      avisarSolicitante: avisar,
+      destinatariosDoAviso: destinatarios,
+      ticketDepois: { ...data, ...(classificacaoGravada || {}), status: statusDestino },
+      outboxKey: chave,
+      motivo: statusDestino === TICKET_STATUS.CANCELED ? motivo : null,
+    });
+    if (transicao.recusa) return { recusaDaTransicao: transicao.recusa };
+
+    const agora = new Date();
+    // O status vai aqui: o módulo devolve só o que a transição MUDA além dele (no PATCH
+    // o status já vinha em `updates`).
+    const payload = { status: statusDestino, ...transicao.mudancas, ...(classificacaoGravada || {}), updatedAt: agora };
+
+    // R10: reabrir descarta a avaliação do encerramento que deixou de existir — mas a
+    // nota não some: vai para `avaliacoesAnteriores`, campo só do servidor (fora da
+    // allow-list do PATCH). Senão reabrir seria o jeito de apagar avaliação ruim.
+    if (CLOSED_STATUSES.has(data.status) && !CLOSED_STATUSES.has(statusDestino) && data.avaliacao) {
+      const anteriores = Array.isArray(data.avaliacoesAnteriores) ? data.avaliacoesAnteriores : [];
+      payload.avaliacoesAnteriores = [
+        ...anteriores,
+        {
+          ...data.avaliacao,
+          // ISO, não Timestamp: o campo sai na API como está (serializeTicketForApi não o conhece).
+          em: toDateOrNull(data.avaliacao.em)?.toISOString() || null,
+          descartadaEm: agora.toISOString(),
+          chave,
+        },
+      ];
+    }
+
+    // A entrada de histórico tem o id da CHAVE: é ela que a próxima repetição encontra.
+    const sender = actorHistoryLabel(user, actor);
+    const automatica = buildAutomaticStatusHistoryEntry(sender, data.status || 'Sem status', statusDestino);
+    const entrada = {
+      id: chave,
+      type: 'system',
+      sender,
+      time: agora,
+      // R5: com motivo, INTERNA. A página pública apaga o trecho entre aspas antes de
+      // procurar valor sensível — "orçamento de R$ 12.480" entre aspas vazaria.
+      ...(motivo
+        ? { text: `Etapa alterada de "${etapaAtual || 'Sem etapa'}" para "${etapa}". Motivo: ${motivo}`, visibility: 'internal', motivo }
+        : { text: automatica.text, visibility: automatica.visibility }),
+      acao: { tipo: 'trocar-etapa', chave, impressao },
+    };
+    const freshHistory = Array.isArray(data.history) ? data.history : [];
+    payload.history = boundEmbeddedHistory([...freshHistory, entrada], data.historySubcollectionReady === true);
+
+    writeTicketHistoryEntries(tx, docRef, [entrada]);
+    tx.set(docRef, payload, { merge: true });
+    if (transicao.itemDoAviso) tx.set(transicao.itemDoAviso.ref, transicao.itemDoAviso.dados);
+    return {
+      before: data,
+      payload,
+      aviso: transicao.itemDoAviso ? { outboxKey: transicao.itemDoAviso.outboxKey, agora: transicao.itemDoAviso.agora } : null,
+    };
+  });
+
+  // Fora do escopo e inexistente: MESMA resposta (R3). A diferença fica só no registro.
+  if (r.naoEncontrada) return recusar(404, 'nao-encontrada', OS_NAO_ENCONTRADA);
+  if (r.foraDoEscopo) return recusar(404, 'fora-do-escopo', OS_NAO_ENCONTRADA);
+  if (r.chaveEmUso) return recusar(409, 'chave-em-uso', 'Esta chave já foi usada em outro pedido.');
+  if (r.mudou) return recusar(409, 'etapa-mudou', 'A OS mudou de etapa. Recarregue antes de decidir.');
+  if (r.mesmaEtapa) return recusar(409, 'mesma-etapa', 'A OS já está nesta etapa.');
+  if (r.semMotivo) return recusar(400, 'motivo-ausente', 'Informe o motivo: voltar, pular, cancelar ou reabrir pede explicação.');
+  if (r.semClassificacao) return recusar(409, 'sem-classificacao', 'Classifique o serviço para avançar.');
+  if (r.classificacaoInvalida) return recusar(400, 'classificacao-fora-do-catalogo', 'Classificação fora do catálogo de serviços.');
+  if (r.dataSemAbertura) return recusar(400, 'data-sem-abertura', 'A OS não tem data de abertura: informe a etapa sem data.');
+  if (r.recusaDaTransicao) {
+    const recusa = r.recusaDaTransicao;
+    if (recusa.invalidStatusDate) return recusar(400, 'data-da-etapa-invalida', recusa.invalidStatusDate);
+    return recusar(409, 'transicao-nao-permitida', 'Transição não permitida.');
+  }
+
+  if (!r.repetida) {
+    await writeAuditLog({
+      actor: rotuloDoAtor,
+      action: 'tickets.status.change',
+      entity: 'ticket',
+      entityId: id,
+      before: r.before,
+      after: {
+        ...r.before,
+        ...r.payload,
+        acao: { tipo: 'trocar-etapa', chave, motivo, uid: user.uid || null, papel: user.role },
+        avisoDeEtapa: { avisarSolicitante: avisar, destinatarios, outboxKey: r.aviso?.outboxKey || null },
+      },
+    });
+  }
+  // Também na repetição: se a 1ª tentativa caiu DEPOIS do commit (aqui), a nova tentativa
+  // com a mesma chave é "repetida" e não passaria mais por este ponto. Recalcular é idempotente.
+  await recomputeOperationalAttention(db, id);
+
+  // R12: a OS como ficou, pelo mesmo serializador e projeção da listagem.
+  const depois = await docRef.get();
+  const ticket = projetarOsParaPapel(serializeTicketForApi({ id, ...(depois.data() || {}) }), user.role);
+  return sendJson(res, 200, {
+    ok: true,
+    ...(r.repetida ? { repetida: true } : {}),
+    ticket,
+    ...(r.aviso ? { avisoDeEtapa: r.aviso } : {}),
+  });
+}
+
 export default async function handler(req, res) {
   const route = String(req.query?.route || '').trim().toLowerCase();
   // `revisao-pagina` (aqui) x `revisao-semanal` (em mail.js, que MANDA o e-mail).
@@ -1762,6 +2047,11 @@ export default async function handler(req, res) {
   if (route === 'rebuild-attention') return handleRebuildAttention(req, res);
   // Resumo Executivo do Chromos: token próprio, só contadores. Ver api/_lib/resumoExecutivo.js.
   if (route === 'resumo-executivo') return handleResumoExecutivo(req, res);
+  // Ações da OS (F2.0): a troca de etapa como AÇÃO, não como PATCH do documento.
+  if (route === 'acao') return handleAcaoDaOs(req, res);
+  // ⚠️ ROTA DESCONHECIDA É 404 (seguranca, R2). Antes ela caía no corpo abaixo, e um
+  // POST com `?route=acaoo` (erro de digitação) virava a CRIAÇÃO PÚBLICA de uma OS.
+  if (route) return sendJson(res, 404, { ok: false, error: 'Rota não encontrada.' });
 
   try {
     const db = getAdminDb();
@@ -2320,6 +2610,16 @@ export default async function handler(req, res) {
       }
 
       const rawUpdates = body.updates && typeof body.updates === 'object' ? body.updates : {};
+      // ⚠️ QUEM NÃO TROCA ETAPA: O `status` É DESCARTADO E O RESTO SEGUE (correção da F2.0).
+      // Primeiro foi 403 na requisição inteira, e a nota do Diretor se perdia: a nota interna
+      // da Caixa manda `status` SEMPRE, e com a tela desatualizada ele vem diferente do
+      // gravado. Descartar é seguro porque a fachada ("OS encerrada." pública) foi fechada
+      // onde ela nasce — `sanitizeClientHistoryEntry` torna interna a entrada de sistema de
+      // quem não troca etapa. O status nunca chega à transição: `filterTicketPatchFields`
+      // o tira de `updates` (allow-list do Diretor: viewingBy e history). A tentativa de
+      // trocar (status diferente do gravado) vira registro, conferido na transação.
+      const statusForaDoPapel =
+        Object.prototype.hasOwnProperty.call(rawUpdates, 'status') && !patchFieldsForRole(user.role).has('status');
       const normalizedUpdates = normalizeTicketForStorage(rawUpdates);
       // Allow-list: só passa campo que (a) está na lista E (b) o cliente REALMENTE
       // enviou. O `hasOwnProperty(rawUpdates, field)` é essencial: o normalizer
@@ -2353,6 +2653,8 @@ export default async function handler(req, res) {
         ? { regions: [], sites: [] }
         : await readTerritoryCatalog(db);
 
+      // Preenchido na transação (que pode repetir): a etapa que quem não troca tentou pôr.
+      let tentativaDeTrocar = null;
       // Transação: relê o documento e remonta o histórico a partir do estado
       // fresco, evitando que edições concorrentes (ex.: inbound) sejam perdidas.
       const txResult = await db.runTransaction(async tx => {
@@ -2363,6 +2665,10 @@ export default async function handler(req, res) {
         if (!canUserAccessTicket(user, { id: snap.id, ...data }, territory.regions, territory.sites)) {
           return { forbidden: true };
         }
+        tentativaDeTrocar =
+          statusForaDoPapel && normalizedUpdates.status !== data.status
+            ? { de: String(data.status || ''), para: isValidStatus(normalizedUpdates.status) ? normalizedUpdates.status : 'status-invalido' }
+            : null;
 
         // ⚠️ `driveFileId`/`archived`/`archivedAt` de anexo são do SERVIDOR: o download
         // entrega o arquivo do Drive pelo `driveFileId` gravado na OS. Vindos do cliente,
@@ -2380,149 +2686,36 @@ export default async function handler(req, res) {
         let itemDoAviso = null;
         const statusChanged = updates.status && updates.status !== data.status;
 
-        // Integridade do fluxo: rejeita status inexistente e transições fora
-        // do que o papel pode acionar (Admin/Gestor livres; Diretor restrito).
+        // A transição mora em api/_lib/transicaoDeEtapa.js desde a F2.0 (02/12/2026): a
+        // ação `?route=acao` usa a MESMA regra. Os ⚠️ de cada campo foram junto com ela.
         if (statusChanged) {
-          if (!isValidStatus(updates.status)) {
-            return { invalidStatus: updates.status };
-          }
-          // Etapa aposentada não aceita ENTRADA nova. A tela já não oferece, mas
-          // `canTransitionStatus` libera Admin/Gestor para qualquer destino — sem esta
-          // recusa, um bundle em cache recolocaria a OS numa etapa que não existe mais.
-          if (isRetiredStatus(updates.status)) {
-            return { retiredStatus: updates.status };
-          }
-          if (!canTransitionStatus(user.role, data.status, updates.status)) {
-            return { invalidTransition: { from: data.status, to: updates.status } };
-          }
-          // Quando a OS entrou NESTA etapa. Carimbado pelo SERVIDOR, junto da
-          // transição que ele acabou de validar — se viesse do cliente seria só mais
-          // um campo que uma tela poderia esquecer de mandar, e o relógio de "etapa
-          // parada" mediria a memória da tela em vez do fluxo.
-          //
-          // Existe porque cada regra precisa do SEU relógio: "parada" e "parada nesta
-          // etapa" são perguntas diferentes, e responder as duas com o mesmo carimbo
-          // dá precisão aparente com semântica errada.
-          //
-          // ⚠️ DESDE 16/10/2026 A DATA PODE SER INFORMADA (`body.statusDate`): a operação
-          // registra atrasado, e a data real da conclusão ia para a observação. O
-          // servidor continua decidindo — recusa futuro e data anterior à abertura —,
-          // e sem a data vale o clique, como antes. Ver api/_lib/dataDaEtapa.js.
-          // Limite = `time`, a abertura que a TELA mostra e usa como mínimo do campo.
-          // Com `createdAt` primeiro, OS registrada hoje com data retroativa (o caso
-          // de registrar atrasado) era recusada com o campo dizendo que podia.
-          const registradoAgora = new Date();
-          const dataDaEtapa = resolverDataDaEtapa(body?.statusDate, {
-            agora: registradoAgora,
-            abertaEm: toDateOrNull(data.time) || toDateOrNull(data.createdAt),
-            // Reabrir é a exceção: é por ali que se corrige um encerramento com a data
-            // errada (reabre informando a data real anterior, encerra de novo).
-            entrouNaAtualEm: CLOSED_STATUSES.has(data.status) ? null : toDateOrNull(data.stageEnteredAt),
+          const transicao = aplicarTransicaoDeEtapa({
+            db,
+            ticketId: body.id,
+            data,
+            status: updates.status,
+            user,
+            rotuloDoAtor: buildActorLabel(user, actor),
+            statusDate: body?.statusDate,
+            avisarSolicitante: body?.avisarSolicitante,
+            destinatariosDoAviso,
+            ticketDepois: { ...data, ...updates },
           });
-          if (dataDaEtapa.erro) return { invalidStatusDate: dataDaEtapa.erro };
-          payload.stageEnteredAt = dataDaEtapa.data;
-
-          // Quando a OS SAIU da fila. Carimbado aqui pela mesma razão do
-          // `stageEnteredAt`: sair da fila é um evento, e evento que depende de a
-          // tela lembrar de mandar não acontece.
-          //
-          // Existia um candidato — `closureChecklist.closedAt` — e ele estava vazio
-          // em 92 de 92 OS fechadas na produção, porque o checklist de encerramento
-          // tem 0 usos em 61 encerramentos. O gráfico de tendência lia desse campo e
-          // por isso mostrava ZERO encerradas desde sempre, sem ninguém notar.
-          //
-          // Limpa ao REABRIR: desde hoje dá para tirar uma OS de "Encerrada", e sem
-          // isto ela ficaria fora da contagem de pendências para sempre — viva na
-          // tela e morta no gráfico.
-          if (CLOSED_STATUSES.has(updates.status)) {
-            payload.closedAt = payload.stageEnteredAt;
-            // Quando o encerramento foi REGISTRADO, separado da data informada: o prazo
-            // do link público conta daqui (validadeDoAcompanhamento.js). Encerrar hoje
-            // com a conclusão de 01/09 não pode vencer o link do solicitante na hora.
-            payload.closedRegisteredAt = registradoAgora;
-          } else if (CLOSED_STATUSES.has(data.status)) {
-            payload.closedAt = null;
-            payload.closedRegisteredAt = null;
-            // A avaliação era do encerramento que deixou de existir: reaberta, ela
-            // seria contada no fechamento errado e esconderia os botões do próximo.
-            payload.avaliacao = null;
-            // E o link também: quem recebeu o do 1º encerramento não avalia o próximo.
-            payload.avaliacaoToken = null;
-          }
-
-          // O marco PERMANENTE da etapa, ao lado do relógio que é sobrescrito.
-          // Nasce aqui, dentro da MESMA transação que acabou de validar a transição:
-          // numa segunda escrita ele poderia falhar sozinho e a linha do tempo ficaria
-          // com buraco justamente na OS que se moveu. `marcos` não está na allow-list
-          // do PATCH (`ticketPatchScope.js`), então é campo só-servidor por construção.
-          // ⚠️ DATA INFORMADA SOBRESCREVE O MARCO (auditor, 16/10). `addStageMarco` guarda
-          // a PRIMEIRA vez e não sobrescreve — certo para o clique, errado quando a
-          // pessoa diz a data oficial: encerrar por engano, reabrir e encerrar com a data
-          // real deixaria o marco no engano e o `closedAt` na data real.
-          const dataFoiInformada = payload.stageEnteredAt !== registradoAgora;
-          const marcos = dataFoiInformada
-            ? { ...(data.marcos && typeof data.marcos === 'object' ? data.marcos : {}), [updates.status]: payload.stageEnteredAt }
-            : addStageMarco(data.marcos, updates.status, payload.stageEnteredAt);
-          if (marcos) payload.marcos = marcos;
-          // Os marcos ANTERIORES que a OS ultrapassou sem carimbo — "aconteceu, o
-          // sistema não sabe quando". Mesma transação, mesmo motivo do comentário
-          // acima, e também fora da allow-list do PATCH: campo só-servidor.
-          const semData = aplicarMarcosSemData(marcos || data.marcos, data.marcosSemData, updates.status);
-          if (semData) payload.marcosSemData = semData;
-
-          // QUANDO esta transição foi registrada, pelo relógio do servidor. É por ele que
-          // o aviso enfileirado sabe se ainda descreve a etapa atual (avisoAindaVale).
-          payload.etapaRegistradaEm = registradoAgora;
-
-          // ⚠️ O AVISO AO SOLICITANTE NASCE AQUI (02/12/2026), na transação que acabou de
-          // validar a transição. Até então saía do NAVEGADOR depois da resposta: aba
-          // fechada, aviso perdido; envio recusado, um console.error.
-          // `avisarSolicitante` só cala com `=== false` (seguranca, R2). A lista do
-          // encerramento só vale para Encerrada e para quem encerra (Admin/Gestor); fora
-          // disso é ignorada e o aviso vai ao solicitante (R1). Lista vazia = ninguém.
-          const listaDoEncerramento =
-            updates.status === TICKET_STATUS.CLOSED && (user.role === 'Admin' || user.role === 'Gestor')
-              ? destinatariosDoAviso
-              : null;
-          const avisar =
-            body?.avisarSolicitante !== false &&
-            avisoChegaAoSolicitante({ ...data, ...updates }, updates.status, data.status) &&
-            !(listaDoEncerramento && listaDoEncerramento.length === 0);
-          if (avisar) {
-            const vez = agendarAviso({
-              agora: registradoAgora,
-              agendadoAte: data.avisoDeEtapaAgendadoAte,
-              fechamentoAvisadoEm: data.fechamentoAvisadoEm,
-              status: updates.status,
+          if (transicao.recusa) return transicao.recusa;
+          // ⚠️ A MESMA TRAVA DE CLASSIFICAÇÃO DA AÇÃO (F2.0, decisão do Chefe): sem ela o
+          // PATCH seria o atalho que burla a regra de `?route=acao`. Pelo DESTINO: de
+          // Orçamento em diante, venha de onde vier (decisão do dono). Confere também o que
+          // JÁ está gravado — o PATCH aceita qualquer id nesses campos. Lê pela transação,
+          // antes de qualquer escrita.
+          if (exigeClassificacao(updates.status)) {
+            const conferida = await conferirClassificacao(tx, db, {
+              macroServiceId: 'macroServiceId' in updates ? updates.macroServiceId : data.macroServiceId,
+              serviceCatalogId: 'serviceCatalogId' in updates ? updates.serviceCatalogId : data.serviceCatalogId,
             });
-            payload.avisoDeEtapaAgendadoAte = vez.agendadoAte;
-            // O último encerramento que furou a fila: só um por janela de 30 min (R7).
-            payload.fechamentoAvisadoEm = vez.fechamentoAvisadoEm;
-            const outboxKey = `etapa-${registradoAgora.getTime()}`;
-            itemDoAviso = {
-              ref: db.collection('emailOutbox').doc(`${body.id}__${outboxKey}`),
-              outboxKey,
-              agora: !vez.enviarEm,
-              dados: {
-                id: outboxKey,
-                commandKey: outboxKey,
-                type: EMAIL_OUTBOX_TYPES.STATUS_REQUESTER,
-                ticketId: body.id,
-                status: 'pending',
-                attempts: 0,
-                nextAttemptAt: vez.enviarEm,
-                etapa: updates.status,
-                previousStatus: String(data.status || ''),
-                etapaRegistradaEm: registradoAgora.getTime(),
-                destinatarios: listaDoEncerramento,
-                // Do TOKEN, nunca do corpo (R8): é o papel daqui que decide, no despacho,
-                // se o e-mail de encerramento leva o link de avaliação (R6).
-                ator: { uid: user.uid || null, role: user.role, label: buildActorLabel(user, actor) },
-                createdAt: registradoAgora,
-                updatedAt: registradoAgora,
-              },
-            };
+            if (!conferida.ok) return { semClassificacao: { from: data.status, to: updates.status } };
           }
+          Object.assign(payload, transicao.mudancas);
+          itemDoAviso = transicao.itemDoAviso;
         }
 
         if (Array.isArray(updates.history)) {
@@ -2557,7 +2750,8 @@ export default async function handler(req, res) {
             candidates = candidates.filter(entry => trulyNewIds.has(entry.id));
           }
 
-          const sanitizedNew = candidates.map(entry => sanitizeClientHistoryEntry(entry, senderLabel));
+          const podeTrocarEtapa = patchFieldsForRole(user.role).has('status');
+          const sanitizedNew = candidates.map(entry => sanitizeClientHistoryEntry(entry, senderLabel, { podeTrocarEtapa }));
           // Entrada automática de status só quando o cliente NÃO registrou nenhuma
           // entrada nova. A heurística antiga comparava TAMANHOS de array, o que
           // deixa de valer quando o embutido é uma janela (cliente com histórico
@@ -2639,6 +2833,10 @@ export default async function handler(req, res) {
         (txResult.retiredStatus && { motivo: 'etapa-aposentada', detalhe: txResult.retiredStatus }) ||
         (txResult.invalidStatus && { motivo: 'status-invalido', detalhe: txResult.invalidStatus }) ||
         (txResult.invalidStatusDate && { motivo: 'data-da-etapa-invalida', detalhe: String(body?.statusDate || '').slice(0, 40) }) ||
+        (txResult.semClassificacao && {
+          motivo: 'sem-classificacao',
+          detalhe: `${txResult.semClassificacao.from} -> ${txResult.semClassificacao.to}`,
+        }) ||
         (txResult.invalidTransition && {
           motivo: 'transicao-nao-permitida',
           detalhe: `${txResult.invalidTransition.from} -> ${txResult.invalidTransition.to}`,
@@ -2674,10 +2872,25 @@ export default async function handler(req, res) {
       if (txResult.invalidStatusDate) {
         return sendJson(res, 400, { ok: false, error: txResult.invalidStatusDate });
       }
+      if (txResult.semClassificacao) {
+        return sendJson(res, 409, { ok: false, error: 'Classifique o serviço para avançar.' });
+      }
       if (txResult.invalidTransition) {
         return sendJson(res, 409, {
           ok: false,
           error: `Transição não permitida para o seu perfil: "${txResult.invalidTransition.from}" → "${txResult.invalidTransition.to}".`,
+        });
+      }
+
+      // Sem dado pessoal: o papel e as duas etapas (o "para" só se for um status válido).
+      if (tentativaDeTrocar) {
+        await writeAuditLog({
+          actor: buildActorLabel(user, actor),
+          action: 'tickets.acao.rejected',
+          entity: 'ticket',
+          entityId: body.id,
+          before: { motivo: 'status-fora-do-papel', papel: user.role, ...tentativaDeTrocar },
+          after: null,
         });
       }
 

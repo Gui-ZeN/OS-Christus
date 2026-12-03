@@ -8,6 +8,7 @@ import {
   montarAvisoAoSolicitante,
   validarDestinatarios,
 } from '../../api/_lib/avisoDeEtapa.js';
+import { buildTicketEmailTemplate } from '../../api/_lib/emailTemplates.js';
 
 const T0 = new Date('2026-12-02T12:00:00Z');
 const depois = (min: number) => new Date(T0.getTime() + min * 60_000);
@@ -166,5 +167,64 @@ describe('montarAvisoAoSolicitante', () => {
   it('sem ninguém para receber, não monta', () => {
     expect(montarAvisoAoSolicitante({ ...ticket, requesterEmail: '' }, {}, { baseUrl: 'x' })).toBeNull();
     expect(montarAvisoAoSolicitante(ticket, { destinatarios: [] }, { baseUrl: 'x' })).toBeNull();
+  });
+
+  // F2.0: a ação `trocar-etapa` grava o motivo no item da outbox — campo, não regex.
+  it('o motivo que veio no item vence o texto do histórico', () => {
+    const corpo = montarAvisoAoSolicitante(ticket, { previousStatus: 'Em andamento', motivo: 'obra suspensa' }, { baseUrl: 'https://s.teste' });
+    expect(corpo?.templateData.intro).toBe('obra suspensa');
+    expect(corpo?.variables.message.body).toBe('obra suspensa');
+  });
+
+  // Decisão do Chefe (seguranca, R5): o motivo é digitado por quem cancela e vai ao
+  // solicitante. Aceito como está, mas URL nele não vira link — e-mail "do sistema" com
+  // link escolhido por quem digitou é o formato de phishing.
+  it('URL no motivo do cancelamento não vira link no e-mail', () => {
+    for (const item of [{ motivo: 'veja https://evil.example/pagar?x=1 e www.evil.example' }, {}]) {
+      const comUrl = { ...ticket, history: [{ text: 'OS cancelada. Motivo: veja https://evil.example/pagar?x=1 e www.evil.example' }] };
+      const corpo = montarAvisoAoSolicitante(comUrl, { previousStatus: 'Em andamento', ...item }, { baseUrl: 'https://s.teste' });
+      const intro = String(corpo?.templateData.intro);
+      expect(intro).toContain('evil');
+      expect(intro).not.toMatch(/https?:\/\//);
+      expect(intro).not.toMatch(/www\./);
+      expect(corpo?.variables.message.body).toBe(intro);
+      const { html, text } = buildTicketEmailTemplate({ trigger: corpo?.trigger, intro, bodyText: corpo?.variables.message.body, ctaUrl: corpo?.templateData.ctaUrl });
+      expect(html).not.toContain('href="https://evil');
+      expect(html).toContain('href="https://s.teste/?tracking=trk_1"');
+      expect(text).not.toContain('https://evil');
+    }
+  });
+
+  // Auditor (bloqueio da F2.0): o regex começava com `\b`, e `xhttps://…` não tem fronteira
+  // de palavra antes do `h` — passava inteiro, e o `linkifyEscaped` achava o `https://` no
+  // meio. E domínio sem esquema o Gmail e o Outlook linkificam sozinhos.
+  const MOTIVOS_COM_LINK = [
+    'veja xhttps://evil.example/pagar',
+    'veja 1https://evil.example/pagar',
+    'veja _https://evil.example/pagar',
+    'veja HTTPS://evil.example/pagar',
+    'pague em christus-boleto.com/2via hoje',
+    'pague em evil.example/pagar',
+    'acesse portal.pagamentos.evil.example/x',
+    'acesse www.evil.example',
+  ];
+  it.each(MOTIVOS_COM_LINK)('nenhum link externo no e-mail: %s', motivoDigitado => {
+    for (const item of [{ motivo: motivoDigitado }, {}]) {
+      const comUrl = { ...ticket, history: [{ text: `OS cancelada. Motivo: ${motivoDigitado}` }] };
+      const corpo = montarAvisoAoSolicitante(comUrl, { previousStatus: 'Em andamento', ...item }, { baseUrl: 'https://s.teste' });
+      const intro = String(corpo?.templateData.intro);
+      // Nenhum "rótulo.rótulo" de domínio sobrevive inteiro.
+      expect(intro).not.toMatch(/[\p{L}\p{N}-]\.\p{L}/u);
+      expect(intro).not.toMatch(/https?:\/\//i);
+      const { html, text } = buildTicketEmailTemplate({ trigger: corpo?.trigger, intro, bodyText: corpo?.variables.message.body, ctaUrl: corpo?.templateData.ctaUrl });
+      const hrefs = [...html.matchAll(/href="([^"]*)"/g)].map(m => m[1]);
+      expect(hrefs).toEqual(['https://s.teste/?tracking=trk_1']);
+      expect(text).not.toMatch(/https?:\/\/(?!s\.teste\/)/i);
+    }
+  });
+
+  it('número com ponto não é tocado (valor, item 3.2)', () => {
+    const corpo = montarAvisoAoSolicitante(ticket, { previousStatus: 'Em andamento', motivo: 'custaria R$ 12.480, ver item 3.2' }, { baseUrl: 'https://s.teste' });
+    expect(corpo?.templateData.intro).toBe('custaria R$ 12.480, ver item 3.2');
   });
 });
