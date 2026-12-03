@@ -1,6 +1,10 @@
 ﻿import React, { useState } from 'react';
-import { ArrowLeft, ArrowRight, Loader2 } from 'lucide-react';
+import { CarregandoIcon, SetaLongaDireitaIcon, SetaLongaEsquerdaIcon } from '../components/icons/src';
 import { mensagemDeErro } from '../utils/errorMessage';
+import { Marca } from '../components/sv/Marca';
+import { conferirCodigoDeAcesso, definirSenhaComCodigo, pareceCodigoDeAcesso } from '../services/passwordResetApi';
+import { ErroDeCredencial } from '../services/authClient';
+import { ApiError } from '../services/apiClient';
 /**
  * A PORTA DO SISTEMA — login e abertura de chamado na MESMA tela.
  *
@@ -34,17 +38,77 @@ export function SplitLoginView({ onLogin, onGoogleLogin, onForgotPassword, onBac
   const [loginPassword, setLoginPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [passwordResetFeedback, setPasswordResetFeedback] = useState<string | null>(null);
+  // Primeiro acesso: o código conferiu e a pessoa cria a senha dela. O código fica só em
+  // memória até o `definir`, que o revalida no servidor (12/2026).
+  const [primeiroAcesso, setPrimeiroAcesso] = useState<{ codigo: string; nome: string } | null>(null);
+  const [novaSenha, setNovaSenha] = useState('');
+  const [repeticao, setRepeticao] = useState('');
 
   const handleLogin = async () => {
     setIsLoading(true);
     setError(null);
+    const email = loginEmail.trim().toLowerCase();
     try {
-      await onLogin(loginEmail.trim().toLowerCase(), loginPassword);
+      await onLogin(email, loginPassword);
     } catch (err) {
-      setError(mensagemDeErro(err, 'Falha no login.'));
+      // A senha vem primeiro. O servidor só é consultado quando o Firebase recusou a
+      // credencial E o que foi digitado tem cara de código (9 letras/números). Uma senha
+      // ERRADA nesse formato chega à API: ela não é gravada nem logada, mas pode gastar
+      // uma tentativa de um código pendente. Por isso, se o código também não confere,
+      // a tela mostra o erro da senha, que é o mais provável.
+      if (authEnabled && err instanceof ErroDeCredencial && pareceCodigoDeAcesso(loginPassword)) {
+        try {
+          const { nome } = await conferirCodigoDeAcesso(email, loginPassword);
+          setPrimeiroAcesso({ codigo: loginPassword, nome });
+          setLoginPassword('');
+        } catch (erroDoCodigo) {
+          // 429 (muitas tentativas) é informação útil; o resto vira o erro da senha.
+          setError(erroDoCodigo instanceof ApiError && erroDoCodigo.status === 429 ? mensagemDeErro(erroDoCodigo, 'Falha no login.') : mensagemDeErro(err, 'Falha no login.'));
+        }
+      } else {
+        setError(mensagemDeErro(err, 'Falha no login.'));
+      }
     } finally {
       setIsLoading(false);
     }
+  };
+
+  const handleCriarSenha = async () => {
+    if (!primeiroAcesso) return;
+    if (novaSenha !== repeticao) {
+      setError('As duas senhas não são iguais.');
+      return;
+    }
+    setIsLoading(true);
+    setError(null);
+    const email = loginEmail.trim().toLowerCase();
+    try {
+      await definirSenhaComCodigo(email, primeiroAcesso.codigo, novaSenha);
+    } catch (err) {
+      setError(mensagemDeErro(err, 'Não foi possível criar a senha.'));
+      setIsLoading(false);
+      return;
+    }
+    // O código já foi consumido: daqui em diante a etapa 2 não serve mais. Se o login
+    // falhar (rede, diretório), a pessoa volta ao login com a senha que acabou de criar,
+    // em vez de reenviar um código morto e ler "código inválido".
+    setPrimeiroAcesso(null);
+    setNovaSenha('');
+    setRepeticao('');
+    try {
+      await onLogin(email, novaSenha);
+    } catch (err) {
+      setError(`Sua senha foi criada. Entre com ela. (${mensagemDeErro(err, 'O login falhou agora.')})`);
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const sairDoPrimeiroAcesso = () => {
+    setPrimeiroAcesso(null);
+    setNovaSenha('');
+    setRepeticao('');
+    setError(null);
   };
 
   const handleGoogleLogin = async () => {
@@ -71,7 +135,7 @@ export function SplitLoginView({ onLogin, onGoogleLogin, onForgotPassword, onBac
     setPasswordResetFeedback(null);
     try {
       await onForgotPassword(normalizedEmail);
-      setPasswordResetFeedback('Enviamos o e-mail para criar/redefinir sua senha. Verifique sua caixa de entrada.');
+      setPasswordResetFeedback('Se o e-mail estiver cadastrado, chega nele um código que vale 1 hora. Digite o código no campo Senha.');
     } catch (err) {
       setError(mensagemDeErro(err, 'Falha ao solicitar recuperação de senha.'));
     } finally {
@@ -79,176 +143,246 @@ export function SplitLoginView({ onLogin, onGoogleLogin, onForgotPassword, onBac
     }
   };
 
-  return (
-    <div className="h-screen w-full overflow-hidden bg-roman-bg">
-      <div className="grid h-full w-full bg-roman-surface lg:grid-cols-[1.05fr_1fr]">
-          <section className="relative hidden h-full overflow-hidden border-r border-roman-border lg:block">
-            <div className="absolute inset-0 bg-roman-sidebar" />
-            <div className="absolute inset-0 bg-[repeating-linear-gradient(135deg,rgba(255,255,255,0.05)_0_2px,transparent_2px_42px)]" />
-            <div className="relative z-10 flex h-full flex-col justify-between p-14">
-              <div>
-                <img src="/logo-serv3.svg" alt="Serv3 — Grupo Christus" className="w-full max-w-[320px]" />
-                <h1 className="mt-10 text-6xl font-serif leading-[1.08] text-white">
-                  Gestão de
-                  <br />
-                  <span className="text-roman-primary italic">Manutenção</span>
-                </h1>
-                <p className="mt-8 max-w-md text-2xl leading-[1.45] text-white/55">
-                  Painel centralizado de triagem, abertura e acompanhamento de ordens de serviço.
-                </p>
-              </div>
-              <div className="max-w-md rounded-xl border border-white/10 bg-roman-surface/5 px-6 py-5 text-base leading-relaxed text-white/70">
-                Ambiente interno para gestão de chamados, aprovações e comunicação operacional.
-              </div>
-            </div>
-          </section>
+  const ocupado = isLoading || isGoogleLoading || isPasswordResetLoading;
+  const campo =
+    'h-11 w-full rounded-[3px] border-2 border-sv-regua-forte bg-sv-placa px-3 text-[15px] text-sv-tinta placeholder:text-sv-tinta-3 focus-visible:outline-3 focus-visible:outline-offset-1 focus-visible:outline-sv-azul';
+  const rotulo = 'mb-1.5 block text-[13px] font-semibold text-sv-tinta-2';
 
-          <section className="h-full overflow-y-auto overflow-x-hidden bg-roman-surface p-5 sm:p-7 lg:p-8 xl:p-10 2xl:p-12">
-            {/* O logo vai DIRETO na superfície clara.
-                Ele vinha dentro de uma caixa `bg-roman-sidebar` — um bloco escuro no
-                meio de uma tela clara, que o dono apontou como o pior detalhe da tela.
-                A caixa não protegia nada: o SVG é predominantemente DOURADO
-                (#c9903b, #dba346, #e1b15f…) com detalhes escuros de contorno, então
-                ele tem contraste próprio no claro. No escuro é que os detalhes se
-                perdiam contra o fundo. */}
-            <div className="mb-6 lg:hidden">
-              <img src="/logo-serv3.svg" alt="Serv3 — Grupo Christus" className="h-9 w-auto" />
+  // A legenda do painel ensina a linguagem antes do primeiro clique: na Gestão, a cor
+  // da placa é o estado da OS (Sinalização de Obra, 12/2026).
+  const legenda: Array<[string, string]> = [
+    ['bg-sv-amarelo text-sv-sobre-amarelo border-sv-amarelo', 'Sem andamento'],
+    ['bg-sv-vermelho text-sv-sobre-vermelho border-sv-vermelho', 'Travada'],
+    ['bg-sv-verde text-sv-sobre-verde border-sv-verde', 'Concluída'],
+    ['bg-sv-azul text-sv-sobre-azul border-sv-azul', 'Ação'],
+  ];
+
+  return (
+    <div className="h-screen w-full overflow-hidden bg-sv-chao font-sv text-sv-tinta">
+      <div className="grid h-full w-full lg:grid-cols-[1.05fr_1fr]">
+        <section className="hidden h-full flex-col justify-between bg-sv-topo p-14 text-sv-topo-tinta lg:flex">
+          <div>
+            <Marca tamanho={56} tom="escuro" />
+            <h1 className="mt-12 max-w-lg text-[40px] font-semibold leading-[1.15]">
+              Ordens de serviço da manutenção predial.
+            </h1>
+            <p className="mt-5 max-w-md text-lg leading-relaxed text-sv-topo-tinta/70">
+              Triagem, conversa e acompanhamento de cada OS, do e-mail de quem pediu até o encerramento.
+            </p>
+          </div>
+          <div>
+            <p className="text-sm font-semibold text-sv-topo-tinta/70">Na Gestão, a cor é o estado da OS</p>
+            <ul className="mt-3 flex flex-wrap gap-2">
+              {legenda.map(([cor, nome]) => (
+                <li
+                  key={nome}
+                  className={`inline-flex h-8 items-center rounded-[3px] border-2 px-3 font-placa text-[14px] font-extrabold uppercase tracking-[0.05em] ${cor}`}
+                >
+                  {nome}
+                </li>
+              ))}
+            </ul>
+            <p className="mt-8 text-sm text-sv-topo-tinta/60">Ambiente interno da manutenção do Grupo Christus.</p>
+          </div>
+        </section>
+
+        <section className="h-full overflow-y-auto overflow-x-hidden px-5 py-8 sm:px-8 lg:px-12 lg:py-14">
+          <div className="mx-auto w-full max-w-md">
+            <div className="mb-8 lg:hidden">
+              <Marca tamanho={30} />
             </div>
             {onBack && (
               <button
                 onClick={onBack}
-                className="mb-6 inline-flex items-center gap-2 text-sm text-roman-text-sub transition-colors hover:text-roman-text-main lg:mb-8"
+                className="mb-8 inline-flex items-center gap-2 text-sm font-semibold text-sv-tinta-2 hover:text-sv-tinta"
               >
-                <ArrowLeft size={16} /> Voltar
+                <SetaLongaEsquerdaIcon size={16} /> Voltar
               </button>
             )}
 
-            <p className="text-xs uppercase tracking-[0.2em] text-roman-text-sub">Acesso restrito</p>
-            <h2 className="mt-3 text-3xl font-serif text-roman-text-main lg:text-4xl">Entrar no sistema</h2>
-            <p className="mt-2 text-base text-roman-text-sub lg:text-lg">Apenas colaboradores autorizados.</p>
+            {primeiroAcesso ? (
+              <>
+                <h2 className="text-[30px] font-semibold leading-tight">Crie sua senha</h2>
+                <p className="mt-1 text-[15px] text-sv-tinta-2">
+                  {primeiroAcesso.nome ? `${primeiroAcesso.nome}, o código conferiu.` : 'O código conferiu.'} A senha é sua e o código deixa de valer.
+                </p>
+              </>
+            ) : (
+              <>
+                <h2 className="text-[30px] font-semibold leading-tight">Entrar no Serv3</h2>
+                <p className="mt-1 text-[15px] text-sv-tinta-2">Apenas colaboradores autorizados.</p>
+              </>
+            )}
 
-            <div className="mt-6 space-y-4 lg:mt-7">
+            <div className="mt-8 space-y-4">
               {error && (
-                <div className="rounded-xl border border-roman-danger/35 bg-roman-danger/12 px-4 py-4 text-sm text-roman-danger">
-                  <div className="font-semibold text-roman-danger">Não foi possível entrar</div>
-                  <div className="mt-1">{error}</div>
+                <div role="alert" className="rounded-[3px] border-2 border-sv-vermelho bg-sv-placa px-4 py-3 text-sm">
+                  <div className="font-semibold text-sv-vermelho">Não foi possível entrar</div>
+                  <div className="mt-1 text-sv-tinta">{error}</div>
                 </div>
               )}
               {passwordResetFeedback && (
-                <div className="rounded-xl border border-roman-success/35 bg-roman-success/12 px-4 py-4 text-sm text-roman-success">
-                  <div className="font-semibold">Recuperação enviada</div>
-                  <div className="mt-1">{passwordResetFeedback}</div>
+                <div role="status" className="rounded-[3px] border-2 border-sv-verde bg-sv-placa px-4 py-3 text-sm">
+                  <div className="font-semibold text-sv-tinta">Recuperação enviada</div>
+                  <div className="mt-1 text-sv-tinta">{passwordResetFeedback}</div>
                 </div>
               )}
 
+              {primeiroAcesso && (
+                <form
+                  onSubmit={event => {
+                    event.preventDefault();
+                    void handleCriarSenha();
+                  }}
+                  noValidate
+                  className="space-y-5"
+                >
+                  <div>
+                    <label htmlFor="nova-senha" className={rotulo}>Nova senha</label>
+                    <input
+                      id="nova-senha"
+                      type="password"
+                      value={novaSenha}
+                      onChange={event => setNovaSenha(event.target.value)}
+                      autoComplete="new-password"
+                      autoFocus
+                      className={campo}
+                    />
+                    <p className="mt-1.5 text-[13px] text-sv-tinta-2">Pelo menos 8 caracteres.</p>
+                  </div>
+                  <div>
+                    <label htmlFor="repita-senha" className={rotulo}>Repita a nova senha</label>
+                    <input
+                      id="repita-senha"
+                      type="password"
+                      value={repeticao}
+                      onChange={event => setRepeticao(event.target.value)}
+                      autoComplete="new-password"
+                      className={campo}
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={isLoading || novaSenha.length < 8 || !repeticao}
+                    className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-[3px] border-2 border-sv-azul bg-sv-azul font-placa text-[15px] font-bold uppercase tracking-[0.05em] text-sv-sobre-azul hover:brightness-110 active:translate-y-px disabled:cursor-not-allowed disabled:opacity-45"
+                  >
+                    {isLoading ? <CarregandoIcon size={20} className="animate-spin" /> : <>Criar senha e entrar <SetaLongaDireitaIcon size={18} /></>}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={sairDoPrimeiroAcesso}
+                    className="inline-flex items-center gap-2 text-sm font-semibold text-sv-tinta-2 hover:text-sv-tinta"
+                  >
+                    <SetaLongaEsquerdaIcon size={16} /> Voltar ao login
+                  </button>
+                </form>
+              )}
+
+              {!primeiroAcesso && (<>
               <form
                 onSubmit={event => {
                   event.preventDefault();
                   void handleLogin();
                 }}
                 noValidate
+                className="space-y-5"
               >
-                <div className="space-y-6">
-                  <div>
-                    <label htmlFor="login-email" className="mb-2 block text-[11px] font-medium uppercase tracking-[0.16em] text-roman-text-sub">E-mail institucional</label>
-                    <input
-                      id="login-email"
-                      type="email"
-                      value={loginEmail}
-                      onChange={event => setLoginEmail(event.target.value)}
-                      placeholder="seu@email.com"
-                      autoComplete="email"
-                      className="w-full rounded-xl border border-roman-border bg-roman-bg px-4 py-3 text-base text-roman-text-main outline-none transition-colors placeholder:text-roman-text-sub focus:border-roman-primary"
-                    />
-                  </div>
-
-                  <div>
-                    <label htmlFor="login-password" className="mb-2 block text-[11px] font-medium uppercase tracking-[0.16em] text-roman-text-sub">Senha</label>
-                    <input
-                      id="login-password"
-                      type="password"
-                      value={loginPassword}
-                      onChange={event => setLoginPassword(event.target.value)}
-                      placeholder="••••••••"
-                      autoComplete="current-password"
-                      className="w-full rounded-xl border border-roman-border bg-roman-bg px-4 py-3 text-base text-roman-text-main outline-none transition-colors placeholder:text-roman-text-sub focus:border-roman-primary"
-                    />
-                    <div className="mt-2 flex justify-end">
-                      <button
-                        type="button"
-                        onClick={() => void handleForgotPassword()}
-                        disabled={isLoading || isGoogleLoading || isPasswordResetLoading || !authEnabled}
-                        className="text-sm font-medium text-roman-primary transition-colors hover:underline disabled:cursor-not-allowed disabled:opacity-50 disabled:no-underline"
-                      >
-                        {isPasswordResetLoading ? 'Enviando...' : 'Esqueci minha senha'}
-                      </button>
-                    </div>
-                  </div>
-
-                  <button
-                    type="submit"
-                    disabled={isLoading || isGoogleLoading || isPasswordResetLoading || !loginEmail.trim() || !loginPassword.trim()}
-                    className="mt-2 inline-flex w-full items-center justify-center gap-3 rounded-xl border border-roman-border bg-roman-sidebar px-5 py-3 text-base font-medium text-white hover:text-roman-on-primary transition-colors hover:bg-roman-primary-hover disabled:cursor-not-allowed disabled:opacity-60"
-                  >
-                    {isLoading ? <Loader2 size={20} className="animate-spin" /> : <>Acessar o sistema <ArrowRight size={20} /></>}
-                  </button>
+                <div>
+                  <label htmlFor="login-email" className={rotulo}>E-mail institucional</label>
+                  <input
+                    id="login-email"
+                    type="email"
+                    value={loginEmail}
+                    onChange={event => setLoginEmail(event.target.value)}
+                    placeholder="seu@email.com"
+                    autoComplete="email"
+                    className={campo}
+                  />
                 </div>
+
+                <div>
+                  <label htmlFor="login-password" className={rotulo}>Senha ou código de acesso</label>
+                  <input
+                    id="login-password"
+                    type="password"
+                    value={loginPassword}
+                    onChange={event => setLoginPassword(event.target.value)}
+                    placeholder="••••••••"
+                    autoComplete="current-password"
+                    className={campo}
+                  />
+                  <div className="mt-2 flex justify-end">
+                    <button
+                      type="button"
+                      onClick={() => void handleForgotPassword()}
+                      disabled={ocupado || !authEnabled}
+                      className="text-sm font-semibold text-sv-azul underline underline-offset-4 disabled:cursor-not-allowed disabled:opacity-45 disabled:no-underline"
+                    >
+                      {isPasswordResetLoading ? 'Enviando…' : 'Esqueci minha senha'}
+                    </button>
+                  </div>
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={ocupado || !loginEmail.trim() || !loginPassword.trim()}
+                  className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-[3px] border-2 border-sv-azul bg-sv-azul font-placa text-[15px] font-bold uppercase tracking-[0.05em] text-sv-sobre-azul hover:brightness-110 active:translate-y-px disabled:cursor-not-allowed disabled:opacity-45"
+                >
+                  {isLoading ? (
+                    <CarregandoIcon size={20} className="animate-spin" />
+                  ) : (
+                    <>Acessar o sistema <SetaLongaDireitaIcon size={18} /></>
+                  )}
+                </button>
               </form>
 
               {authEnabled && onGoogleLogin && (
                 <>
-                  <div className="mt-4 flex items-center gap-4 text-sm text-roman-text-sub">
-                    <div className="h-px flex-1 bg-roman-border" />
-                    <span>ou continue com</span>
-                    <div className="h-px flex-1 bg-roman-border" />
+                  <div className="flex items-center gap-3 text-sm text-sv-tinta-2">
+                    <div className="h-px flex-1 bg-sv-regua" />
+                    <span>ou</span>
+                    <div className="h-px flex-1 bg-sv-regua" />
                   </div>
-
                   <button
                     onClick={() => void handleGoogleLogin()}
                     disabled={isLoading || isGoogleLoading}
-                    className="inline-flex w-full items-center justify-center gap-3 rounded-xl border border-roman-border bg-roman-bg px-5 py-3 text-base font-medium text-roman-text-main transition-colors hover:border-roman-primary disabled:cursor-not-allowed disabled:opacity-60"
+                    className="inline-flex h-12 w-full items-center justify-center gap-3 rounded-[3px] border-2 border-sv-regua-forte bg-sv-placa font-placa text-[15px] font-bold uppercase tracking-[0.05em] text-sv-tinta hover:bg-sv-chao active:translate-y-px disabled:cursor-not-allowed disabled:opacity-45"
                   >
                     {isGoogleLoading ? (
-                      <Loader2 size={20} className="animate-spin" />
+                      <CarregandoIcon size={20} className="animate-spin" />
                     ) : (
                       <>
-                        <span className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-roman-surface text-lg font-semibold text-[#4285F4]">G</span>
+                        <span aria-hidden="true" className="font-sv text-lg font-semibold normal-case text-[#4285F4]">G</span>
                         Entrar com Google
                       </>
                     )}
                   </button>
                 </>
               )}
+              </>)}
             </div>
 
-            {/* NÃO É DA EQUIPE? — o outro caminho, visível sem mais um clique.
-                Fica depois do login porque é o menos frequente aqui (28 pessoas
-                entram no painel; o formulário abriu 4 OS na história), mas com peso
-                próprio: separador, título e seta. Enterrá-lo brigaria com a decisão
-                de produto de puxar as pessoas para o formulário. */}
+            {/* NÃO É DA EQUIPE? — o outro caminho, visível sem mais um clique. Fica depois
+                do login porque é o menos frequente aqui (28 pessoas entram no painel; o
+                formulário abriu 4 OS na história), mas com peso próprio. Enterrá-lo
+                brigaria com a decisão de produto de puxar as pessoas para o formulário. */}
             {onOpenForm && (
-              <div className="mt-8 border-t border-roman-border pt-6">
-                <p className="text-[11px] font-serif uppercase tracking-[0.2em] text-roman-text-sub">
-                  Não é da equipe?
-                </p>
+              <div className="mt-10 border-t border-sv-regua pt-6">
+                <h3 className="text-sm font-semibold text-sv-tinta-2">Não é da equipe?</h3>
                 <button
                   onClick={onOpenForm}
-                  className="group mt-2 inline-flex w-full items-center justify-between gap-3 rounded-xl border border-roman-border bg-roman-bg px-5 py-4 text-left transition-colors hover:border-roman-primary"
+                  className="group mt-2 flex w-full items-center justify-between gap-3 rounded-[3px] border-2 border-sv-regua-forte bg-sv-placa px-4 py-3 text-left hover:bg-sv-chao active:translate-y-px"
                 >
                   <span>
-                    <span className="block font-serif text-lg text-roman-text-main">Abrir chamado</span>
-                    <span className="mt-0.5 block text-sm text-roman-text-sub">
-                      Sem login. O acompanhamento vai por e-mail.
-                    </span>
+                    <span className="block text-[17px] font-semibold text-sv-tinta">Abrir chamado</span>
+                    <span className="mt-0.5 block text-sm text-sv-tinta-2">Sem login. O acompanhamento vai por e-mail.</span>
                   </span>
-                  <ArrowRight
-                    size={20}
-                    className="shrink-0 text-roman-primary transition-transform group-hover:translate-x-1"
-                  />
+                  <SetaLongaDireitaIcon size={20} className="shrink-0 text-sv-azul transition-transform group-hover:translate-x-1" />
                 </button>
               </div>
             )}
-          </section>
+          </div>
+        </section>
       </div>
     </div>
   );

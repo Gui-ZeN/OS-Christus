@@ -18,6 +18,7 @@ import {
   X,
 } from 'lucide-react';
 
+import { MaletaIcon } from './components/icons/src';
 import { SidebarIcon } from './components/ui/SidebarIcon';
 import { NotificationsPopover } from './components/NotificationsPopover';
 import { WhatsNewModal } from './components/WhatsNewModal';
@@ -67,6 +68,7 @@ function lazyWithAutoRecovery<T extends ComponentType<any>>(loader: () => Promis
 }
 const KpiView = lazyWithAutoRecovery(async () => ({ default: (await import('./views/KpiView')).KpiView }));
 const SettingsView = lazyWithAutoRecovery(async () => ({ default: (await import('./views/SettingsView')).SettingsView }));
+const TerceirosView = lazyWithAutoRecovery(async () => ({ default: (await import('./views/terceiros/TerceirosView')).TerceirosView }));
 const TrackingView = lazyWithAutoRecovery(async () => ({ default: (await import('./views/TrackingView')).TrackingView }));
 const ConfirmacaoDaVisitaView = lazyWithAutoRecovery(() => import('./views/ConfirmacaoDaVisitaView'));
 const RevisaoSemanalView = lazyWithAutoRecovery(() => import('./views/RevisaoSemanalView'));
@@ -77,7 +79,6 @@ const InboxView = lazyWithAutoRecovery(async () => ({ default: (await import('./
 const OsBoardView = lazyWithAutoRecovery(async () => ({ default: (await import('./views/OsBoardView')).OsBoardView }));
 const TodayView = lazyWithAutoRecovery(async () => ({ default: (await import('./views/TodayView')).TodayView }));
 const SplitLoginView = lazyWithAutoRecovery(async () => ({ default: (await import('./views/SplitLoginView')).SplitLoginView }));
-const PasswordResetView = lazyWithAutoRecovery(async () => ({ default: (await import('./views/PasswordResetView')).PasswordResetView }));
 const PublicFormView = lazyWithAutoRecovery(async () => ({ default: (await import('./views/PublicFormView')).PublicFormView }));
 const EmailHealthView = lazyWithAutoRecovery(async () => ({ default: (await import('./views/EmailHealthView')).EmailHealthView }));
 const AuditLogsView = lazyWithAutoRecovery(async () => ({ default: (await import('./views/AuditLogsView')).AuditLogsView }));
@@ -85,7 +86,6 @@ const AuditLogsView = lazyWithAutoRecovery(async () => ({ default: (await import
 export const VIEWS = {
   LANDING: 'landing',
   LOGIN: 'login',
-  PASSWORD_RESET: 'password-reset',
   PUBLIC_FORM: 'public-form',
   HOME: 'home',
   TODAY: 'today',
@@ -94,6 +94,7 @@ export const VIEWS = {
   USERS: 'users',
   KPI: 'kpi',
   SETTINGS: 'settings',
+  TERCEIROS: 'terceiros',
   TRACKING: 'tracking',
   CONFIRMAR_VISITA: 'confirmar-visita',
   REVISAO_SEMANAL: 'revisao-semanal',
@@ -239,6 +240,7 @@ export default function App() {
   const canAccessAudit = currentRole === 'Admin';
   const canAccessKpi = podeVerIndicadores(currentRole);
   const canAccessSettings = currentRole === 'Admin' || currentRole === 'Gestor';
+  const canAccessTerceiros = currentRole === 'Admin' || currentRole === 'Gestor';
   const isManagerOrAdmin = currentRole === 'Admin' || currentRole === 'Gestor';
 
   // Novidades (patch notes): aparece uma vez por versão, só para Admin/Gestor.
@@ -264,9 +266,10 @@ export default function App() {
           !canAccessAudit ? VIEWS.AUDIT_LOGS : null,
           !canAccessKpi ? VIEWS.KPI : null,
           !canAccessSettings ? VIEWS.SETTINGS : null,
+          !canAccessTerceiros ? VIEWS.TERCEIROS : null,
         ].filter(Boolean) as ViewState[]
       ),
-    [canAccessInbox, canAccessToday, canAccessFinance, canAccessEmailHealth, canAccessAudit, canAccessKpi, canAccessSettings]
+    [canAccessInbox, canAccessToday, canAccessFinance, canAccessEmailHealth, canAccessAudit, canAccessKpi, canAccessSettings, canAccessTerceiros]
   );
   const initials =
     (currentUser?.name || currentUserEmail || 'RG')
@@ -405,7 +408,7 @@ export default function App() {
   }, [currentView, navigateTo]);
 
   useEffect(() => {
-    const publicViews = new Set<ViewState>([VIEWS.LANDING, VIEWS.LOGIN, VIEWS.PASSWORD_RESET, VIEWS.PUBLIC_FORM, VIEWS.TRACKING, VIEWS.CONFIRMAR_VISITA, VIEWS.REVISAO_SEMANAL, VIEWS.AVALIAR]);
+    const publicViews = new Set<ViewState>([VIEWS.LANDING, VIEWS.LOGIN, VIEWS.PUBLIC_FORM, VIEWS.TRACKING, VIEWS.CONFIRMAR_VISITA, VIEWS.REVISAO_SEMANAL, VIEWS.AVALIAR]);
     if (authEnabled && (!authResolved || (currentUserEmail && !authorizationResolved))) {
       return;
     }
@@ -426,7 +429,7 @@ export default function App() {
     if (currentUser && (currentView === VIEWS.LOGIN || currentView === VIEWS.LANDING)) {
       const params = new URLSearchParams(window.location.search);
       const redirectView = params.get('redirectView') || params.get('view');
-      if (redirectView === VIEWS.FINANCE || redirectView === VIEWS.INBOX || redirectView === VIEWS.SETTINGS || redirectView === VIEWS.KPI || redirectView === VIEWS.AUDIT_LOGS) {
+      if (redirectView === VIEWS.FINANCE || redirectView === VIEWS.INBOX || redirectView === VIEWS.SETTINGS || redirectView === VIEWS.TERCEIROS || redirectView === VIEWS.KPI || redirectView === VIEWS.AUDIT_LOGS) {
         const requestedTicketId = params.get('ticketId');
         if (
           requestedTicketId &&
@@ -484,14 +487,6 @@ export default function App() {
     );
   }
 
-  if (currentView === VIEWS.PASSWORD_RESET) {
-    return (
-      <Suspense fallback={<ViewLoader fullScreen />}>
-        <PasswordResetView onBack={() => navigateTo(VIEWS.LOGIN)} />
-      </Suspense>
-    );
-  }
-
   if (currentView === VIEWS.AVALIAR && tokenDeAvaliacao) {
     return (
       <Suspense fallback={<ViewLoader fullScreen />}>
@@ -533,7 +528,7 @@ export default function App() {
     <div className="relative flex h-screen overflow-hidden bg-roman-bg text-roman-text-main font-sans text-sm">
       <aside className="sticky top-0 flex h-screen w-14 shrink-0 overflow-visible bg-roman-sidebar flex-col py-3 z-[90] border-r border-roman-border">
         <div className="flex items-center justify-center px-2 mb-6">
-          <img src="/serv3-selo.svg" alt="Serv3" className="h-8 w-8" />
+          <img src="/serv3-placa.svg" alt="Serv3" className="h-8 w-8" />
         </div>
         <nav className="flex flex-col gap-1.5 w-full px-1.5">
           {/* O Início virou o portal DO SOLICITANTE e sai da barra de quem opera.
@@ -552,6 +547,7 @@ export default function App() {
           {canAccessFinance && <SidebarIcon icon={<DollarSign size={20} />} active={currentView === VIEWS.FINANCE} onClick={() => navigateTo(VIEWS.FINANCE)} title="Financeiro" />}
           {canAccessAudit && <SidebarIcon icon={<ScrollText size={20} />} active={currentView === VIEWS.AUDIT_LOGS} onClick={() => navigateTo(VIEWS.AUDIT_LOGS)} title="Auditoria" />}
           {canAccessKpi && <SidebarIcon icon={<BarChart2 size={20} />} active={currentView === VIEWS.KPI} onClick={() => navigateTo(VIEWS.KPI)} title="Indicadores" />}
+          {canAccessTerceiros && <SidebarIcon icon={<MaletaIcon size={20} />} active={currentView === VIEWS.TERCEIROS} onClick={() => navigateTo(VIEWS.TERCEIROS)} title="Terceiros" />}
           {canAccessSettings && <SidebarIcon icon={<Settings size={20} />} active={currentView === VIEWS.SETTINGS} onClick={() => navigateTo(VIEWS.SETTINGS)} title="Configurações" />}
         </nav>
         <div className="mt-auto flex flex-col gap-3 px-2.5">
@@ -634,6 +630,7 @@ export default function App() {
             {currentView === VIEWS.AUDIT_LOGS && canAccessAudit && <AuditLogsView />}
             {currentView === VIEWS.KPI && canAccessKpi && <KpiView />}
             {currentView === VIEWS.SETTINGS && canAccessSettings && <SettingsView />}
+            {currentView === VIEWS.TERCEIROS && canAccessTerceiros && <TerceirosView />}
           </Suspense>
         </ErrorBoundary>
       </main>

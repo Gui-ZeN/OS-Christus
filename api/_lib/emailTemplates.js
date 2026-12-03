@@ -445,6 +445,9 @@ export function buildAccessEmailTemplate({
   recipientName = '',
   ctaUrl = '',
   ctaLabel = 'Criar senha',
+  // Só o texto da linha miúda (12/2026): o e-mail do código de acesso fala de código,
+  // não de link. O padrão é o texto de antes, e o layout é o mesmo.
+  aviso = 'Por segurança, este link expira automaticamente após um período.',
 }) {
   const tituloFinal = title || 'Defina sua senha de acesso';
   const introFinal = intro || 'Use o link abaixo para definir sua senha de acesso ao sistema.';
@@ -454,7 +457,7 @@ export function buildAccessEmailTemplate({
   const conteudo = `
     <p style="margin:0 0 12px;${prosa}">${saudacao}</p>
     <p style="margin:0 0 12px;${prosa}">${esc(introFinal)}</p>
-    <p style="margin:0;font-size:13px;line-height:1.6;color:${COR.rotulo};">Por segurança, este link expira automaticamente após um período.</p>
+    <p style="margin:0;font-size:13px;line-height:1.6;color:${COR.rotulo};">${esc(aviso)}</p>
     ${renderBotao(ctaUrl, ctaLabel)}`;
 
   const html = renderMoldura({ eyebrow: 'Acesso', title: tituloFinal, subtitle: '', conteudo });
@@ -464,8 +467,9 @@ export function buildAccessEmailTemplate({
     '',
     recipientName ? `Olá ${recipientName},` : 'Olá,',
     introFinal,
+    aviso,
     '',
-    ctaUrl ? `Link para criar senha: ${ctaUrl}` : '',
+    ctaUrl ? `${ctaLabel}: ${ctaUrl}` : '',
   ]
     .filter(Boolean)
     .join('\n');

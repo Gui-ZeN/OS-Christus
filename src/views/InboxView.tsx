@@ -43,6 +43,7 @@ import { CampoDataDaEtapa, hojeEmFortaleza, limitesDaData, problemaNaDataDaEtapa
 import { ThirdPartyModal } from './inbox/ThirdPartyModal';
 import { TicketHistory } from './inbox/TicketHistory';
 import { mensagemDeErro } from '../utils/errorMessage';
+import { ApiError } from '../services/apiClient';
 import { motivoQueImpedeEtapa } from '../utils/statusChangeGuard';
 
 
@@ -53,6 +54,7 @@ import {
   type TicketDetailsFormState,
 } from './inbox/ticketForms';
 import { opcoesComOAtual, resolverClassificacao } from './inbox/classificacao';
+import { escolhaMudou, resolverVendorIds, terceirosDaOs, vendorIdsMudaram, type EscolhaDeTerceiros } from './terceiros/vinculo';
 
 
 
@@ -167,6 +169,15 @@ export function InboxView() {
   const [teams, setTeams] = useState<DirectoryTeam[]>([]);
   const [directoryUsers, setDirectoryUsers] = useState<DirectoryUser[]>([]);
   const [vendors, setVendors] = useState<DirectoryVendor[]>([]);
+  // Todos os terceiros, inativos incluídos: o terceiro inativo ligado pelo e-mail a uma
+  // OS antiga continua dela (auditor F2). `vendors` (só ativos) é o que a escolha mostra.
+  const [todosOsTerceiros, setTodosOsTerceiros] = useState<DirectoryVendor[]>([]);
+  // ⚠️ Só vira true com o diretório LIDO. Antes disso (ou se ele falhar) as equipes e os
+  // terceiros estão vazios, e gravar a partir deles desligava o terceiro da OS (F1).
+  const [diretorioCarregado, setDiretorioCarregado] = useState(false);
+  // A escolha de terceiros como ela foi MONTADA (da OS), para saber se a pessoa mexeu.
+  // Ref e não estado: só é lida ao enviar, e não precisa redesenhar nada.
+  const escolhaMontada = useRef<EscolhaDeTerceiros>({ ids: [], email: '', equipe: '' });
   const [involvedDirectorIds, setInvolvedDirectorIds] = useState<string[]>([]);
   const [sharedThirdPartyTags, setSharedThirdPartyTags] = useState<string[]>([]);
   const [thirdPartyTag, setThirdPartyTag] = useState('');
@@ -445,18 +456,15 @@ export function InboxView() {
     setWaterIssueDraft(Boolean(activeTicket.waterIssue));
     setTicketDetailsForm(createTicketDetailsFormState(activeTicket));
     setThirdPartyTag('');
-    if (activeTicket.assignedEmail) {
-      const assignedEmails = String(activeTicket.assignedEmail || '')
-        .split(',')
-        .map(item => item.trim().toLowerCase())
-        .filter(Boolean);
-      const matchedIds = vendors
-        .filter(vendor => assignedEmails.includes(String(vendor.email || '').trim().toLowerCase()))
-        .map(vendor => vendor.id);
-      setSelectedThirdPartyIds(matchedIds);
-    } else {
-      setSelectedThirdPartyIds([]);
-    }
+    // A mesma regra da ficha do terceiro (terceiros/vinculo.ts): `vendorIds` quando a
+    // OS tem, e o e-mail em `assignedEmail` só nas OS antigas.
+    const idsMontados = terceirosDaOs(activeTicket, vendors).map(vendor => vendor.id);
+    setSelectedThirdPartyIds(idsMontados);
+    escolhaMontada.current = {
+      ids: idsMontados,
+      email: activeTicket.assignedEmail || '',
+      equipe: activeTicket.assignedTeam || '',
+    };
     setThirdPartySelectDraftId('');
     // Nova OS começa colapsada também: mostra a decisão (Aceitar/Recusar) primeiro,
     // sem a parede de campos. Os campos aparecem ao expandir / ao aceitar.
@@ -509,12 +517,16 @@ export function InboxView() {
           setTeams((directory.teams || []).filter(team => team.active !== false));
           setDirectoryUsers(directory.users || []);
           setVendors((directory.vendors || []).filter(vendor => vendor.active !== false));
+          setTodosOsTerceiros(directory.vendors || []);
+          setDiretorioCarregado(true);
         }
       } catch {
         if (!cancelled) {
           setTeams([]);
           setDirectoryUsers([]);
           setVendors([]);
+          setTodosOsTerceiros([]);
+          setDiretorioCarregado(false);
         }
       }
     })();
@@ -523,6 +535,21 @@ export function InboxView() {
       cancelled = true;
     };
   }, []);
+
+  // A seleção de terceiros se monta ao abrir a OS, e a OS costuma abrir ANTES de o
+  // diretório responder: com a lista ainda vazia, a seleção nascia vazia e a próxima
+  // nota gravava `vendorIds: []` mesmo com o diretório no ar (auditor, controle do
+  // fluxo 3). Quando o diretório chega, a seleção é refeita pela regra única. A
+  // pessoa não consegue escolher terceiro antes disso: a escolha vem da mesma lista.
+  useEffect(() => {
+    if (!diretorioCarregado) return;
+    const idsMontados = terceirosDaOs(activeTicket, vendors).map(vendor => vendor.id);
+    setSelectedThirdPartyIds(idsMontados);
+    escolhaMontada.current = { ...escolhaMontada.current, ids: idsMontados };
+    // Só na chegada do diretório e na troca de OS. `vendors` muda também quando a
+    // triagem cadastra um terceiro, e aí refazer apagaria a escolha em curso.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [diretorioCarregado, activeTicket.id]);
 
   useEffect(() => {
     let cancelled = false;
@@ -596,11 +623,22 @@ export function InboxView() {
       .map(tag => normalizeForMatching(tag))
       .filter(Boolean);
 
+    // ⚠️ O servidor decide a duplicata pelo slug do nome (sem acento, sem caixa,
+    // separadores viram hífen); o 409 é casado aqui pela mesma chave.
+    const slugDoNome = (valor?: string) => normalizeForMatching(valor).replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+    const alvo = slugDoNome(name);
+    // ⚠️ Só pelo NOME atual. O id guarda o slug do nome de cadastro: "Acme" renomeado
+    // para "Outra Empresa" mantém o id `acme`, e casar pelo id selecionaria outra
+    // empresa para quem digitou "Acme" (seguranca, 02/12/2026).
+    const acharPeloNome = (lista: DirectoryVendor[]) => lista.find(item => slugDoNome(item.name) === alvo);
+
     try {
+      // Sem id = cadastro novo, e vazio vai como ausente: `email: ''` apagaria o
+      // e-mail de um terceiro que já existisse (02/12/2026).
       const response = await upsertVendor({
         name,
-        email: newThirdPartyEmail.trim(),
-        contact: newThirdPartyContact.trim(),
+        email: newThirdPartyEmail.trim() || undefined,
+        contact: newThirdPartyContact.trim() || undefined,
         tags,
         active: true,
       });
@@ -629,6 +667,30 @@ export function InboxView() {
       setNewThirdPartyTags([]);
       showToast('Terceiro cadastrado com sucesso.', 2500);
     } catch (error) {
+      // Nome já cadastrado: seleciona o existente em vez de falhar, sem mexer no que
+      // já estava selecionado.
+      if (error instanceof ApiError && error.status === 409) {
+        let existente = acharPeloNome(vendors);
+        if (!existente) {
+          try {
+            const ativos = (await fetchDirectory()).vendors.filter(vendor => vendor.active !== false);
+            setVendors(ativos);
+            existente = acharPeloNome(ativos);
+          } catch {
+            // Cai no aviso de erro abaixo, com a mensagem do servidor.
+          }
+        }
+        if (existente) {
+          const idExistente = existente.id;
+          setSelectedThirdPartyIds(current => (current.includes(idExistente) ? current : [...current, idExistente]));
+          setThirdPartySelectDraftId('');
+          showToast(
+            `${existente.name} já estava cadastrado e foi selecionado. O e-mail e o contato digitados não foram aplicados; edite em Terceiros se precisar.`,
+            6000
+          );
+          return;
+        }
+      }
       showToast(`Erro ao cadastrar terceiro: ${mensagemDeErro(error, 'falha inesperada.')}`, 3500);
     }
   };
@@ -688,6 +750,32 @@ export function InboxView() {
       .filter(Boolean);
     return Array.from(new Set([...selectedThirdPartyEmails, ...manualEmails])).join(', ');
   };
+  /**
+   * Os terceiros que a OS passa a guardar (`vendorIds`, 12/2026). `undefined` = não
+   * gravar o campo. A regra, com as três armadilhas já pagas, mora em
+   * `terceiros/vinculo.ts` (`resolverVendorIds`), onde tem teste.
+   */
+  const resolveVendorIds = () =>
+    resolverVendorIds({
+      ticket: activeTicket,
+      todos: todosOsTerceiros,
+      ativos: vendors,
+      selecionados: selectedThirdPartyIds,
+      equipeExterna: isExternalTeam,
+      diretorioCarregado,
+    });
+  /** Sem diretório, NADA sobre terceiro é gravado: nem `vendorIds` nem `assignedEmail`. */
+  const camposDoTerceiro = (): Pick<Ticket, 'assignedEmail' | 'vendorIds'> => {
+    if (!diretorioCarregado) return {};
+    const vendorIds = resolveVendorIds();
+    return {
+      assignedEmail: isExternalTeam ? resolveAssignedEmails() : '',
+      ...(vendorIds ? { vendorIds } : {}),
+    };
+  };
+  const escolhaAtual = (): EscolhaDeTerceiros => ({ ids: selectedThirdPartyIds, email: customEmail, equipe: techTeam });
+  const AVISO_SEM_DIRETORIO =
+    'Os terceiros e as equipes não carregaram. Recarregue a página antes de salvar, para não gravar a OS sem o terceiro dela.';
   const quickPanelCollapsed = !quickPanelExpanded;
   const thirdPartyTagOptions = useMemo(() => {
     return (Array.from(new Set(sharedThirdPartyTags.map(tag => String(tag || '').trim()).filter(Boolean))) as string[]).sort((a, b) =>
@@ -847,6 +935,11 @@ export function InboxView() {
 
   const handleSaveQuickPanel = async () => {
     if (!canManageStatus || isSending) return;
+    // O painel inteiro sai do diretório (equipes, terceiros): sem ele, travar e dizer.
+    if (!diretorioCarregado) {
+      showToast(AVISO_SEM_DIRETORIO, 6000);
+      return;
+    }
 
     /**
      * ⚠️ O TERCEIRO É OPCIONAL — decisão do dono, 25/08.
@@ -881,7 +974,14 @@ export function InboxView() {
       previousDirectorIds.length !== nextDirectorIds.length ||
       previousDirectorIds.some(id => !nextDirectorIds.includes(id));
 
-    if ((techTeam || '') !== (activeTicket.assignedTeam || '')) {
+    /**
+     * ⚠️ Equipe e terceiro só entram se a PESSOA mexeu neles (auditor, 03/12/2026).
+     * A escolha foi montada ao abrir a OS; o refresh traz a OS nova mas não refaz a
+     * escolha. Comparar a escolha velha com a OS nova "via mudança" que ninguém fez, e
+     * salvar só a urgência devolvia o terceiro que outro gestor tinha acabado de tirar.
+     */
+    const mexeuNaEscolha = escolhaMudou(escolhaAtual(), escolhaMontada.current);
+    if (mexeuNaEscolha && (techTeam || '') !== (activeTicket.assignedTeam || '')) {
       updates.assignedTeam = techTeam || '';
       changes.push('responsável técnico');
     }
@@ -903,9 +1003,15 @@ export function InboxView() {
       updates.location = nextLocation;
       changes.push(`detalhe do local: ${activeTicket.location || 'Não informado'} -> ${nextLocation || 'Não informado'}`);
     }
-    if (nextAssignedEmail !== (activeTicket.assignedEmail || '')) {
+    if (mexeuNaEscolha && nextAssignedEmail !== (activeTicket.assignedEmail || '')) {
       updates.assignedEmail = nextAssignedEmail;
       changes.push('e-mail do terceiro');
+    }
+    // Terceiro sem e-mail só muda aqui: o `assignedEmail` dele não mexe.
+    const nextVendorIds = mexeuNaEscolha ? resolveVendorIds() : undefined;
+    if (nextVendorIds && vendorIdsMudaram(nextVendorIds, activeTicket, todosOsTerceiros)) {
+      updates.vendorIds = nextVendorIds;
+      if (!('assignedEmail' in updates)) changes.push('terceiro escolhido');
     }
     if ((nextClassification.macroServiceId || '') !== (activeTicket.macroServiceId || '')) {
       updates.macroServiceId = nextClassification.macroServiceId;
@@ -950,6 +1056,7 @@ export function InboxView() {
       }, undefined);
       // updateTicket NÃO lança: devolve false e reverte o update otimista. Sem
       // checar isso, o toast de sucesso apareceria mesmo com o PATCH falhando.
+      if (persisted) escolhaMontada.current = escolhaAtual();
       showToast(
         persisted
           ? 'Painel da OS atualizado.'
@@ -963,6 +1070,11 @@ export function InboxView() {
 
   const handleAcceptTicket = async () => {
     if (isSending) return;
+    // Aceitar grava a equipe e o terceiro: sem o diretório, eles sairiam vazios.
+    if (!diretorioCarregado) {
+      showToast(AVISO_SEM_DIRETORIO, 6000);
+      return;
+    }
 
     if (!techTeam) {
       showToast('Defina a equipe responsável antes de aceitar a OS.', 3000);
@@ -988,7 +1100,6 @@ export function InboxView() {
       : techTeam;
     // Aceitar a OS no painel já é o ato de triagem — o motivo é opcional aqui.
     const statusReason = statusTransitionReason.trim();
-    const nextAssignedEmail = isExternalTeam ? resolveAssignedEmails() : '';
     const nextClassification = resolveClassificationSelection();
     const nextSector = ticketDetailsForm.sector.trim() || activeTicket.sector || 'Email';
     const nextLocation = ticketDetailsForm.location.trim() || activeTicket.location || '';
@@ -1002,7 +1113,7 @@ export function InboxView() {
         ...(responsavel ? { responsible: responsavel } : {}),
         priority: ticketPriority,
         assignedTeam: techTeam,
-        assignedEmail: nextAssignedEmail,
+        ...camposDoTerceiro(),
         sector: nextSector,
         location: nextLocation,
         macroServiceId: nextClassification.macroServiceId,
@@ -1058,6 +1169,7 @@ export function InboxView() {
         showToast('A OS não foi aceita — verifique a conexão e tente de novo.', 5000);
         return;
       }
+      escolhaMontada.current = escolhaAtual();
       setStatusDraft(TICKET_STATUS.WAITING_TECH_OPINION);
       voltarDataParaHoje();
       showToast('Triagem concluída e OS aceita.', 2500);
@@ -1217,7 +1329,10 @@ export function InboxView() {
             status: newStatus,
             priority: ticketPriority || activeTicket.priority,
             assignedTeam: techTeam || activeTicket.assignedTeam || '',
-            assignedEmail: isExternalTeam ? resolveAssignedEmails() : '',
+            // Nota/resposta segue mesmo sem diretório, mas sem tocar no terceiro (F1),
+            // e só grava terceiro se a PESSOA mexeu na escolha: senão regravaria a
+            // escolha montada ao abrir e desfaria o que outro gestor gravou depois.
+            ...(escolhaMudou(escolhaAtual(), escolhaMontada.current) ? camposDoTerceiro() : {}),
             // Persiste a seleção viva de diretores. O roteamento por diretoria saiu
             // com a etapa de aprovação; a lista continua porque a Diretoria segue
             // recebendo mensagem — só não decide mais etapa.
@@ -1241,6 +1356,7 @@ export function InboxView() {
             showToast('Não foi possível salvar a atualização — verifique a conexão e tente de novo. Seu texto foi mantido.', 5000);
             return;
           }
+          escolhaMontada.current = escolhaAtual();
           if (newStatus !== activeTicket.status) voltarDataParaHoje();
 
           /*

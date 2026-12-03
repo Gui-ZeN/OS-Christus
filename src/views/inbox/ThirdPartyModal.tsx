@@ -201,7 +201,7 @@ export function ThirdPartyModal(props: ThirdPartyModalProps) {
               />
               {thirdPartyTagOptions.length === 0 ? (
                 <div className="w-full rounded-sm border border-roman-border bg-roman-surface px-3 py-2 text-sm text-roman-text-sub">
-                  Cadastre tags em Configurações para selecionar aqui.
+                  Cadastre tags em Terceiros para selecionar aqui.
                 </div>
               ) : (
                 <div className="flex flex-wrap gap-2">

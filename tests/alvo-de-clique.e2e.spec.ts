@@ -47,11 +47,32 @@ const SONDA = `(() => {
 
 type Alvo = { largura: number; altura: number; menor: number; texto: string };
 
-for (const tela of ['Hoje', 'Caixa de Entrada', 'Gestão de OS', 'Configurações', 'Auditoria']) {
+// "Tela › botão": o botão entra quando um controle só existe depois de clicá-lo.
+// Terceiros (12/2026): as abas viraram o modo "Editar especialidades" e a ficha de
+// cadastro ("Novo terceiro"); os dois são medidos, como as duas abas eram.
+for (const tela of ['Hoje', 'Caixa de Entrada', 'Gestão de OS', 'Configurações', 'Terceiros', 'Terceiros › Editar especialidades', 'Terceiros › Novo terceiro', 'Auditoria']) {
   test(`os controles de ${tela} têm ao menos ${MINIMO}px`, async ({ page }) => {
+    const [titulo, aba] = tela.split(' › ');
     await loginWithPassword(page, loginEmail, loginPassword);
-    await page.getByTitle(tela, { exact: true }).click();
+    await page.getByTitle(titulo, { exact: true }).click();
     await page.waitForTimeout(1200);
+    if (aba) {
+      // `first()`: com a lista vazia, "Novo terceiro" aparece também no aviso de vazio.
+      await page.locator('main').getByRole('button', { name: aba, exact: true }).first().click();
+    }
+    if (aba === 'Editar especialidades') {
+      // O "×" de tirar especialidade só existe com especialidade cadastrada, e o seed
+      // não cria nenhuma: sem isto o modo seria medido sem o controle que motivou
+      // medi-lo (5,9×16 px na versão antiga).
+      if ((await page.getByRole('button', { name: /^Tirar a especialidade / }).count()) === 0) {
+        await page.getByLabel('Especialidade nova').fill('Alvo E2E');
+        await page.getByLabel('Especialidade nova').press('Enter');
+      }
+      await expect(page.getByRole('button', { name: /^Tirar a especialidade / }).first()).toBeVisible();
+    }
+    if (aba === 'Novo terceiro') {
+      await expect(page.getByRole('button', { name: 'Cadastrar terceiro' })).toBeVisible();
+    }
 
     /**
      * Desligar animação ANTES de medir não é detalhe: é a diferença entre medir o

@@ -27,3 +27,6 @@ coverage-rotas/
 reports/
 .stryker-tmp/
 graphify-out/
+
+# Prints das revisões (gerados pelos agentes; 11 MB de PNG, repositório público)
+.impeccable/review/

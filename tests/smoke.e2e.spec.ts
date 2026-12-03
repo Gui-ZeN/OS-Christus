@@ -13,6 +13,9 @@ test('login e navegação principal do Admin', async ({ page }) => {
   await page.getByTitle('Configurações').click();
   await expect(page.getByRole('heading', { name: 'Estrutura e governança' })).toBeVisible();
 
+  await page.getByTitle('Terceiros', { exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Terceiros', exact: true })).toBeVisible();
+
   await page.getByTitle('Indicadores').click();
   await expect(page.getByRole('heading', { name: 'Painel Executivo' })).toBeVisible();
 });

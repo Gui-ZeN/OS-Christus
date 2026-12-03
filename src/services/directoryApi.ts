@@ -37,6 +37,7 @@ export interface DirectoryVendor {
 
 interface UserMutationResponse {
   ok: boolean;
+  id?: string;
   authUid?: string | null;
   passwordEmailSent?: boolean;
   passwordEmailError?: string | null;
@@ -76,29 +77,27 @@ export async function fetchUsers() {
   return json.users as DirectoryUser[];
 }
 
-export async function createUser(
-  user: DirectoryUser,
-  password?: string
-): Promise<UserMutationResponse> {
+// O Admin não define senha de ninguém (12/2026): a pessoa cria a dela com o código
+// de acesso que chega por e-mail.
+export async function createUser(user: DirectoryUser): Promise<UserMutationResponse> {
   const headers = await getAuthenticatedActorHeaders();
   const response = await fetch('/api/users', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...headers, ...getActorHeaders() },
-    body: JSON.stringify({ user, password }),
+    body: JSON.stringify({ user }),
   });
   return expectApiJson<UserMutationResponse>(response, 'Falha ao criar usuário.');
 }
 
 export async function updateUser(
   id: string,
-  updates: Partial<DirectoryUser>,
-  password?: string
+  updates: Partial<DirectoryUser>
 ): Promise<UserMutationResponse> {
   const headers = await getAuthenticatedActorHeaders();
   const response = await fetch('/api/users', {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json', ...headers, ...getActorHeaders() },
-    body: JSON.stringify({ id, updates, password }),
+    body: JSON.stringify({ id, updates }),
   });
   return expectApiJson<UserMutationResponse>(response, 'Falha ao atualizar usuário.');
 }

@@ -1,5 +1,5 @@
 ﻿import React, { useEffect, useMemo, useState } from 'react';
-import { AlertCircle, Boxes, CheckCircle, Database, Loader2, Mail, MapPinned, Plus, RefreshCw, ShieldCheck, Trash2, TriangleAlert, Users, Wrench } from 'lucide-react';
+import { Boxes, CheckCircle, Database, Loader2, Mail, MapPinned, Plus, RefreshCw, ShieldCheck, Trash2, TriangleAlert, Users, Wrench } from 'lucide-react';
 import {
   runAttachmentSecurityMigration,
   runFirestoreLegacyBackfill,
@@ -34,7 +34,7 @@ import {
   tituloDoModal,
   type EntidadeDeCatalogo,
 } from './configuracoes/modalDeCatalogo';
-import { DirectoryVendor, fetchDirectory, upsertVendor } from '../services/directoryApi';
+import { FeedbackBanner } from './configuracoes/FeedbackBanner';
 import { mensagemDeErro } from '../utils/errorMessage';
 type SettingsSection = 'access' | 'territory' | 'catalog' | 'templates' | 'priorities' | 'integrations';
 
@@ -263,7 +263,7 @@ const SECTION_META: Record<
   catalog: {
     eyebrow: 'Base operacional',
     title: 'Catálogo técnico',
-    description: 'Mantenha serviços, materiais, terceiros e tags usados na classificação, orçamento e execução.',
+    description: 'Mantenha serviços e materiais usados na classificação, orçamento e execução.',
     navLabel: 'Catálogo Técnico',
     accent: 'from-orange-100 via-white to-amber-50',
     icon: Boxes,
@@ -327,32 +327,8 @@ function IntegrationStatusCard({
   );
 }
 
-function FeedbackBanner({
-  tone,
-  children,
-}: {
-  tone: 'success' | 'error' | 'info';
-  children: React.ReactNode;
-}) {
-  const palette =
-    tone === 'success'
-      ? 'border-roman-success/35 bg-roman-success/12 text-roman-success'
-      : tone === 'error'
-        ? 'border-roman-danger/35 bg-roman-danger/12 text-roman-danger'
-        : 'border-roman-border bg-roman-bg text-roman-text-sub';
-
-  const Icon = tone === 'success' ? CheckCircle : tone === 'error' ? AlertCircle : Database;
-
-  return (
-    <div className={`flex items-start gap-3 rounded-xl border px-4 py-3 text-sm ${palette}`}>
-      <Icon size={16} className="mt-0.5 shrink-0" />
-      <div>{children}</div>
-    </div>
-  );
-}
-
 export function SettingsView() {
-  const { currentUser } = useApp();
+  const { currentUser, navigateTo } = useApp();
   const isGestor = currentUser?.role === 'Gestor';
   const canAccess = currentUser?.role === 'Admin' || isGestor;
   const canEditSettings = canAccess;
@@ -387,16 +363,10 @@ export function SettingsView() {
   const [macroServices, setMacroServices] = useState<CatalogMacroService[]>([]);
   const [serviceCatalog, setServiceCatalog] = useState<CatalogServiceItem[]>([]);
   const [materials, setMaterials] = useState<CatalogMaterial[]>([]);
-  const [directoryVendors, setDirectoryVendors] = useState<DirectoryVendor[]>([]);
-  const [vendorsLoading, setVendorsLoading] = useState(false);
-  const [vendorSaving, setVendorSaving] = useState(false);
-  const [catalogSubSection, setCatalogSubSection] = useState<'catalog' | 'third-parties' | 'tags' | 'authorizers'>('catalog');
+  const [catalogSubSection, setCatalogSubSection] = useState<'catalog' | 'third-parties' | 'authorizers'>('catalog');
   const [authorizerEmails, setAuthorizerEmails] = useState<string[]>([]);
   const [authorizerDraft, setAuthorizerDraft] = useState('');
   const [authorizerError, setAuthorizerError] = useState<string | null>(null);
-  const [vendorDraft, setVendorDraft] = useState({ id: '', name: '', email: '', contact: '', tags: [] as string[] });
-  const [thirdPartyTags, setThirdPartyTags] = useState<string[]>([]);
-  const [tagDraft, setTagDraft] = useState('');
   const [regionDraft, setRegionDraft] = useState({ id: '', code: '', name: '', group: 'operacao' });
   // `aliases` é editado como texto separado por vírgula; vira array no save.
   const [siteDraft, setSiteDraft] = useState({ id: '', code: '', name: '', regionId: '', aliases: '' });
@@ -432,11 +402,6 @@ export function SettingsView() {
         const remoteTemplates = remote.emailTemplates?.length ? remote.emailTemplates : DEFAULT_EMAIL_TEMPLATES;
         setEmailTemplatesCatalog(remoteTemplates);
         setTemplate(remote.emailTemplate || remoteTemplates[0] || DEFAULT_TEMPLATE);
-        setThirdPartyTags(
-          Array.isArray(remote.thirdPartyTags?.tags)
-            ? remote.thirdPartyTags!.tags.map(tag => String(tag || '').trim()).filter(Boolean)
-            : []
-        );
         setAuthorizerEmails(
           Array.isArray(remote.authorizers?.emails)
             ? remote.authorizers!.emails.map(item => String(item || '').trim()).filter(Boolean)
@@ -446,7 +411,6 @@ export function SettingsView() {
         if (cancelled) return;
         setEmailTemplatesCatalog(DEFAULT_EMAIL_TEMPLATES);
         setTemplate(DEFAULT_EMAIL_TEMPLATES[0] || DEFAULT_TEMPLATE);
-        setThirdPartyTags([]);
       } finally {
         if (!cancelled) {
           setLoading(false);
@@ -495,19 +459,6 @@ export function SettingsView() {
     }
   };
 
-  const loadVendors = async () => {
-    setVendorsLoading(true);
-    try {
-      const directory = await fetchDirectory();
-      const ordered = [...(directory.vendors || [])].sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
-      setDirectoryVendors(ordered);
-    } catch (error) {
-      setCatalogError(mensagemDeErro(error, 'Falha ao carregar terceiros.'));
-    } finally {
-      setVendorsLoading(false);
-    }
-  };
-
   useEffect(() => {
     if (section !== 'integrations') return;
     void loadIntegrations();
@@ -519,9 +470,6 @@ export function SettingsView() {
       setCatalogSubSection('catalog');
     }
     void loadCatalog();
-    if (section === 'catalog') {
-      void loadVendors();
-    }
   }, [section]);
 
   const handleSaveTemplate = async () => {
@@ -816,52 +764,6 @@ export function SettingsView() {
     }
   };
 
-  const handleSaveVendor = async () => {
-    const name = vendorDraft.name.trim();
-    if (!name) {
-      setCatalogError('Informe o nome do terceiro.');
-      return;
-    }
-
-    const allowedTags = new Set(thirdPartyTags.map(tag => tag.toLowerCase()));
-    const tags = vendorDraft.tags
-      .map(tag => tag.trim())
-      .filter(Boolean)
-      .filter((tag, index, self) => self.findIndex(item => item.toLowerCase() === tag.toLowerCase()) === index)
-      .filter(tag => allowedTags.has(tag.toLowerCase()));
-
-    setVendorSaving(true);
-    setCatalogError(null);
-    try {
-      await upsertVendor({
-        id: vendorDraft.id || undefined,
-        name,
-        email: vendorDraft.email.trim() || undefined,
-        contact: vendorDraft.contact.trim() || undefined,
-        tags,
-        active: true,
-      });
-      await loadVendors();
-      setVendorDraft({ id: '', name: '', email: '', contact: '', tags: [] });
-      setCatalogSaved('Terceiro salvo.');
-      setTimeout(() => setCatalogSaved(null), 3000);
-    } catch (error) {
-      setCatalogError(mensagemDeErro(error, 'Falha ao salvar terceiro.'));
-    } finally {
-      setVendorSaving(false);
-    }
-  };
-
-  const persistThirdPartyTags = async (nextTags: string[]) => {
-    const sanitized = Array.from(new Set(nextTags.map(tag => String(tag || '').trim()).filter(Boolean)));
-    setThirdPartyTags(sanitized);
-    try {
-      await saveSettings('thirdPartyTags', { tags: sanitized });
-    } catch {
-      // Mantém estado local em caso de falha temporária.
-    }
-  };
-
   const persistAuthorizers = async (lista: string[]) => {
     const limpa = Array.from(new Set(lista.map(item => item.trim().toLowerCase()).filter(Boolean)));
     setAuthorizerEmails(limpa);
@@ -898,47 +800,6 @@ export function SettingsView() {
       await persistAuthorizers(authorizerEmails.filter(item => item !== email));
     } catch {
       setAuthorizerError('Não foi possível remover.');
-    }
-  };
-
-  const handleAddSharedTag = async () => {
-    const normalized = tagDraft.trim();
-    if (!normalized) return;
-    await persistThirdPartyTags([...thirdPartyTags, normalized]);
-    setTagDraft('');
-    setCatalogSaved('Tag de terceiro salva.');
-    setTimeout(() => setCatalogSaved(null), 3000);
-  };
-
-  const handleRemoveSharedTag = async (tag: string) => {
-    const normalized = String(tag || '').trim().toLowerCase();
-    setCatalogError(null);
-    try {
-      await persistThirdPartyTags(thirdPartyTags.filter(item => item.toLowerCase() !== normalized));
-      const impactedVendors = directoryVendors.filter(vendor => (vendor.tags || []).some(item => item.toLowerCase() === normalized));
-      if (impactedVendors.length > 0) {
-        await Promise.all(
-          impactedVendors.map(vendor =>
-            upsertVendor({
-              id: vendor.id,
-              name: vendor.name,
-              email: vendor.email || undefined,
-              contact: vendor.contact || undefined,
-              tags: (vendor.tags || []).filter(item => item.toLowerCase() !== normalized),
-              active: vendor.active !== false,
-            })
-          )
-        );
-        await loadVendors();
-        setVendorDraft(current => ({
-          ...current,
-          tags: current.tags.filter(item => item.toLowerCase() !== normalized),
-        }));
-      }
-      setCatalogSaved('Tag de terceiro removida.');
-      setTimeout(() => setCatalogSaved(null), 3000);
-    } catch (error) {
-      setCatalogError(mensagemDeErro(error, 'Falha ao remover a tag de terceiro.'));
     }
   };
 
@@ -1382,7 +1243,6 @@ export function SettingsView() {
                       {([
                         ['catalog', 'Catálogo'],
                         ['third-parties', 'Terceiros'],
-                        ['tags', 'Tags compartilhadas'],
                         ['authorizers', 'Quem autoriza'],
                       ] as const).map(([key, label]) => (
                         <button
@@ -1400,7 +1260,22 @@ export function SettingsView() {
                       ))}
                     </div>
 
-                    {catalogLoading ? (
+                    {catalogSubSection === 'third-parties' ? (
+                      // Aviso de mudança de endereço: fica por um release e sai (12/2026).
+                      <section className="rounded-xl border border-roman-border bg-roman-bg p-4">
+                        <h3 className="font-serif text-lg text-roman-text-main">Terceiros mudou de lugar</h3>
+                        <p className="text-xs text-roman-text-sub mt-1">
+                          O cadastro de terceiros e as tags de especialidade agora têm tela própria na barra lateral.
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => navigateTo('terceiros')}
+                          className="mt-4 inline-flex items-center justify-center gap-2 rounded-xl bg-roman-sidebar px-4 py-2 text-sm font-medium text-white hover:text-roman-on-primary hover:bg-roman-primary-hover"
+                        >
+                          Abrir Terceiros
+                        </button>
+                      </section>
+                    ) : catalogLoading ? (
                       <div className="py-12 text-center text-roman-text-sub flex items-center justify-center gap-3">
                         <Loader2 size={16} className="animate-spin" />
                         Carregando catálogo...
@@ -1616,206 +1491,6 @@ export function SettingsView() {
                         </div>
                         )}
 
-                        {catalogSubSection === 'third-parties' && (
-                        <section className="rounded-xl border border-roman-border bg-roman-bg p-4">
-                          <div className="flex items-center justify-between gap-4 mb-4">
-                            <div>
-                              <h3 className="font-serif text-lg text-roman-text-main">Terceiros e especialidades</h3>
-                              <p className="text-xs text-roman-text-sub mt-1">
-                                Cadastro central para o campo Responsável Técnico (Terceiro), com tags como Gesso, Elétrica e Hidráulica.
-                              </p>
-                            </div>
-                            <div className="text-xs text-roman-text-sub">{directoryVendors.length} terceiro(s)</div>
-                          </div>
-
-                          <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)] gap-4">
-                            <div className="rounded-xl border border-roman-border bg-roman-surface p-3">
-                              {vendorsLoading ? (
-                                <div className="py-8 text-center text-sm text-roman-text-sub flex items-center justify-center gap-2">
-                                  <Loader2 size={14} className="animate-spin" />
-                                  Carregando terceiros...
-                                </div>
-                              ) : directoryVendors.length === 0 ? (
-                                <div className="py-8 text-center text-sm text-roman-text-sub">Nenhum terceiro cadastrado.</div>
-                              ) : (
-                                <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
-                                  {directoryVendors.map(vendor => (
-                                    <div key={vendor.id} className="rounded-xl border border-roman-border bg-roman-bg p-3">
-                                      <div className="flex items-start justify-between gap-2">
-                                        <div className="min-w-0">
-                                          <div className="text-sm font-medium text-roman-text-main truncate">{vendor.name}</div>
-                                          <div className="text-[11px] text-roman-text-sub truncate">{vendor.email || 'Sem e-mail'}</div>
-                                          <div className="text-[11px] text-roman-text-sub truncate">{vendor.contact || 'Sem contato'}</div>
-                                        </div>
-                                        <button
-                                          type="button"
-                                          onClick={() =>
-                                            setVendorDraft({
-                                              id: vendor.id,
-                                              name: vendor.name || '',
-                                              email: vendor.email || '',
-                                              contact: vendor.contact || '',
-                                              tags: (vendor.tags || []).filter(Boolean),
-                                            })
-                                          }
-                                          className="inline-flex min-h-6 items-center text-xs font-medium text-roman-primary hover:underline"
-                                        >
-                                          Editar
-                                        </button>
-                                      </div>
-                                      <div className="mt-2 flex flex-wrap gap-1.5">
-                                        {(vendor.tags || []).length > 0 ? (
-                                          (vendor.tags || []).map(tag => (
-                                            <span key={`${vendor.id}-${tag}`} className="rounded-full border border-roman-primary/30 bg-roman-primary/10 px-2 py-0.5 text-[11px] text-roman-primary">
-                                              {tag}
-                                            </span>
-                                          ))
-                                        ) : (
-                                          <span className="text-[11px] text-roman-text-sub">Sem tags</span>
-                                        )}
-                                      </div>
-                                    </div>
-                                  ))}
-                                </div>
-                              )}
-                            </div>
-
-                            <div className="rounded-xl border border-roman-border bg-roman-surface p-3 space-y-3">
-                              <div className="text-[11px] uppercase tracking-[0.24em] text-roman-text-sub">
-                                {vendorDraft.id ? 'Editar terceiro' : 'Novo terceiro'}
-                              </div>
-                              <input
-                                type="text"
-                                value={vendorDraft.name}
-                                onChange={event => setVendorDraft(current => ({ ...current, name: event.target.value }))}
-                                placeholder="Nome do terceiro"
-                                className="w-full rounded-xl border border-roman-border bg-roman-surface px-3 py-2 text-sm font-medium text-roman-text-main outline-none focus:border-roman-primary"
-                              />
-                              <input
-                                type="email"
-                                value={vendorDraft.email}
-                                onChange={event => setVendorDraft(current => ({ ...current, email: event.target.value }))}
-                                placeholder="terceiro@email.com"
-                                className="w-full rounded-xl border border-roman-border bg-roman-surface px-3 py-2 text-sm font-medium text-roman-text-main outline-none focus:border-roman-primary"
-                              />
-                              <input
-                                type="text"
-                                value={vendorDraft.contact}
-                                onChange={event => setVendorDraft(current => ({ ...current, contact: event.target.value }))}
-                                placeholder="Contato (telefone/WhatsApp)"
-                                className="w-full rounded-xl border border-roman-border bg-roman-surface px-3 py-2 text-sm font-medium text-roman-text-main outline-none focus:border-roman-primary"
-                              />
-                              <div>
-                                <div className="mb-1 block text-[11px] font-serif uppercase tracking-widest text-roman-text-sub">Tags compartilhadas</div>
-                                {thirdPartyTags.length === 0 ? (
-                                  <div className="w-full rounded-xl border border-roman-border bg-roman-surface px-3 py-2 text-sm text-roman-text-sub">
-                                    Cadastre tags na aba "Tags compartilhadas" para selecionar aqui.
-                                  </div>
-                                ) : (
-                                  <div className="flex flex-wrap gap-2">
-                                    {thirdPartyTags.map(tag => {
-                                      const selected = vendorDraft.tags.some(item => item.toLowerCase() === tag.toLowerCase());
-                                      return (
-                                        <button
-                                          key={`preset-tag-${tag}`}
-                                          type="button"
-                                          onClick={() =>
-                                            setVendorDraft(prev => ({
-                                              ...prev,
-                                              tags: selected
-                                                ? prev.tags.filter(item => item.toLowerCase() !== tag.toLowerCase())
-                                                : [...prev.tags, tag],
-                                            }))
-                                          }
-                                          className={`rounded-sm border px-2.5 py-1 text-xs transition-colors ${
-                                            selected
-                                              ? 'border-roman-primary bg-roman-primary text-roman-on-primary'
-                                              : 'border-roman-border bg-roman-surface text-roman-text-main hover:border-roman-primary'
-                                          }`}
-                                        >
-                                          {tag}
-                                        </button>
-                                      );
-                                    })}
-                                  </div>
-                                )}
-                              </div>
-                              <div className="flex items-center gap-2">
-                                <button
-                                  type="button"
-                                  onClick={() => void handleSaveVendor()}
-                                  disabled={vendorSaving}
-                                  className="inline-flex items-center justify-center gap-2 rounded-xl bg-roman-sidebar px-4 py-2 text-sm font-medium text-white hover:text-roman-on-primary hover:bg-roman-primary-hover disabled:cursor-not-allowed disabled:opacity-60"
-                                >
-                                  {vendorSaving ? <Loader2 size={14} className="animate-spin" /> : null}
-                                  {vendorSaving ? 'Salvando...' : vendorDraft.id ? 'Salvar terceiro' : 'Cadastrar terceiro'}
-                                </button>
-                                {vendorDraft.id && (
-                                  <button
-                                    type="button"
-                                    onClick={() => setVendorDraft({ id: '', name: '', email: '', contact: '', tags: [] })}
-                                    className="inline-flex items-center justify-center rounded-xl border border-roman-border px-4 py-2 text-sm font-medium text-roman-text-main hover:bg-roman-bg"
-                                  >
-                                    Limpar
-                                  </button>
-                                )}
-                              </div>
-                            </div>
-                          </div>
-                        </section>
-                        )}
-
-                        {catalogSubSection === 'tags' && (
-                        <section className="rounded-xl border border-roman-border bg-roman-bg p-4">
-                          <div className="flex items-center justify-between gap-4 mb-4">
-                            <div>
-                              <h3 className="font-serif text-lg text-roman-text-main">Tags compartilhadas de terceiros</h3>
-                              <p className="text-xs text-roman-text-sub mt-1">
-                                Padronize especialidades disponíveis para seleção (ex: Gesso, Elétrica, Hidráulica).
-                              </p>
-                            </div>
-                            <div className="text-xs text-roman-text-sub">{thirdPartyTags.length} tag(s)</div>
-                          </div>
-
-                          <div className="rounded-xl border border-roman-border bg-roman-surface p-3">
-                            <div className="flex flex-wrap gap-2">
-                              {thirdPartyTags.length === 0 && (
-                                <span className="text-sm text-roman-text-sub">Nenhuma tag cadastrada.</span>
-                              )}
-                              {thirdPartyTags.map(tag => (
-                                <span key={tag} className="inline-flex items-center gap-1.5 rounded-full border border-roman-primary/30 bg-roman-primary/10 px-2.5 py-1 text-xs text-roman-primary">
-                                  {tag}
-                                  <button
-                                    type="button"
-                                    onClick={() => void handleRemoveSharedTag(tag)}
-                                    className="text-roman-primary hover:opacity-70"
-                                    aria-label={`Remover tag ${tag}`}
-                                  >
-                                    ×
-                                  </button>
-                                </span>
-                              ))}
-                            </div>
-                          </div>
-
-                          <div className="mt-4 flex flex-col gap-3 md:flex-row">
-                            <input
-                              type="text"
-                              value={tagDraft}
-                              onChange={event => setTagDraft(event.target.value)}
-                              placeholder="Nova tag de especialidade"
-                              className="w-full rounded-xl border border-roman-border bg-roman-surface px-3 py-2 text-sm font-medium text-roman-text-main outline-none focus:border-roman-primary"
-                            />
-                            <button
-                              type="button"
-                              onClick={() => void handleAddSharedTag()}
-                              className="inline-flex items-center justify-center gap-2 rounded-xl bg-roman-sidebar px-4 py-2 text-sm font-medium text-white hover:text-roman-on-primary hover:bg-roman-primary-hover"
-                            >
-                              Salvar tag
-                            </button>
-                          </div>
-                        </section>
-                        )}
                         {catalogSubSection === 'authorizers' && (
                         <section className="rounded-xl border border-roman-border bg-roman-bg p-4">
                           <div className="mb-4 flex items-center justify-between gap-4">

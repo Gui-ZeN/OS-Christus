@@ -17,7 +17,7 @@ export type {
   SuspensionReason,
 };
 
-export type ViewState = 'avaliar' | 'revisao-semanal' | 'confirmar-visita' | 'landing' | 'login' | 'password-reset' | 'home' | 'today' | 'inbox' | 'os-board' | 'users' | 'kpi' | 'settings' | 'tracking' | 'public-form' | 'finance' | 'email-health' | 'audit-logs';
+export type ViewState = 'avaliar' | 'revisao-semanal' | 'confirmar-visita' | 'landing' | 'login' | 'home' | 'today' | 'inbox' | 'os-board' | 'users' | 'kpi' | 'settings' | 'terceiros' | 'tracking' | 'public-form' | 'finance' | 'email-health' | 'audit-logs';
 
 /**
  * Filtros do quadro de Gestão. Vivem no contexto (e não em `useState` da view)
@@ -389,6 +389,12 @@ export interface Ticket {
   sede: string;
   assignedTeam?: string;
   assignedEmail?: string;
+  /**
+   * Os terceiros escolhidos na triagem (ids da coleção `vendors`, 12/2026).
+   * Ausente = OS antiga, ligada pelo e-mail em `assignedEmail`; `[]` = sem terceiro.
+   * A regra de leitura mora em `views/terceiros/vinculo.ts`, e só lá.
+   */
+  vendorIds?: string[];
   /**
    * Quem responde por esta OS não parar.
    *

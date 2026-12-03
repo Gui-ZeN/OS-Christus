@@ -1,8 +1,6 @@
 import {
   GoogleAuthProvider,
   onAuthStateChanged,
-  confirmPasswordReset,
-  verifyPasswordResetCode,
   signInWithPopup,
   signInWithEmailAndPassword,
   signOut,
@@ -25,7 +23,7 @@ function mapFirebaseAuthError(error: unknown) {
       return 'Nenhuma conta foi encontrada com esse e-mail.';
     case 'auth/wrong-password':
     case 'auth/invalid-credential':
-      return 'E-mail ou senha incorretos. Tente novamente.';
+      return 'E-mail, senha ou código incorretos. Se é seu primeiro acesso, use o código que chegou por e-mail.';
     case 'auth/too-many-requests':
       return 'Muitas tentativas de acesso em sequencia. Aguarde alguns minutos e tente novamente.';
     case 'auth/popup-closed-by-user':
@@ -43,33 +41,15 @@ function mapFirebaseAuthError(error: unknown) {
   }
 }
 
-export async function verifyPasswordResetActionCode(oobCode: string) {
-  const auth = await getFirebaseClientAuth();
-  if (!auth) {
-    throw new UserFacingError('Redefinição de senha indisponível neste ambiente.');
-  }
-  try {
-    return await verifyPasswordResetCode(auth, oobCode);
-  } catch {
-    throw new UserFacingError('Link de redefinição inválido ou expirado. Solicite um novo e-mail de senha.');
-  }
-}
+/**
+ * O Firebase recusou a CREDENCIAL (não a rede, não o limite de tentativas). Só neste
+ * caso o login tenta o que foi digitado como código de acesso: em erro de rede, a
+ * senha certa iria para a nossa API e a pessoa leria "código inválido" (auditoria
+ * de 02/12/2026).
+ */
+export class ErroDeCredencial extends UserFacingError {}
 
-export async function confirmPasswordResetWithCode(oobCode: string, password: string) {
-  const auth = await getFirebaseClientAuth();
-  if (!auth) {
-    throw new UserFacingError('Redefinição de senha indisponível neste ambiente.');
-  }
-  try {
-    await confirmPasswordReset(auth, oobCode, password);
-  } catch (error) {
-    const code = typeof error === 'object' && error && 'code' in error ? String((error as { code?: unknown }).code || '') : '';
-    if (code === 'auth/weak-password') {
-      throw new UserFacingError('Use uma senha mais forte, com pelo menos 6 caracteres.');
-    }
-    throw new UserFacingError(mapFirebaseAuthError(error) || 'Não foi possível redefinir a senha. Solicite um novo link e tente novamente.');
-  }
-}
+const CODIGOS_DE_CREDENCIAL = new Set(['auth/invalid-credential', 'auth/wrong-password', 'auth/user-not-found', 'auth/invalid-login-credentials']);
 
 export async function loginWithEmailPassword(email: string, password: string) {
   const auth = await getFirebaseClientAuth();
@@ -79,6 +59,10 @@ export async function loginWithEmailPassword(email: string, password: string) {
   try {
     return await signInWithEmailAndPassword(auth, email, password);
   } catch (error) {
+    const code = typeof error === 'object' && error && 'code' in error ? String((error as { code?: unknown }).code || '') : '';
+    if (CODIGOS_DE_CREDENCIAL.has(code)) {
+      throw new ErroDeCredencial(mapFirebaseAuthError(error) || 'E-mail, senha ou código incorretos.');
+    }
     throw new UserFacingError(mapFirebaseAuthError(error) || 'Nao foi possivel concluir o login agora. Tente novamente em instantes.');
   }
 }

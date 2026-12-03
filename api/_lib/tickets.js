@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { FieldPath, Timestamp } from 'firebase-admin/firestore';
+import { HttpError } from './http.js';
 
 export const TICKET_HISTORY_SUBCOLLECTION = 'historyEntries';
 
@@ -63,8 +64,34 @@ function normalizeAttachmentForStorage(item) {
   };
 }
 
+/**
+ * OS → TERCEIROS ESCOLHIDOS (12/2026). Ausente = OS antiga (vale o e-mail exato em
+ * `assignedEmail`); `[]` = sem terceiro; lista = ids da coleção `vendors`, no mesmo
+ * formato que a edição do cadastro aceita (api/users.js).
+ *
+ * Tipo ou formato errado é 400, não "conserto": adivinhar o que uma string solta ou
+ * um nome queria dizer esconderia o defeito de quem mandou e gravaria vínculo errado.
+ * Repetição só cai (não muda o significado). Não confere se o id existe em `vendors`:
+ * o terceiro pode ser apagado depois e a OS continua dizendo quem foi escolhido.
+ *
+ * ⚠️ NÃO é campo de acesso: não entra em `canUserAccessTicket` nem nos filtros de
+ * escopo. Ter o próprio id aqui não abre OS para ninguém.
+ */
+const VENDOR_ID_PATTERN = /^[a-z0-9-]{1,120}$/;
+const MAX_VENDOR_IDS = 20;
+
+function normalizeVendorIds(value) {
+  const valid =
+    Array.isArray(value) &&
+    value.length <= MAX_VENDOR_IDS &&
+    value.every(id => typeof id === 'string' && VENDOR_ID_PATTERN.test(id));
+  if (!valid) throw new HttpError(400, 'vendorIds inválido.');
+  return [...new Set(value)];
+}
+
 export function normalizeTicketForStorage(ticket) {
   const next = { ...ticket };
+  if (next.vendorIds !== undefined) next.vendorIds = normalizeVendorIds(next.vendorIds);
   next.time = toDate(next.time) || new Date();
   if (next.stageEnteredAt !== undefined) next.stageEnteredAt = toDate(next.stageEnteredAt) || null;
   if (next.followUpRequestedAt !== undefined) next.followUpRequestedAt = toDate(next.followUpRequestedAt) || null;

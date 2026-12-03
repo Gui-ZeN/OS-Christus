@@ -19,6 +19,8 @@ const OPERACIONAIS = [
   'waterIssue',
   'assignedTeam',
   'assignedEmail',
+  // Os terceiros escolhidos (12/2026): mesmo critério de `assignedEmail`.
+  'vendorIds',
   'responsible',
   'macroServiceId',
   'serviceCatalogId',
@@ -104,6 +106,20 @@ describe('Gestor — negativo territorial', () => {
   it('mantém os operacionais no mesmo payload', () => {
     const resultado = filtrar('Gestor', { priority: 'Alta', siteId: 'outra' });
     expect(resultado).toEqual({ priority: 'Alta' });
+  });
+});
+
+describe('vendorIds (terceiros da OS)', () => {
+  it('Gestor e Admin gravam; Diretor e Usuario não', () => {
+    const ids = ['gesso-silva'];
+    expect(filtrar('Admin', { vendorIds: ids })).toEqual({ vendorIds: ids });
+    expect(filtrar('Gestor', { vendorIds: ids })).toEqual({ vendorIds: ids });
+    expect(filtrar('Diretor', { vendorIds: ids })).toEqual({});
+    expect(filtrar('Usuario', { vendorIds: ids })).toEqual({});
+  });
+
+  it('é operacional, não territorial', () => {
+    expect(TERRITORY_PATCH_FIELDS.has('vendorIds')).toBe(false);
   });
 });
 

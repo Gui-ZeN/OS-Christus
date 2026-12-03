@@ -19,6 +19,12 @@ async function resolveAuthenticatedUser(req) {
   // Token ilegível ou vencido é 401, não 500. Sem este embrulho, o erro cru do
   // Firebase escapa como "falha interna" — e foi assim que 44 sessões expiradas
   // desde 01/08 viraram "erro inesperado" no log em vez de dizer o que eram.
+  //
+  // ⚠️ SEM `checkRevoked`, DE PROPÓSITO (decisão do dono, 02/12/2026, F11). Depois do
+  // "esqueci minha senha" o servidor revoga os refresh tokens, mas o ID token que já
+  // está na mão de alguém continua aceito aqui até vencer — até 1 h. Fechar isso custa
+  // uma leitura no Auth por requisição; a janela foi aceita. Quem mudar de ideia liga
+  // `verifyIdToken(token, true)` e trata `auth/id-token-revoked` como 401.
   let decoded;
   try {
     decoded = await getAuth().verifyIdToken(token);

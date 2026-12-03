@@ -94,6 +94,12 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    // Código de primeiro acesso (hash, uid, prazo, tentativas): só o Admin SDK, pela
+    // /api/auth-password. O fallback abaixo já fecharia; o bloco é a documentação.
+    match /codigosDeAcesso/{id} {
+      allow read, write: if false;
+    }
+
     match /sites/{docId} {
       allow read, write: if false;
     }

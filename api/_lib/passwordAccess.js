@@ -1,99 +1,53 @@
-import { getAuth } from 'firebase-admin/auth';
 import { gmailSend } from './gmail.js';
 import { buildAccessEmailTemplate } from './emailTemplates.js';
+import { formatarCodigo } from './codigoDeAcesso.js';
 
-function resolveBaseUrlFromRequest(req) {
-  const explicit = String(process.env.APP_BASE_URL || process.env.PUBLIC_APP_URL || '').trim();
-  if (explicit) return explicit.replace(/\/$/, '');
-
-  const host = String(req?.headers?.['x-forwarded-host'] || req?.headers?.host || '').trim();
-  if (!host) return 'https://serv3.vercel.app';
-  const proto = String(req?.headers?.['x-forwarded-proto'] || 'https').trim();
-  return `${proto}://${host}`.replace(/\/$/, '');
+/**
+ * ⚠️ O BOTÃO NUNCA SAI DO `Host` DA REQUISIÇÃO (F9). Era assim: quem chamasse a rota
+ * com `Host: evil.example` recebia na caixa da vítima um e-mail legítimo do Serv3
+ * apontando para fora. Variável de ambiente ou a constante, como em `mail.js`.
+ */
+export function urlDoLogin() {
+  const base = String(process.env.APP_BASE_URL || process.env.PUBLIC_APP_URL || 'https://serv3.vercel.app').trim();
+  return `${base.replace(/\/+$/, '')}/`;
 }
 
-export function normalizeEmail(value) {
-  return String(value || '').trim().toLowerCase();
-}
-
-function resolveCodePayloadFromActionLink(firebaseUrl) {
-  const parsed = new URL(firebaseUrl);
-  let oobCode = parsed.searchParams.get('oobCode');
-  let mode = parsed.searchParams.get('mode') || 'resetPassword';
-  let apiKey = parsed.searchParams.get('apiKey') || '';
-  let lang = parsed.searchParams.get('lang') || '';
-
-  const nestedLink = parsed.searchParams.get('link');
-  if ((!oobCode || !mode) && nestedLink) {
-    try {
-      const nested = new URL(decodeURIComponent(nestedLink));
-      oobCode = oobCode || nested.searchParams.get('oobCode');
-      mode = mode || nested.searchParams.get('mode') || 'resetPassword';
-      apiKey = apiKey || nested.searchParams.get('apiKey') || '';
-      lang = lang || nested.searchParams.get('lang') || '';
-    } catch {
-      // mantém fallback externo
-    }
-  }
-
-  return { oobCode, mode, apiKey, lang };
-}
-
-export async function generatePasswordResetUrl(email, req) {
-  const auth = getAuth();
-  const baseUrl = resolveBaseUrlFromRequest(req);
-  const actionCodeSettings = {
-    url: `${baseUrl}/?view=password-reset`,
-    handleCodeInApp: false,
-  };
-  const firebaseUrl = await auth.generatePasswordResetLink(email, actionCodeSettings);
-  const { oobCode, mode, apiKey, lang } = resolveCodePayloadFromActionLink(firebaseUrl);
-  if (!oobCode) return firebaseUrl;
-  const appUrl = new URL(`${baseUrl}/`);
-  appUrl.searchParams.set('view', 'password-reset');
-  appUrl.searchParams.set('mode', mode);
-  appUrl.searchParams.set('oobCode', oobCode);
-  if (apiKey) appUrl.searchParams.set('apiKey', apiKey);
-  if (lang) appUrl.searchParams.set('lang', lang);
-  appUrl.searchParams.set('issuedAt', String(Date.now()));
-  return appUrl.toString();
-}
-
-export async function sendPasswordAccessEmail({
-  email,
-  name,
-  mode = 'forgot',
-  resetUrl,
-}) {
-  const subject =
-    mode === 'invite'
-      ? 'Serv3 - Defina sua senha de acesso'
-      : 'Serv3 - Recuperacao de senha';
-  const intro =
-    mode === 'invite'
-      ? 'Seu acesso foi criado. Use o link abaixo para definir sua senha inicial.'
-      : 'Recebemos uma solicitacao para redefinir sua senha. Use o link abaixo para continuar.';
+/**
+ * Manda o código. Devolve `{ enviado }` — e `enviado` só é true se a mensagem saiu
+ * para a pessoa de verdade: suprimida (`enviado: false`) ou desviada (`ensaio`) conta
+ * como não enviada (F1).
+ *
+ * Direto pelo `gmailSend`, sem `emailOutbox`/`emailEvents`: a fila e o log guardam o
+ * corpo, e o corpo tem a credencial (F13).
+ */
+export async function enviarCodigoDeAcesso({ email, nome, codigo, motivo }) {
+  const convite = motivo === 'convite';
+  const formatado = formatarCodigo(codigo);
+  const subject = convite ? 'Serv3 - Seu código de primeiro acesso' : 'Serv3 - Código para redefinir sua senha';
+  const intro = convite
+    ? `Seu acesso ao Serv3 foi criado. Seu código de primeiro acesso é ${formatado}. Abra o Serv3, informe seu e-mail e digite o código no campo de senha: o sistema vai pedir para você criar a sua senha.`
+    : `Recebemos um pedido para redefinir sua senha. Seu código é ${formatado}. Abra o Serv3, informe seu e-mail e digite o código no campo de senha: o sistema vai pedir para você criar uma senha nova.`;
 
   const template = buildAccessEmailTemplate({
-    title: mode === 'invite' ? 'Seu acesso foi liberado' : 'Recuperacao de senha',
+    title: convite ? 'Seu acesso foi liberado' : 'Recuperação de senha',
     intro,
-    recipientName: name || '',
-    ctaUrl: resetUrl,
-    ctaLabel: mode === 'invite' ? 'Definir senha' : 'Redefinir senha',
+    aviso: `Por segurança, o código vale ${convite ? '48 horas' : '1 hora'} e só pode ser usado uma vez. Se você não pediu, ignore este e-mail.`,
+    recipientName: nome || '',
+    ctaUrl: urlDoLogin(),
+    ctaLabel: 'Abrir o Serv3',
   });
 
-  // Gmail e o unico provedor de envio deste sistema.
-  await gmailSend({
+  const resultado = await gmailSend({
     toEmail: email,
     subject,
     text: template.text,
     html: template.html,
-    ticketId: 'access-reset',
+    ticketId: 'acesso',
+    tipoDeEnvio: 'acesso',
     trackingToken: undefined,
     inReplyTo: undefined,
     references: [],
     threadId: undefined,
   });
-  return { provider: 'gmail' };
+  return { enviado: resultado?.enviado !== false && !resultado?.ensaio };
 }
-

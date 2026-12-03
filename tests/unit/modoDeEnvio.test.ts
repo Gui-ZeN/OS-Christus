@@ -89,3 +89,28 @@ describe('nada some sem explicação', () => {
     expect(d.motivo).toBe('sem destinatário');
   });
 });
+
+describe('credencial não passa por ensaio (F1)', () => {
+  const acesso = { para: 'pessoa@px.example', ticketId: 'acesso', tipo: 'acesso' };
+
+  it('a sombra NÃO desvia o e-mail com o código de acesso', () => {
+    const d = decidirEnvio(acesso, cfg({ EMAIL_MODO: 'sombra', EMAIL_SOMBRA_PARA: 'teste@px.example' }));
+    expect(d.acao).toBe(ACAO.ENVIAR);
+    expect(d.destino).toBe('pessoa@px.example');
+  });
+
+  it('o interruptor por tipo NÃO cala o convite', () => {
+    const d = decidirEnvio(acesso, cfg({ EMAIL_TIPOS_DESLIGADOS: 'acesso,os' }));
+    expect(d.acao).toBe(ACAO.ENVIAR);
+  });
+
+  it('o ticketId sozinho já basta para reconhecer o tipo', () => {
+    expect(tipoDoEnvio('acesso')).toBe('acesso');
+    expect(decidirEnvio({ para: 'p@px.example', ticketId: 'acesso' }, cfg({ EMAIL_MODO: 'sombra', EMAIL_SOMBRA_PARA: 't@px.example' })).acao).toBe(ACAO.ENVIAR);
+  });
+
+  it('os outros tipos continuam desviados na sombra', () => {
+    const d = decidirEnvio({ para: 'p@px.example', ticketId: 'access-reset' }, cfg({ EMAIL_MODO: 'sombra', EMAIL_SOMBRA_PARA: 't@px.example' }));
+    expect(d.acao).toBe(ACAO.DESVIAR);
+  });
+});

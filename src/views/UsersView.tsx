@@ -17,7 +17,6 @@ type UserForm = {
   status: UserStatus;
   regionIds: string[];
   siteIds: string[];
-  password: string;
   avisoDeChuva: boolean;
 };
 
@@ -35,7 +34,6 @@ const EMPTY_FORM: UserForm = {
   status: 'Ativo',
   regionIds: [],
   siteIds: [],
-  password: '',
   avisoDeChuva: false,
 };
 
@@ -52,7 +50,6 @@ function normalizeUserForm(user: DirectoryUser): UserForm {
     status: user.status === 'Inativo' ? 'Inativo' : 'Ativo',
     regionIds: user.regionIds || [],
     siteIds: user.siteIds || [],
-    password: '',
     avisoDeChuva: user.avisoDeChuva === true,
   };
 }
@@ -71,6 +68,10 @@ export function UsersView({ embedded = false }: { embedded?: boolean }) {
   const [form, setForm] = useState<UserForm>(EMPTY_FORM);
   const [pendingDeleteUser, setPendingDeleteUser] = useState<DirectoryUser | null>(null);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'warning' | 'error'; text: string } | null>(null);
+  // ⚠️ O erro de salvar mora DENTRO do modal (03/12/2026, achado A-UI do `auditor`): no
+  // `feedback` da página ele ficava atrás do fundo escuro, e o Admin via o modal parado
+  // sem saber que o servidor recusou (o 409 do e-mail de um colega, por exemplo).
+  const [modalError, setModalError] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -114,12 +115,14 @@ export function UsersView({ embedded = false }: { embedded?: boolean }) {
   const openNew = () => {
     setEditingId(null);
     setForm(EMPTY_FORM);
+    setModalError(null);
     setModalOpen(true);
   };
 
   const openEdit = (user: DirectoryUser) => {
     setEditingId(user.id);
     setForm(normalizeUserForm(user));
+    setModalError(null);
     setModalOpen(true);
   };
 
@@ -150,15 +153,14 @@ export function UsersView({ embedded = false }: { embedded?: boolean }) {
     if (!canManageUsers) return;
     if (!form.name.trim() || !form.email.trim() || !form.role.trim()) return;
     if (!isDeliverableEmail(form.email)) {
-      setFeedback({
-        type: 'error',
-        text: 'Informe um e-mail completo, com domínio válido. Exemplo: nome@empresa.com.br. E-mails como usuario@px não recebem convite de senha.',
-      });
+      setModalError('Informe um e-mail completo, com domínio válido. Exemplo: nome@empresa.com.br. E-mails como usuario@px não recebem convite de senha.');
       return;
     }
 
     const payload: DirectoryUser = {
-      id: form.id || form.email.split('@')[0].toLowerCase(),
+      // Cadastro novo vai sem id: quem gera é o servidor (03/12/2026). A parte local do
+      // e-mail colidia (`joao@a` × `joao@b`) e o POST virava troca do e-mail do outro.
+      id: form.id || '',
       name: form.name.trim(),
       role: form.role,
       email: form.email.trim().toLowerCase(),
@@ -171,30 +173,47 @@ export function UsersView({ embedded = false }: { embedded?: boolean }) {
 
     setSaving(true);
     setFeedback(null);
+    setModalError(null);
     try {
       if (editingId) {
-        const result = await updateUser(editingId, payload, form.password.trim() || undefined);
+        const anterior = users.find(user => user.id === editingId);
+        const emailMudou =
+          !!anterior && anterior.email.trim().toLowerCase() !== String(payload.email || '').trim().toLowerCase();
+        const result = await updateUser(editingId, payload);
         if (result?.authUid) payload.authUid = result.authUid as string;
         setUsers(prev => prev.map(user => (user.id === editingId ? { ...user, ...payload } : user)));
-        setFeedback({ type: 'success', text: 'Usuário atualizado com sucesso.' });
+        // Trocar o e-mail invalida a senha antiga e manda um código novo (12/2026): o
+        // servidor só devolve `passwordEmailSent` nesse caso.
+        if (result?.passwordEmailSent === true) {
+          setFeedback({ type: 'success', text: 'Usuário atualizado. Como o e-mail mudou, a senha antiga deixou de valer e um código novo foi enviado (vale 48 horas).' });
+        } else if (result?.passwordEmailSent === false) {
+          setFeedback({ type: 'warning', text: `Usuário atualizado, mas o código novo não foi enviado: ${result?.passwordEmailError || 'falha desconhecida'}. A pessoa pode pedir outro no "Esqueci minha senha" do login.` });
+        } else if (emailMudou) {
+          // Cadastro inativo: o servidor invalida a senha e não manda código (auditor A2).
+          setFeedback({ type: 'warning', text: 'Usuário atualizado. Como o e-mail mudou, a senha antiga deixou de valer. O cadastro está inativo, então nenhum código foi enviado: ao reativar, a pessoa pede um no "Esqueci minha senha" do login.' });
+        } else {
+          setFeedback({ type: 'success', text: 'Usuário atualizado com sucesso.' });
+        }
       } else {
-        const result = await createUser(payload, form.password.trim() || undefined);
+        const result = await createUser(payload);
+        // O id da lista É o do servidor: editar logo depois mandaria o PATCH para o id certo.
+        if (result?.id) payload.id = result.id;
         if (result?.authUid) payload.authUid = result.authUid as string;
         setUsers(prev => [...prev, payload].sort((a, b) => a.name.localeCompare(b.name, 'pt-BR')));
         if (result?.passwordEmailSent) {
           setFeedback({
             type: 'success',
-            text: 'Usuário criado. E-mail para criação/redefinição de senha enviado.',
+            text: 'Usuário criado. O código de acesso foi enviado para o e-mail dele e vale 48 horas.',
           });
         } else if (payload.status === 'Ativo') {
           setFeedback({
             type: 'warning',
-            text: `Usuário criado, mas o e-mail de senha não foi enviado: ${result?.passwordEmailError || 'falha desconhecida'}`,
+            text: `Usuário criado, mas o código de acesso não foi enviado: ${result?.passwordEmailError || 'falha desconhecida'}. A pessoa pode pedir outro no "Esqueci minha senha" do login.`,
           });
         } else {
           setFeedback({
             type: 'warning',
-            text: 'Usuário criado como inativo. O e-mail de criação de senha não foi enviado.',
+            text: 'Usuário criado como inativo. O código de acesso não foi enviado.',
           });
         }
       }
@@ -202,10 +221,8 @@ export function UsersView({ embedded = false }: { embedded?: boolean }) {
       setForm(EMPTY_FORM);
       setEditingId(null);
     } catch (error) {
-      setFeedback({
-        type: 'error',
-        text: mensagemDeErro(error, 'Não foi possível salvar o usuário.'),
-      });
+      // O modal fica aberto com o que foi digitado: o Admin corrige e salva de novo.
+      setModalError(mensagemDeErro(error, 'Não foi possível salvar o usuário.'));
     } finally {
       setSaving(false);
     }
@@ -411,7 +428,7 @@ export function UsersView({ embedded = false }: { embedded?: boolean }) {
           isOpen={modalOpen}
           onClose={() => setModalOpen(false)}
           title={editingId ? 'Editar usuário' : 'Novo usuário'}
-          description={editingId ? 'Atualize papel, escopo territorial e credenciais de acesso.' : 'Cadastre o usuário com papel e escopo territorial. O sistema enviará e-mail para criar/redefinir a senha.'}
+          description={editingId ? 'Atualize papel e escopo territorial. A senha é só da pessoa: se ela esqueceu, pede um código no login.' : 'Cadastre o usuário com papel e escopo territorial. O sistema envia por e-mail um código para ele criar a própria senha.'}
           maxWidthClass="max-w-3xl"
           footer={(
             <div className="flex flex-col-reverse justify-end gap-3 sm:flex-row">
@@ -426,6 +443,11 @@ export function UsersView({ embedded = false }: { embedded?: boolean }) {
           )}
         >
             <div className="space-y-6">
+              {modalError && (
+                <div role="alert" className="rounded-xl border border-roman-danger/35 bg-roman-danger/12 px-4 py-3 text-sm text-roman-danger">
+                  {modalError}
+                </div>
+              )}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-[11px] font-serif uppercase tracking-widest text-roman-text-sub mb-1.5">Nome</label>
@@ -435,12 +457,6 @@ export function UsersView({ embedded = false }: { embedded?: boolean }) {
                   <label className="block text-[11px] font-serif uppercase tracking-widest text-roman-text-sub mb-1.5">E-mail</label>
                   <input type="email" value={form.email} onChange={event => setForm(current => ({ ...current, email: event.target.value }))} className="w-full rounded-xl border border-roman-border bg-roman-bg px-3 py-2 text-sm text-roman-text-main outline-none focus:border-roman-primary" />
                 </div>
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-serif uppercase tracking-widest text-roman-text-sub mb-1.5">{editingId ? 'Nova senha (opcional)' : 'Senha manual (opcional)'}</label>
-                <input type="password" value={form.password} onChange={event => setForm(current => ({ ...current, password: event.target.value }))} placeholder={editingId ? 'Preencha apenas para redefinir' : 'Se vazio, usuário define por e-mail'} className="w-full rounded-xl border border-roman-border bg-roman-bg px-3 py-2 text-sm text-roman-text-main outline-none focus:border-roman-primary" />
-                <p className="mt-2 text-xs text-roman-text-sub font-serif italic">{editingId ? 'Se preenchida, atualiza a senha no Firebase Auth.' : 'Se não preencher, o sistema envia e-mail para o usuário criar a senha.'}</p>
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">

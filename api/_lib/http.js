@@ -28,9 +28,9 @@ export function sendError(res, error, fallbackMessage = 'Falha interna do servid
   return sendJson(res, statusCode, { ok: false, error: message });
 }
 
-export async function readJsonBody(req) {
+export async function readJsonBody(req, { maxBytes } = {}) {
   if (req.body && typeof req.body === 'object') return req.body;
-  const raw = await readRawBody(req);
+  const raw = await readRawBody(req, maxBytes);
   if (!raw) return {};
   try {
     return JSON.parse(raw);
@@ -41,14 +41,14 @@ export async function readJsonBody(req) {
 
 const MAX_JSON_BODY_SIZE = 10 * 1024 * 1024; // 10 MB
 
-export function readRawBody(req) {
+export function readRawBody(req, maxBytes = MAX_JSON_BODY_SIZE) {
   return new Promise((resolve, reject) => {
     let raw = '';
     let size = 0;
     req.setEncoding('utf8');
     req.on('data', chunk => {
       size += Buffer.byteLength(chunk, 'utf8');
-      if (size > MAX_JSON_BODY_SIZE) {
+      if (size > maxBytes) {
         req.destroy();
         return reject(new HttpError(413, 'Corpo da requisição muito grande.'));
       }

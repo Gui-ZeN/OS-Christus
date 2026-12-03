@@ -35,6 +35,9 @@ export const MODO = {
   ABERTO: 'aberto',
 };
 
+/** O e-mail com o código de primeiro acesso. Ver `decidirEnvio`. */
+export const TIPO_ACESSO = 'acesso';
+
 export const ACAO = {
   ENVIAR: 'enviar',
   DESVIAR: 'desviar',
@@ -92,6 +95,7 @@ export function tipoDoEnvio(ticketId, tipoDeclarado = '') {
   if (declarado) return declarado;
 
   const id = String(ticketId || '').toLowerCase();
+  if (id === TIPO_ACESSO) return TIPO_ACESSO;
   if (id.startsWith('agenda-sede')) return 'agenda-sede';
   if (id.startsWith('checagem')) return 'checagem';
   if (id.startsWith('falta')) return 'falta';
@@ -111,6 +115,18 @@ export function decidirEnvio({ para, ticketId = '', tipo = '' }, config) {
   const oTipo = tipoDoEnvio(ticketId, tipo);
 
   if (!destino) return { acao: ACAO.SUPRIMIR, destino: null, tipo: oTipo, motivo: 'sem destinatário' };
+
+  /**
+   * ⚠️ CREDENCIAL NÃO PASSA POR ENSAIO (12/2026, furo F1 do `seguranca`).
+   *
+   * O e-mail de `acesso` leva o código que vira senha. Desviado pela sombra, quem lê
+   * a caixa de ensaio entraria como qualquer pessoa; desligado pelo interruptor, o
+   * convite sumiria calado e o painel diria "enviado". Por isso este tipo ignora as
+   * duas chaves — e é o ÚNICO que ignora.
+   */
+  if (oTipo === TIPO_ACESSO) {
+    return { acao: ACAO.ENVIAR, destino, tipo: oTipo, motivo: 'credencial de acesso: nunca desviada nem desligada' };
+  }
 
   if (config.desligados.includes(oTipo)) {
     return { acao: ACAO.SUPRIMIR, destino: null, tipo: oTipo, motivo: `tipo "${oTipo}" desligado` };

@@ -112,17 +112,12 @@ function getInitialView(): ViewState {
   if (typeof window === 'undefined') return 'landing';
   const params = new URLSearchParams(window.location.search);
   const requestedView = params.get('view');
-  const mode = params.get('mode');
-  const oobCode = params.get('oobCode');
-  if ((requestedView === 'password-reset' || mode === 'resetPassword') && oobCode) {
-    return 'password-reset';
-  }
-  const queryAllowed: ViewState[] = ['landing', 'login', 'password-reset', 'public-form', 'home', 'inbox', 'os-board', 'kpi', 'settings', 'tracking', 'finance', 'audit-logs', 'users', 'email-health'];
+  const queryAllowed: ViewState[] = ['landing', 'login', 'public-form', 'home', 'inbox', 'os-board', 'kpi', 'settings', 'terceiros', 'tracking', 'finance', 'audit-logs', 'users', 'email-health'];
   if (queryAllowed.includes(requestedView as ViewState)) {
     return requestedView as ViewState;
   }
   const stored = window.localStorage.getItem('serv3-current-view');
-  const allowed: ViewState[] = ['landing', 'login', 'password-reset', 'public-form', 'home', 'inbox', 'os-board', 'users', 'kpi', 'settings', 'tracking', 'finance', 'email-health', 'audit-logs'];
+  const allowed: ViewState[] = ['landing', 'login', 'public-form', 'home', 'inbox', 'os-board', 'users', 'kpi', 'settings', 'terceiros', 'tracking', 'finance', 'email-health', 'audit-logs'];
   return allowed.includes(stored as ViewState) ? (stored as ViewState) : 'landing';
 }
 
@@ -686,14 +681,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
 
     const requestedView = params.get('view');
-    const mode = params.get('mode');
-    const oobCode = params.get('oobCode');
-    if ((params.get('view') === 'password-reset' || mode === 'resetPassword') && oobCode) {
-      setCurrentView('password-reset');
-      return;
-    }
-
-    const allowedViews: ViewState[] = ['public-form', 'login', 'password-reset', 'home', 'inbox', 'os-board', 'finance', 'kpi', 'settings', 'audit-logs'];
+    const allowedViews: ViewState[] = ['public-form', 'login', 'home', 'inbox', 'os-board', 'finance', 'kpi', 'settings', 'terceiros', 'audit-logs'];
     if (allowedViews.includes(requestedView as ViewState)) {
       setCurrentView(requestedView as ViewState);
       const requestedTicketId = params.get('ticketId');
@@ -812,9 +800,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
       params.delete('view');
     } else {
       params.delete('tracking');
-      if (currentView === 'password-reset') {
-        params.set('view', currentView);
-      } else if (currentView === 'public-form' || currentView === 'login') {
+      // Os parâmetros do antigo link de senha (oobCode etc.) continuam sendo limpos:
+      // um link velho cai no login com a URL limpa (código de acesso, 12/2026).
+      if (currentView === 'public-form' || currentView === 'login') {
         params.delete('mode');
         params.delete('oobCode');
         params.delete('apiKey');
