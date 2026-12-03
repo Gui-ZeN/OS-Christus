@@ -207,6 +207,36 @@ test.describe('escrever na OS pela ação do servidor', () => {
     await expect.poll(async () => JSON.stringify((await lerOs()).history || []), { timeout: 15000 }).toContain(nota);
   });
 
+  /**
+   * ⚠️ Na conversa da Gestão o anexo sumia se a pessoa digitasse ANTES de anexar: o campo
+   * de arquivo era limpo antes de o React ler a lista, e a nota ia com `anexos: []`.
+   */
+  test('na Gestão, digitar e depois anexar: o anexo vai junto com a nota', async ({ page }) => {
+    const { acoes } = gravarPedidos(page);
+    await loginWithPassword(page, adminEmail, password);
+    await page.goto('/?view=os-board');
+    const linha = page.locator('table tbody tr').filter({ hasText: OS_ID });
+    await linha.getByTitle('Conversa').click();
+    const modal = page.getByRole('dialog');
+    await expect(modal.getByText('Conversa da OS').first()).toBeVisible();
+
+    const nota = `nota com anexo pela Gestão ${Date.now()}`;
+    await modal.locator('textarea').fill(nota);
+    await modal.locator('input[type=file]').setInputFiles({
+      name: 'planta.pdf',
+      mimeType: 'application/pdf',
+      buffer: Buffer.from('%PDF-1.4\n%%EOF\n'),
+    });
+    await expect(modal.getByText('planta.pdf')).toBeVisible();
+    await modal.getByRole('button', { name: 'Registrar nota' }).click();
+
+    await expect.poll(async () => JSON.stringify((await lerOs()).history || []), { timeout: 15000 }).toContain(nota);
+    const escritas = acoes.filter(a => a.acao === 'escrever');
+    expect(escritas).toHaveLength(1);
+    expect((escritas[0].dados?.anexos as Array<{ name?: string }>).map(a => a.name)).toEqual(['planta.pdf']);
+    expect(((await lerOs()).attachments || []).map((a: { name?: string }) => a.name)).toContain('planta.pdf');
+  });
+
   test('texto acima do teto: a tela avisa e não grava', async ({ page }) => {
     const { patches, acoes } = gravarPedidos(page);
     await abrirOs(page, adminEmail);

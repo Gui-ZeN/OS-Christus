@@ -299,7 +299,10 @@ export function ConversaModal({ ticketId, onClose }: { ticketId: string; onClose
               multiple
               className="hidden"
               onChange={event => {
-                setArquivos(prev => [...prev, ...Array.from(event.target.files || [])]);
+                // ⚠️ Ler os arquivos ANTES de limpar o campo: o updater do setState pode
+                // rodar depois (com o texto já digitado, sempre roda), e aí lia a lista vazia.
+                const novos = Array.from(event.target.files || []);
+                setArquivos(prev => [...prev, ...novos]);
                 event.target.value = '';
               }}
             />

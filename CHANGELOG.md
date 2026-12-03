@@ -24,6 +24,8 @@ nas mensagens de commit; este arquivo agrupa por tema para leitura rápida.
   campos (`id`, `type`, `sender` do token, `time`, `text`, `visibility`).
 - O parecer do "Liberar para orçamento" grava como nota interna (já não aparecia no
   acompanhamento; efeito visível nenhum).
+- Conserto à parte (achado do auditor, defeito de agosto): na conversa da Gestão o anexo
+  sumia se a pessoa digitasse antes de anexar. E2E novo, vermelho antes e verde depois.
 - Verificado: E2E do CI 48/48, integração do CI completa (`escrever` 177), vitest 1721, tsc.
   seguranca LIBERA; auditor APROVADO COM RESSALVAS. Limites: até a F2.2b o texto do e-mail
   pode diferir do gravado e Admin/Gestor ainda mandam e-mail a qualquer um; arquivo órfão no
