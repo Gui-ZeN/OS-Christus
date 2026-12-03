@@ -11,6 +11,7 @@ import {
 } from './_lib/attachmentRemoval.js';
 import { writeAuditLog } from './_lib/auditLogs.js';
 import { TICKET_HISTORY_SUBCOLLECTION } from './_lib/tickets.js';
+import { buscadorDeReferencia } from './_lib/referenciaDoAnexo.js';
 import { streamDriveFile } from './_lib/attachmentProxy.js';
 import { assertAllowedAttachmentContent } from './_lib/attachments.js';
 import { requireUserWithRoles } from './_lib/authz.js';
@@ -130,34 +131,6 @@ function asciiHeaderFilename(value) {
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .replace(/[^\x20-\x7E]/g, '_');
-}
-
-function appendSnapshotData(target, snapshot) {
-  for (const doc of snapshot.docs) target.push(doc.data() || {});
-}
-
-async function readProcurementAttachmentSources(ticketRef) {
-  const [quotesSnap, contractsSnap, paymentsSnap, measurementsSnap] = await Promise.all([
-    ticketRef.collection('quotes').get(),
-    ticketRef.collection('contracts').get(),
-    ticketRef.collection('payments').get(),
-    ticketRef.collection('measurements').get(),
-  ]);
-  const sources = [];
-  appendSnapshotData(sources, quotesSnap);
-  appendSnapshotData(sources, contractsSnap);
-  appendSnapshotData(sources, paymentsSnap);
-  appendSnapshotData(sources, measurementsSnap);
-  return sources;
-}
-
-async function readHistoryAttachmentReference(ticketRef, locator) {
-  const historySnap = await ticketRef.collection(TICKET_HISTORY_SUBCOLLECTION).get();
-  for (const doc of historySnap.docs) {
-    const reference = findAttachmentReference(doc.data() || {}, locator);
-    if (reference) return reference;
-  }
-  return null;
 }
 
 // Coleções varridas na exclusão, na mesma ordem em que a busca as consulta.
@@ -377,19 +350,9 @@ export default async function handler(req, res) {
     const { ticketRef, ticketData } = await readAccessibleTicket(db, user, ticketId);
 
     const locator = { path, driveFileId: driveFileId || null };
-    let reference = findAttachmentReference(ticketData, locator);
-    if (!reference) {
-      const sources = await readProcurementAttachmentSources(ticketRef);
-      for (const source of sources) {
-        reference = findAttachmentReference(source, locator);
-        if (reference) break;
-      }
-    }
-    // Após o cutover, anexos antigos podem existir apenas na subcoleção completa;
-    // o documento principal guarda só a janela das 50 entradas mais recentes.
-    if (!reference && ticketData.historySubcollectionReady === true) {
-      reference = await readHistoryAttachmentReference(ticketRef, locator);
-    }
+    // OS, compras e (após o cutover) a subcoleção de histórico — a MESMA busca que o
+    // e-mail usa para não anexar arquivo sem referência (api/_lib/referenciaDoAnexo.js).
+    const reference = await buscadorDeReferencia(ticketRef, ticketData)(locator);
     if (!reference) throw new HttpError(404, 'Anexo não encontrado.');
 
     if (req.method === 'DELETE') {

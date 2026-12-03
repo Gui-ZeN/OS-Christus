@@ -27,7 +27,6 @@ const OPERACIONAIS = [
   'directorIds',
   'directorEmails',
   'requesterCcEmails',
-  'attachments',
   'preliminaryActions',
   'closureChecklist',
   'executionProgress',
@@ -58,6 +57,12 @@ describe('matriz de campos por papel', () => {
   it('Diretor grava apenas viewingBy e history', () => {
     expect([...patchFieldsForRole('Diretor')].sort()).toEqual(['history', 'viewingBy']);
     expect([...DIRECTOR_PATCH_FIELDS].sort()).toEqual(['history', 'viewingBy']);
+  });
+
+  it('ninguém grava `attachments` pelo PATCH (F2.2a: anexo entra pela ação escrever)', () => {
+    for (const role of ['Admin', 'Gestor', 'Diretor', 'Usuario']) {
+      expect(patchFieldsForRole(role).has('attachments')).toBe(false);
+    }
   });
 
   it('Usuario e papéis desconhecidos não gravam nada', () => {

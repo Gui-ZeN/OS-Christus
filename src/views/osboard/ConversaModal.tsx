@@ -8,6 +8,8 @@ import { notifyTicketPublicReply } from '../../services/ticketEmail';
 import { uploadMessageAttachment } from '../../services/ticketStorage';
 import { mensagemDeErro } from '../../utils/errorMessage';
 import { repairMojibake } from '../../utils/text';
+import { textoPassaDoTeto, useEscrever } from '../../hooks/useEscrever';
+import { AvisoDoTeto } from '../../components/ui/AvisoDoTeto';
 import type { HistoryItem, TicketAttachment } from '../../types';
 
 /**
@@ -47,8 +49,13 @@ export function ConversaModal({ ticketId, onClose }: { ticketId: string; onClose
   const [enviando, setEnviando] = useState(false);
   const [aviso, setAviso] = useState('');
   const [erro, setErro] = useState('');
+  const escrever = useEscrever();
+  // O Diretor não responde ao solicitante (decisão do dono, 03/12/2026); o servidor recusa.
+  const podeResponderAoSolicitante = currentUser?.role === 'Admin' || currentUser?.role === 'Gestor';
+  const modos = podeResponderAoSolicitante ? (['interna', 'publica'] as const) : (['interna'] as const);
 
   if (!ticket) return null;
+  const tetoEstourado = textoPassaDoTeto(texto.trim());
 
   const destinatarios = [ticket.requesterEmail, ...(ticket.requesterCcEmails || [])].filter(Boolean);
   const aguardaDesde = ticket.followUpRequestedAt ? new Date(ticket.followUpRequestedAt) : null;
@@ -98,7 +105,7 @@ export function ConversaModal({ ticketId, onClose }: { ticketId: string; onClose
 
   const enviar = async () => {
     const mensagem = texto.trim();
-    if (!mensagem || enviando) return;
+    if (!mensagem || enviando || tetoEstourado) return;
     setEnviando(true);
     setErro('');
     setAviso('');
@@ -120,22 +127,18 @@ export function ConversaModal({ ticketId, onClose }: { ticketId: string; onClose
         }
       }
 
-      const entrada: HistoryItem = {
-        id: crypto.randomUUID(),
-        // `internal` é o tipo que a Inbox usa para nota da casa — o mesmo, para as
-        // duas telas contarem a mesma história no histórico.
-        type: modo === 'interna' ? 'internal' : 'tech',
-        sender: currentUser?.name || 'Gestão',
-        time: new Date(),
-        text: mensagem,
-        visibility: modo === 'interna' ? 'internal' : 'public',
-        attachments: anexos.length ? anexos : undefined,
-      };
       // Grava PRIMEIRO, envia depois: mensagem que saiu por e-mail e não ficou na OS
-      // é pior que mensagem não enviada — ninguém sabe que ela existe.
-      const ok = await updateTicket(ticket.id, { history: [...(ticket.history || []), entrada] });
-      if (!ok) {
-        setErro('Não foi possível registrar a mensagem. Seu texto foi mantido — tente de novo.');
+      // é pior que mensagem não enviada — ninguém sabe que ela existe. Pela ação
+      // `escrever` (F2.2a): o servidor monta a entrada (tipo, visibilidade, remetente) —
+      // a mesma da Caixa — e acrescenta os anexos à lista da OS.
+      const resultado = await escrever(ticket.id, {
+        modo: modo === 'interna' ? 'interna' : 'solicitante',
+        texto: mensagem,
+        anexos: anexos.filter(anexo => anexo.path).map(anexo => ({ path: String(anexo.path), name: anexo.name })),
+      });
+      if (resultado.ok === false) {
+        const motivo = resultado.incerto ? resultado.mensagem : `A mensagem não foi registrada: ${resultado.mensagem}`;
+        setErro(`${motivo.trim()} Seu texto foi mantido.`);
         return;
       }
       setTexto('');
@@ -148,16 +151,17 @@ export function ConversaModal({ ticketId, onClose }: { ticketId: string; onClose
         return;
       }
 
-      const resultado = await notifyTicketPublicReply(
-        ticket,
+      // A OS como o servidor a devolveu: destinatário e cópias de agora, não os de quando o modal abriu.
+      const envio = await notifyTicketPublicReply(
+        resultado.ticket,
         currentUser?.name || 'Gestão',
         mensagem,
         anexos,
-        ticket.requesterCcEmails || []
+        resultado.ticket.requesterCcEmails || []
       );
-      if (resultado === 'no-recipient') {
+      if (envio === 'no-recipient') {
         setAviso('Mensagem registrada na OS, mas ela não tem e-mail de solicitante — nada foi enviado.');
-      } else if (resultado === 'failed') {
+      } else if (envio === 'failed') {
         setAviso('Mensagem registrada na OS, mas o e-mail NÃO saiu. Tente reenviar pela OS completa.');
       } else {
         setAviso('Mensagem registrada e enviada.');
@@ -196,7 +200,7 @@ export function ConversaModal({ ticketId, onClose }: { ticketId: string; onClose
             <button
               type="button"
               onClick={() => void enviar()}
-              disabled={!texto.trim() || enviando}
+              disabled={!texto.trim() || enviando || Boolean(tetoEstourado)}
               className={`inline-flex items-center gap-2 rounded-sm px-4 py-2 text-sm font-medium text-white disabled:opacity-60 ${
                 modo === 'interna' ? 'bg-roman-sidebar hover:bg-roman-sidebar-light' : 'bg-roman-primary hover:bg-roman-primary/90'
               }`}
@@ -228,7 +232,7 @@ export function ConversaModal({ ticketId, onClose }: { ticketId: string; onClose
             distinção não é uma abinha: muda a cor da caixa, o texto de ajuda, o
             rótulo do botão e a linha de destinatários. */}
         <div className="flex gap-1 rounded-sm border border-roman-border bg-roman-bg p-1">
-          {(['interna', 'publica'] as const).map(m => (
+          {modos.map(m => (
             <button
               key={m}
               type="button"
@@ -263,6 +267,7 @@ export function ConversaModal({ ticketId, onClose }: { ticketId: string; onClose
             }`}
           />
         </label>
+        <AvisoDoTeto tamanho={texto.trim().length} className="-mt-3" />
 
         {arquivos.length > 0 && (
           <div className="flex flex-wrap gap-1.5">

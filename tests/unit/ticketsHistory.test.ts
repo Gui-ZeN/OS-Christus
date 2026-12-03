@@ -50,10 +50,13 @@ describe('sanitizeClientHistoryEntry (anti-forja)', () => {
       expect(out.type).toBe('internal');
       expect(out.visibility).toBe('internal');
     }
-    // A resposta pública legítima do Diretor (modo "público" da Caixa) continua pública.
+    // F2.2a (seguranca M1a; decisão do dono 03/12): o Diretor não responde ao solicitante —
+    // a "resposta pública" dele (`tech`) também vira nota interna.
     const resposta = sanitizeClientHistoryEntry({ id: 'x', type: 'tech', visibility: 'public', text: 'Olá' }, SENDER, semEtapa);
-    expect(resposta.type).toBe('tech');
-    expect(resposta.visibility).toBe('public');
+    expect(resposta.type).toBe('internal');
+    expect(resposta.visibility).toBe('internal');
+    // Admin/Gestor (padrão) seguem gravando a resposta pública pelo PATCH até a tela migrar.
+    expect(sanitizeClientHistoryEntry({ id: 'x', type: 'tech', visibility: 'public' }, SENDER).visibility).toBe('public');
     // Admin/Gestor (padrão) seguem gravando entrada de sistema.
     expect(sanitizeClientHistoryEntry({ id: 'x', type: 'system', visibility: 'public' }, SENDER).type).toBe('system');
   });
@@ -73,7 +76,9 @@ describe('sanitizeClientHistoryEntry (anti-forja)', () => {
     expect(sanitizeClientHistoryEntry({ id: 'x', text: 'olá' }, SENDER).text).toBe('olá');
   });
 
-  it('não persiste URL permanente quando o anexo possui path protegido', () => {
+  // F2.2a: anexo não entra mais pelo PATCH (o handler responde 409 antes); o sanitize
+  // também não o carrega — nem a URL permanente que este teste guardava.
+  it('não carrega anexo (nem URL permanente) da entrada do cliente', () => {
     const out = sanitizeClientHistoryEntry({
       id: 'x',
       attachments: [{
@@ -81,18 +86,36 @@ describe('sanitizeClientHistoryEntry (anti-forja)', () => {
         url: 'https://storage.example/token-permanente',
       }],
     }, SENDER);
-    expect(out.attachments[0].url).toBe('');
+    expect(out.attachments).toBeUndefined();
+  });
+
+  // F2.2a, ressalva A do seguranca: era `...entry`, e `meta.attachmentPath` virava
+  // referência de anexo; `acao` forjada fazia o `escrever` responder "repetida".
+  it('grava SÓ id, type, sender, time, text e visibility', () => {
+    const time = new Date();
+    const out = sanitizeClientHistoryEntry({
+      id: 'x', type: 'system', sender: 'Diretoria', time, text: 'oi', visibility: 'internal',
+      meta: { attachmentPath: 'attachments/tickets/messages/OS-0100/public/orfao.pdf' },
+      acao: { tipo: 'escrever', chave: 'x', impressao: 'y' }, channel: 'public', motivo: 'm', field: 'f', path: 'p',
+    }, SENDER);
+    expect(Object.keys(out).sort()).toEqual(['id', 'sender', 'text', 'time', 'type', 'visibility']);
+    expect(out).toEqual({ id: 'x', type: 'system', sender: SENDER, time, text: 'oi', visibility: 'internal' });
+  });
+
+  it('texto que não é string não passa (um objeto levaria chave de caminho junto)', () => {
+    expect(sanitizeClientHistoryEntry({ id: 'x', text: { path: 'p' } }, SENDER).text).toBeUndefined();
   });
 });
 
 describe('ALLOWED_TICKET_PATCH_FIELDS', () => {
   it('permite campos que o painel edita', () => {
-    for (const f of ['status', 'priority', 'history', 'requesterCcEmails', 'attachments', 'closureChecklist']) {
+    for (const f of ['status', 'priority', 'history', 'requesterCcEmails', 'closureChecklist']) {
       expect(ALLOWED_TICKET_PATCH_FIELDS.has(f)).toBe(true);
     }
   });
   it('BLOQUEIA identidade e campos sensíveis', () => {
-    for (const f of ['id', 'trackingToken', 'createdAt', 'updatedAt', 'requesterEmail', 'requester', 'subject']) {
+    // `attachments` saiu na F2.2a: anexo entra pela ação `escrever` (o PATCH responde 409).
+    for (const f of ['id', 'trackingToken', 'createdAt', 'updatedAt', 'requesterEmail', 'requester', 'subject', 'attachments']) {
       expect(ALLOWED_TICKET_PATCH_FIELDS.has(f)).toBe(false);
     }
   });

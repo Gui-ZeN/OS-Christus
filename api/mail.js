@@ -51,7 +51,8 @@ import {
   extractInboundMessageBody,
   hasWaterIssueSignal,
 } from './_lib/inboundBody.js';
-import { isAttachmentPathInTicketScope } from './_lib/attachmentAccess.js';
+import { canRoleReadAttachmentPath, isAttachmentPathInTicketScope } from './_lib/attachmentAccess.js';
+import { buscadorDeReferencia } from './_lib/referenciaDoAnexo.js';
 import { isTicketOpen } from './_lib/statusFlow.js';
 import { matchSiteCode } from './_lib/siteMatch.js';
 import { detectAuthorization } from './_lib/authorization.js';
@@ -316,6 +317,32 @@ async function resolveFlowFallbackRecipients(db, trigger) {
   const templateRecipients = templateRecipientBuckets.flat();
 
   return [...new Set([...templateRecipients, ...userRecipients])];
+}
+
+// Os dois gatilhos que a tela do Diretor usa (ressalva B do seguranca).
+const GATILHOS_DO_DIRETOR = new Set(['EMAIL-DIRETORIA-SOLUCAO', 'EMAIL-DIRETORIA-APROVACAO']);
+
+/**
+ * OS DIRETORES DA OS, lidos do SERVIDOR (F2.2a, seguranca M1b).
+ *
+ * Quando quem envia é o Diretor, o `toEmail`/`ccEmail` do corpo não valem: era por eles que
+ * a mensagem "à Diretoria" podia ir para qualquer endereço. A mesma regra da tela
+ * (`src/services/ticketEmail/destinatarios.ts`): e-mails designados na OS e diretores
+ * designados por id, ativos pelas DUAS marcas (`active` e `status`).
+ */
+async function diretoresDaOs(db, ticket) {
+  const porEmail = parseEmailList(Array.isArray(ticket?.directorEmails) ? ticket.directorEmails : []);
+  const ids = new Set(
+    (Array.isArray(ticket?.directorIds) ? ticket.directorIds : []).map(valor => String(valor || '').trim()).filter(Boolean)
+  );
+  if (ids.size === 0) return porEmail;
+  const semAcento = valor => String(valor || '').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const porId = (await getCachedUsers(db))
+    .filter(pessoa => ids.has(String(pessoa?.id || '').trim()))
+    .filter(pessoa => pessoa?.active !== false && ['ativo', 'active'].includes(semAcento(pessoa?.status || 'Ativo')))
+    .map(pessoa => firstEmail(pessoa?.email))
+    .filter(Boolean);
+  return [...new Set([...porEmail, ...porId])];
 }
 
 function normalizeDirectorGreeting(body) {
@@ -1806,6 +1833,17 @@ async function handleSend(req, res) {
       if (user && !['Admin', 'Gestor', 'Diretor'].includes(user.role)) {
         return sendJson(res, 403, { ok: false, error: 'Permissão insuficiente.' });
       }
+      // ⚠️ O DIRETOR SÓ ESCREVE PARA A DIRETORIA (F2.2a, seguranca M1b; decisão do dono 03/12).
+      // Esta rota aceita gatilho, corpo e destinatário do chamador, e o Diretor mandava
+      // EMAIL-NOVA-MENSAGEM ao solicitante — ou a qualquer endereço — pela caixa corporativa.
+      // A tela dele usa só EMAIL-DIRETORIA-SOLUCAO/-APROVACAO (e a cópia interna deles, o
+      // plano B de `sendToConfiguredFlowRecipients`). Outro gatilho, ou nenhum, é 403. Os
+      // destinatários dele vêm da OS (`diretoresDaOs`), não do corpo.
+      // Ressalva B do seguranca: os DOIS gatilhos que a tela usa, não o prefixo — um
+      // `EMAIL-DIRETORIA-QUALQUER` cairia no modelo padrão com o corpo do chamador.
+      if (user?.role === 'Diretor' && !GATILHOS_DO_DIRETOR.has(String(trigger || '').trim())) {
+        return sendJson(res, 403, { ok: false, error: 'Seu perfil só envia mensagem à Diretoria.' });
+      }
       // Perfis não-Admin só disparam e-mail de OS dentro do seu escopo
       // territorial — evita usar o remetente corporativo como relay para OS de
       // outra região (texto/destinatário controlados pelo chamador).
@@ -1931,6 +1969,14 @@ async function handleSend(req, res) {
     // arbitrários do bucket (SSRF/exfiltração de contratos de outra sede). No fluxo
     // público, as fotos da abertura acompanham o e-mail (feature intencional), mas
     // vindas do DOC DO SERVIDOR (paths da própria OS), não do payload do cliente.
+    // M2 (F2.2a): papel de quem envia (o cron e o formulário público não têm) e a OS lida
+    // acima, para exigir referência gravada.
+    const contextoDosAnexos = {
+      papel: quemEnvia?.role || null,
+      ator: quemEnvia?.email || null,
+      ticketRef: ticketSnapForSend.ref,
+      ticketData: ticketDataForSend,
+    };
     const outboundAttachments = isPublicCreationEmail
       ? await resolveOutboundAttachments(
           (Array.isArray(ticketDataForSend?.attachments) ? ticketDataForSend.attachments : []).map(a => ({
@@ -1938,9 +1984,10 @@ async function handleSend(req, res) {
             name: a?.name,
             contentType: a?.contentType,
           })),
-          ticketId
+          ticketId,
+          contextoDosAnexos
         )
-      : await resolveOutboundAttachments(body.attachments, ticketId);
+      : await resolveOutboundAttachments(body.attachments, ticketId, contextoDosAnexos);
 
     const storedTemplate = await resolveEmailTemplate(db, trigger);
     const templateSubject = repairMojibake(
@@ -2014,16 +2061,24 @@ async function handleSend(req, res) {
       (shouldUseFinanceThread && String(thread?.subject || '').trim() ? repairMojibake(String(thread.subject)) : '') ||
       resolvedSubject;
 
+    // M1b: para o Diretor, os diretores da OS no lugar do `toEmail` do corpo.
+    const diretorEnvia = quemEnvia?.role === 'Diretor';
     const explicitRecipients = publicRecipientOverride !== null
       ? (publicRecipientOverride ? [publicRecipientOverride] : [])
-      : parseEmailList(toEmailInput);
+      : diretorEnvia
+        ? await diretoresDaOs(db, ticketForCopies)
+        : parseEmailList(toEmailInput);
     const templateRecipients = parseEmailList(storedTemplate?.recipients || '');
     const flowFallbackRecipients = await resolveFlowFallbackRecipients(db, trigger);
     const threadRecipients = parseEmailList(thread?.toEmail || '');
     const directorRecipientsMerged = [...new Set([...templateRecipients, ...flowFallbackRecipients])];
     const recipients = internalCopy
       ? (internalEmail ? [internalEmail] : [])
-      : explicitRecipients.length > 0
+      : diretorEnvia
+        // Diretores da OS + modelo. Nunca a rede "todos os diretores ativos" do fallback:
+        // a tela do Diretor também não a usa (`skipDirectorFallback`).
+        ? [...new Set([...explicitRecipients, ...templateRecipients])]
+        : explicitRecipients.length > 0
         ? explicitRecipients
         : isDirectorTrigger
           ? directorRecipientsMerged
@@ -2052,7 +2107,7 @@ async function handleSend(req, res) {
             : mergeEmailLists(body.ccEmail || body.cc || '', thread?.ccEmail || '', ticketCopyRecipients),
           recipients
         )
-      : filterCopyRecipients(body.ccEmail || body.cc || '', recipients);
+      : filterCopyRecipients(diretorEnvia ? ticketForCopies.directorCcEmails : body.ccEmail || body.cc || '', recipients);
     // CC fixo da caixa de recebimento: garante que a resposta do cliente (mesmo
     // "responder a todos") também chegue à caixa que o sistema vigia — cinto e
     // suspensório com o Reply-To. Só na conversa com o solicitante; adicionado
@@ -4370,12 +4425,32 @@ async function handleReprocessInbound(req, res) {
 // Sem esta checagem, `path` livre baixaria qualquer objeto do bucket (contratos de
 // outra sede) e o antigo fallback `fetch(url)` permitia SSRF — ambos disparáveis
 // antes mesmo da autenticação. O fallback por URL foi removido de propósito.
-async function resolveOutboundAttachments(attachments, ticketId) {
+//
+// ⚠️ E MAIS DUAS TRAVAS (F2.2a, seguranca M2). Estar na pasta da OS não bastava:
+//  - o PAPEL de quem envia tem de ler aquela pasta (`canRoleReadAttachmentPath`, a mesma
+//    matriz do download) — senão o Diretor recebia por e-mail o comprovante de pagamento
+//    que o download recusa;
+//  - o arquivo tem de estar GRAVADO na OS (documento, compras ou histórico — a mesma busca
+//    do download). Um arquivo subido e nunca registrado não sai anexado.
+// O que falhar sai do e-mail, e fica registrado (`email.anexo.descartado`).
+async function resolveOutboundAttachments(attachments, ticketId, { papel = null, ator = null, ticketRef = null, ticketData = null } = {}) {
   if (!Array.isArray(attachments) || attachments.length === 0) return [];
 
   const filtered = attachments.slice(0, MAX_ATTACHMENTS);
   const bucket = getStorage().bucket();
   const results = [];
+  const buscar = ticketRef ? buscadorDeReferencia(ticketRef, ticketData) : async () => null;
+  const descartar = async (path, motivo) => {
+    console.error('[mail] anexo de saída descartado', { ticketId, path, motivo, papel });
+    await writeAuditLog({
+      actor: ator || 'sistema',
+      action: 'email.anexo.descartado',
+      entity: 'ticket',
+      entityId: ticketId,
+      before: { path, motivo, papel },
+      after: null,
+    });
+  };
 
   for (const attachment of filtered) {
     const path = String(attachment?.path || '').trim();
@@ -4385,6 +4460,14 @@ async function resolveOutboundAttachments(attachments, ticketId) {
 
     if (!isAttachmentPathInTicketScope(path, ticketId)) {
       console.error('[mail] anexo de saída recusado: path fora do escopo da OS', { ticketId, path });
+      continue;
+    }
+    if (!canRoleReadAttachmentPath(papel, path)) {
+      await descartar(path, 'papel');
+      continue;
+    }
+    if (!(await buscar({ path, driveFileId: null }))) {
+      await descartar(path, 'sem-referencia');
       continue;
     }
 

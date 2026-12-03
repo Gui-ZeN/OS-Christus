@@ -154,18 +154,21 @@ async function main() {
   // `route=send` aceita destinatario e html do chamador e sai assinado (DKIM) pela
   // caixa corporativa. Exigia so login + territorio: um Usuario mandava qualquer
   // e-mail, para qualquer endereco, em nome da OS da sede dele (seguranca, 02/12).
-  // Nenhuma tela do Usuario envia; o Diretor envia (mensagem a Diretoria).
+  // Nenhuma tela do Usuario envia; o Diretor envia SÓ a mensagem a Diretoria (F2.2a,
+  // seguranca M1b): sem gatilho EMAIL-DIRETORIA-*, o mesmo pedido de relay é 403 para ele.
   // "Nao 403" conta como passar o portao: sem Gmail no emulador o envio falha DEPOIS.
-  for (const [papel, email, osId, barrado] of [
+  const relay = { toEmail: 'alvo@fora.example', html: '<b>PHISH-MARCA</b>' };
+  for (const [papel, email, osId, barrado, extra = {}] of [
     ['Usuario', 'usuario.pe@test.local', 'OS-0007', true],
     ['Gestor', 'gestor.e2e@test.local', 'OS-0001', false],
-    ['Diretor', 'diretor.e2e@test.local', 'OS-0001', false],
+    ['Diretor', 'diretor.e2e@test.local', 'OS-0001', true],
+    ['Diretor (gatilho da Diretoria)', 'diretor.e2e@test.local', 'OS-0001', false, { trigger: 'EMAIL-DIRETORIA-SOLUCAO' }],
   ]) {
     const token = await signIn(email);
     const res = await fetch(`${API}/api/mail?route=send`, {
       method: 'POST',
       headers: { authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ticketId: osId, toEmail: 'alvo@fora.example', html: '<b>PHISH-MARCA</b>' }),
+      body: JSON.stringify({ ticketId: osId, ...relay, ...extra }),
     });
     check(
       `POST route=send pelo ${papel} ${barrado ? 'recusado (403)' : 'passa o portao de papel'}`,

@@ -362,11 +362,13 @@ for (const [tipo, texto] of [['system', 'OS encerrada.'], ['customer', 'Solicita
   check(`Diretor sem status, entrada "${tipo}" pública → gravada interna, fora da página pública`,
     r.status === 200 && pagina.status === 200 && !JSON.stringify(pagina.json).includes(texto.slice(0, 20)), `HTTP ${r.status}/${pagina.status}`);
 }
-// A resposta pública legítima do Diretor (modo "público" da Caixa) continua pública.
+// (decisão, MUDOU na F2.2a — seguranca M1a, dono 03/12): o Diretor não responde ao
+// solicitante. A "resposta pública" dele pelo PATCH (tech) também vira nota interna.
 const respostaDoDiretor = `x-${randomUUID()}`;
 r = await patch(diretor, { id: L, updates: { history: [{ id: respostaDoDiretor, type: 'tech', visibility: 'public', text: 'Resposta da diretoria ao solicitante.', time: new Date() }] } });
 pagina = await paginaPublica(L);
-check('resposta pública do Diretor (tech) continua no acompanhamento', r.status === 200 && pagina.status === 200 && JSON.stringify(pagina.json).includes('Resposta da diretoria'), `HTTP ${r.status}/${pagina.status}`);
+check('(decisão F2.2a) resposta pública do Diretor (tech) → gravada interna, fora do acompanhamento', r.status === 200 && pagina.status === 200
+  && !JSON.stringify(pagina.json).includes('Resposta da diretoria') && (await historico(L)).find(h => h.id === respostaDoDiretor)?.visibility === 'internal', `HTTP ${r.status}/${pagina.status}`);
 // ⚠️ A nota interna da Caixa (modo padrão do compositor, que o Diretor usa) manda `status`
 // SEMPRE, igual ao atual. Recusar pela simples presença da chave calaria o Diretor.
 await semear(L, { status: 'Em andamento' });

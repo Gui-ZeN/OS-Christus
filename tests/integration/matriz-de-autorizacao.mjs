@@ -209,6 +209,43 @@ check(
 );
 
 // ═════════════════════════════════════════════════════════════════════════════
+// EIXO 2b — as AÇÕES da OS, uma a uma (F2.2a)
+// ═════════════════════════════════════════════════════════════════════════════
+
+/**
+ * `tickets:acao` é UMA rota com várias ações dentro (`trocar-etapa`, `escrever`…), e os
+ * eixos acima a sondam com corpo `{}` — que nem chega a escolher ação. Aqui cada ação sai
+ * da TABELA (`ACOES_DA_OS`), com um corpo no formato dela: ação nova entra na matriz no
+ * dia em que entra na tabela.
+ */
+const { ACOES_DA_OS } = await import('../../api/_lib/acoesDaOs.js');
+const acoesAbertas = [];
+for (const nome of ACOES_DA_OS.keys()) {
+  for (const [desc, token] of [['sem token', null], ['token forjado', TOKEN_FORJADO]]) {
+    const headers = { 'Content-Type': 'application/json' };
+    if (token) headers.Authorization = `Bearer ${token}`;
+    let status;
+    try {
+      const res = await fetch(`${API}/api/tickets?route=acao`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ id: 'OS-0001', acao: nome, chave: 'x', dados: { modo: 'interna', texto: 'x', etapa: 'Concluída' } }),
+        signal: AbortSignal.timeout(20000),
+      });
+      status = res.status;
+    } catch (error) {
+      status = `erro-de-rede: ${error.message}`;
+    }
+    if (status !== 401) acoesAbertas.push(`${nome} ${desc} → ${status}`);
+  }
+}
+check(
+  `cada ação da tabela (${[...ACOES_DA_OS.keys()].join(', ')}) responde 401 sem credencial e com token forjado`,
+  ACOES_DA_OS.has('trocar-etapa') && ACOES_DA_OS.has('escrever') && acoesAbertas.length === 0,
+  acoesAbertas.join(' | ')
+);
+
+// ═════════════════════════════════════════════════════════════════════════════
 // EIXO 3 — as públicas continuam públicas
 // ═════════════════════════════════════════════════════════════════════════════
 

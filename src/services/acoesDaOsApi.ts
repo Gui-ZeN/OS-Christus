@@ -29,6 +29,20 @@ export type DadosDaTrocaDeEtapa = {
   destinatarios?: string[];
 };
 
+/**
+ * `escrever` (F2.2a): nota interna, resposta ao solicitante ou mensagem à Diretoria. O
+ * servidor monta a entrada (tipo, visibilidade, remetente, hora) e ACRESCENTA os anexos
+ * à lista da OS — a tela nunca mais manda a lista inteira.
+ */
+export type DadosDaEscrita = {
+  modo: 'interna' | 'solicitante' | 'diretoria';
+  texto: string;
+  /** Só o caminho e o nome: tipo e tamanho o servidor lê do arquivo no bucket. */
+  anexos?: Array<{ path: string; name: string }>;
+};
+
+type DadosPorAcao = { 'trocar-etapa': DadosDaTrocaDeEtapa; escrever: DadosDaEscrita };
+
 export type ResultadoDaAcao =
   | { ok: true; ticket: Ticket; repetida: boolean; avisoDeEtapa?: AvisoDeEtapa }
   /** `status` 0 = a resposta não chegou (rede). `codigo` pode faltar em servidor antigo. */
@@ -39,11 +53,11 @@ export function novaChave(prefixo: string) {
   return `${prefixo}-${crypto.randomUUID()}`;
 }
 
-export async function executarAcao(
+export async function executarAcao<A extends keyof DadosPorAcao>(
   id: string,
-  acao: 'trocar-etapa',
+  acao: A,
   chave: string,
-  dados: DadosDaTrocaDeEtapa
+  dados: DadosPorAcao[A]
 ): Promise<ResultadoDaAcao> {
   let response: Response;
   try {

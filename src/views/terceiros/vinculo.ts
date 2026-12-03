@@ -45,7 +45,7 @@ export function idsLigadosAOs(ticket: OsDoVinculo, todos: TerceiroDoVinculo[]): 
   return Array.isArray(ticket.vendorIds) ? ticket.vendorIds : terceirosDaOs(ticket, todos).map(t => t.id);
 }
 
-const mesmosIds = (a: string[], b: string[]) => a.length === b.length && a.every(id => b.includes(id));
+export const mesmosIds = (a: string[], b: string[]) => a.length === b.length && a.every(id => b.includes(id));
 
 /**
  * O `vendorIds` que a triagem grava. `undefined` = NÃO gravar o campo (nem o

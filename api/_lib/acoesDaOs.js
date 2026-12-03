@@ -17,6 +17,9 @@ import { ETAPA, etapaConhecida, etapaDe } from './etapas.js';
  */
 export const ACOES_DA_OS = new Map([
   ['trocar-etapa', Object.freeze({ papeis: Object.freeze(['Admin', 'Gestor']) })],
+  // F2.2a: o papel da AÇÃO é o mais largo dos modos; o do modo é conferido em
+  // `MODOS_DE_ESCRITA`, também antes de ler a OS.
+  ['escrever', Object.freeze({ papeis: Object.freeze(['Admin', 'Gestor', 'Diretor']) })],
 ]);
 
 /** A ação pelo nome EXATO, ou `null`. Nada de normalizar: apelido é outra ação. */
@@ -49,7 +52,7 @@ export const CODIGOS_DE_RECUSA_DA_ACAO = Object.freeze({
   'acao-desconhecida': 400,
   papel: 403, // o papel do token não executa esta ação
   'id-invalido': 400,
-  'chave-invalida': 400, // fora do formato etapa-<uuid>
+  'chave-invalida': 400, // fora do formato da ação: etapa-<uuid> ou nota-<uuid>
   'dados-invalidos': 400,
   'etapa-invalida': 400,
   'de-invalido': 400,
@@ -69,6 +72,12 @@ export const CODIGOS_DE_RECUSA_DA_ACAO = Object.freeze({
   // Inalcançável hoje (Admin/Gestor têm transição livre e o destino é sempre canônico);
   // fica para a resposta nunca sair sem código se a regra de transição apertar.
   'transicao-nao-permitida': 409,
+  // ── escrever (F2.2a) ──
+  'modo-invalido': 400, // fora de interna | solicitante | diretoria, sem normalizar
+  'texto-invalido': 400, // não é texto, tem caractere proibido ou passa do teto
+  'texto-vazio': 400, // sem texto e sem anexo
+  'anexo-invalido': 400, // forma, caminho, nome, ou o arquivo não está no bucket
+  'anexos-demais': 400, // mais que MAX_ANEXOS_DA_NOTA
 });
 
 // ── Formatos fechados ────────────────────────────────────────────────────────────
@@ -157,4 +166,134 @@ export function lerMotivo(valor) {
     return { erro: `O motivo passa de ${MAX_MOTIVO} caracteres.` };
   }
   return { motivo: limpo };
+}
+
+// ── escrever (F2.2a, 03/12/2026) ─────────────────────────────────────────────────
+
+/**
+ * OS TRÊS MODOS DE ESCREVER NA OS, e o que cada um grava. Decisão do dono (03/12): o
+ * Diretor NÃO responde ao solicitante — antes o PATCH deixava.
+ *
+ * `entrada` é decidida AQUI, nunca pelo corpo (seguranca, M8): tipo, visibilidade e
+ * canal forjados no pedido não chegam ao banco. `solicitante` é a única que sai no
+ * acompanhamento público (`tech` + `public`).
+ *
+ * `textoSoComAnexo`: a frase que a tela já gravava quando a pessoa só anexava. Sem texto,
+ * a linha pública não apareceria no acompanhamento (ele pula entrada sem texto).
+ *
+ * ⚠️ `Map`, como `ACOES_DA_OS`: `MODOS['__proto__']` existe em objeto literal.
+ */
+const PAPEIS_DA_EQUIPE = Object.freeze(['Admin', 'Gestor', 'Diretor']);
+export const MODOS_DE_ESCRITA = new Map([
+  ['interna', Object.freeze({
+    papeis: PAPEIS_DA_EQUIPE,
+    entrada: Object.freeze({ type: 'internal', visibility: 'internal' }),
+    textoSoComAnexo: 'Mensagem interna enviada com anexo.',
+  })],
+  ['diretoria', Object.freeze({
+    papeis: PAPEIS_DA_EQUIPE,
+    entrada: Object.freeze({ type: 'internal', visibility: 'internal', channel: 'director' }),
+    textoSoComAnexo: 'Mensagem interna enviada com anexo.',
+  })],
+  ['solicitante', Object.freeze({
+    papeis: Object.freeze(['Admin', 'Gestor']),
+    entrada: Object.freeze({ type: 'tech', visibility: 'public', channel: 'public' }),
+    textoSoComAnexo: 'Mensagem enviada com anexo.',
+  })],
+]);
+
+/** O modo pelo nome EXATO, ou `null`. `' interna'` e `'Solicitante'` são outro modo. */
+export function modoDeEscrita(nome) {
+  return typeof nome === 'string' && MODOS_DE_ESCRITA.has(nome) ? MODOS_DE_ESCRITA.get(nome) : null;
+}
+
+export function podeEscreverNoModo(nome, papel) {
+  const modo = modoDeEscrita(nome);
+  return Boolean(modo) && typeof papel === 'string' && modo.papeis.includes(papel);
+}
+
+/**
+ * A chave do `escrever`: `nota-<uuid>` em minúsculas. Prefixo PRÓPRIO, diferente do
+ * `etapa-` da troca: a chave vira o id da entrada, e com prefixos distintos uma ação
+ * nunca alcança a entrada da outra — nem `avaliacao-`, `dropped-`, `dup-` do servidor.
+ */
+const CHAVE_DA_NOTA = /^nota-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+export function chaveDaNotaValida(chave) {
+  return typeof chave === 'string' && CHAVE_DA_NOTA.test(chave);
+}
+
+/** Teto do texto (decisão do Chefe, 03/12). Acima dele é recusa, nunca corte. */
+export const MAX_TEXTO_DA_NOTA = 5000;
+
+/**
+ * O texto da nota, conferido (seguranca, M6). Mesmas classes do motivo, com duas
+ * diferenças: o teto, e a quebra de linha do Outlook (`\r\n`, `\r`) e o `\t` colados são
+ * NORMALIZADOS antes da recusa — são o texto normal de quem cola um e-mail.
+ * @returns {{ texto: string } | { erro: string }}  `''` = sem texto
+ */
+export function lerTextoDaNota(valor) {
+  if (valor === undefined || valor === null) return { texto: '' };
+  if (typeof valor !== 'string') return { erro: 'O texto precisa ser texto.' };
+  const normalizado = valor.replace(/\r\n?/g, '\n').replace(/\t/g, ' ');
+  if (CONTROLE.test(normalizado) || BIDI.test(normalizado)) {
+    return { erro: 'O texto tem caracteres não permitidos.' };
+  }
+  const limpo = normalizado.replace(INVISIVEIS, '').replace(/\u00A0/g, ' ').trim();
+  if ([...limpo].length > MAX_TEXTO_DA_NOTA) {
+    return { erro: `O texto passa de ${MAX_TEXTO_DA_NOTA} caracteres.` };
+  }
+  return { texto: limpo };
+}
+
+/** O mesmo teto do upload em lote (`MAX_ATTACHMENTS` de tickets.js e mail.js). */
+export const MAX_ANEXOS_DA_NOTA = 10;
+const MAX_NOME_DO_ANEXO = 180;
+
+/**
+ * Os anexos da nota, conferidos na FORMA (seguranca, M4). O arquivo já subiu pelo
+ * `/api/attachments`; daqui só se lê `path` e `name`. Todo o resto do objeto
+ * (`driveFileId`, `archived`, `url`, `attachmentPath`, `signedFilePath`, `contentType`,
+ * `size`…) é ignorado: o servidor remonta o anexo a partir do bucket.
+ *
+ * O caminho é o EXATO que o upload de mensagem produz, desta OS, num dos três canais (a
+ * imagem colada sobe com o canal do modo daquele momento, então qualquer um vale). O nome
+ * do arquivo segue o que `slugFilename` deixa — sem `..`, `%`, `\`, espaço ou barra.
+ *
+ * Repetido sai (vale o primeiro). Se o arquivo EXISTE no bucket é conferido depois do
+ * escopo, na transação: aqui seria um oráculo sobre a pasta de uma OS alheia.
+ * @returns {{ anexos: {path: string, name: string}[] } | { codigo: string, erro: string }}
+ */
+export function lerAnexosDaNota(valor, idDaOs) {
+  if (valor === undefined || valor === null) return { anexos: [] };
+  if (!Array.isArray(valor)) return { codigo: 'anexo-invalido', erro: 'anexos precisa ser uma lista.' };
+  if (valor.length > MAX_ANEXOS_DA_NOTA) {
+    return { codigo: 'anexos-demais', erro: `No máximo ${MAX_ANEXOS_DA_NOTA} anexos por mensagem.` };
+  }
+  if (!idDaOsValido(idDaOs)) return { codigo: 'anexo-invalido', erro: 'Anexo inválido para esta OS.' };
+  const caminhoValido = new RegExp(
+    `^attachments/tickets/messages/${idDaOs}/(internal|public|director)/[A-Za-z0-9][A-Za-z0-9._-]{0,400}$`
+  );
+  const porCaminho = new Map();
+  for (const item of valor) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) {
+      return { codigo: 'anexo-invalido', erro: 'Anexo inválido.' };
+    }
+    const { path, name } = item;
+    if (typeof path !== 'string' || !caminhoValido.test(path)) {
+      return { codigo: 'anexo-invalido', erro: 'Anexo inválido para esta OS.' };
+    }
+    const doCaminho = path.split('/').pop();
+    let nome = doCaminho;
+    if (name !== undefined && name !== null && name !== '') {
+      if (typeof name !== 'string' || CONTROLE.test(name) || BIDI.test(name)) {
+        return { codigo: 'anexo-invalido', erro: 'Nome de anexo inválido.' };
+      }
+      nome = name.replace(INVISIVEIS, '').replace(/\u00A0/g, ' ').trim() || doCaminho;
+      if ([...nome].length > MAX_NOME_DO_ANEXO) {
+        return { codigo: 'anexo-invalido', erro: `Nome de anexo passa de ${MAX_NOME_DO_ANEXO} caracteres.` };
+      }
+    }
+    if (!porCaminho.has(path)) porCaminho.set(path, { path, name: nome });
+  }
+  return { anexos: [...porCaminho.values()] };
 }

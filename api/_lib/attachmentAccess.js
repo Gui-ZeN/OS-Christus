@@ -136,6 +136,23 @@ export function pinServerOnlyAttachmentFields(updates, storedTicket) {
   return pinValue(updates, index);
 }
 
+/**
+ * Há, em QUALQUER profundidade, uma chave que `findAttachmentReference` leria como caminho
+ * de anexo (`path`, `attachmentPath`, `signedFilePath`)? Basta a chave existir.
+ *
+ * F2.2a (ressalva A do seguranca): é a trava do PATCH para entrada NOVA de histórico. Sem
+ * ela, `{ meta: { attachmentPath } }` registrava um anexo por fora de `attachments`, e o
+ * arquivo passava a contar como "gravado na OS" para o download e para o e-mail.
+ */
+export function temChaveDeCaminhoDeAnexo(value, seen = new Set()) {
+  if (!value || typeof value !== 'object' || seen.has(value)) return false;
+  seen.add(value);
+  if (!Array.isArray(value) && [...ATTACHMENT_PATH_KEYS].some(key => Object.prototype.hasOwnProperty.call(value, key))) {
+    return true;
+  }
+  return (Array.isArray(value) ? value : Object.values(value)).some(child => temChaveDeCaminhoDeAnexo(child, seen));
+}
+
 export function findAttachmentReference(value, locator, seen = new Set()) {
   if (!value || typeof value !== 'object') return null;
   if (seen.has(value)) return null;

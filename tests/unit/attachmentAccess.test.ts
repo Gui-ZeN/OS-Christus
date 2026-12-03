@@ -5,6 +5,7 @@ import {
   findAttachmentReference,
   isAttachmentPathInTicketScope,
   pinServerOnlyAttachmentFields,
+  temChaveDeCaminhoDeAnexo,
 } from '../../api/_lib/attachmentAccess.js';
 
 describe('canRoleReadAttachmentPath (escopo de leitura por papel)', () => {
@@ -183,5 +184,18 @@ describe('pinServerOnlyAttachmentFields (driveFileId é só do servidor)', () =>
     );
     const ref = findAttachmentReference(pinned, { path: 'attachments/tickets/quotes/OS-A/x.pdf', driveFileId: 'drive-B' });
     expect(ref).toBeNull();
+  });
+});
+
+// F2.2a, ressalva A do seguranca: a trava do PATCH para entrada nova de histórico.
+describe('temChaveDeCaminhoDeAnexo', () => {
+  it('acha path, attachmentPath e signedFilePath em qualquer profundidade', () => {
+    expect(temChaveDeCaminhoDeAnexo({ meta: { attachmentPath: 'a' } })).toBe(true);
+    expect(temChaveDeCaminhoDeAnexo({ path: '' })).toBe(true);
+    expect(temChaveDeCaminhoDeAnexo({ x: [{ y: [{ signedFilePath: 'b' }] }] })).toBe(true);
+  });
+  it('entrada comum das telas não tem', () => {
+    expect(temChaveDeCaminhoDeAnexo({ id: 'x', type: 'system', time: new Date(), text: 'path: a', visibility: 'internal' })).toBe(false);
+    expect(temChaveDeCaminhoDeAnexo(null)).toBe(false);
   });
 });

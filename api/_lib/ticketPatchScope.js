@@ -43,7 +43,11 @@ export const ALLOWED_TICKET_PATCH_FIELDS = new Set([
   'responsible',
   'macroServiceId', 'macroServiceName', 'serviceCatalogId', 'serviceCatalogName',
   'directorIds', 'directorEmails', 'directorCcEmails', 'requesterCcEmails',
-  'attachments', 'history', 'viewingBy',
+  // ⚠️ `attachments` SAIU (F2.2a, 03/12/2026): a tela mandava a lista montada quando a
+  // OS foi aberta, e o anexo que outra pessoa subiu depois SUMIA da OS. Anexo entra pela
+  // ação `escrever`, que acrescenta sobre o que ela lê. O PATCH que ainda mandar o campo
+  // leva 409 `campo-aposentado` (api/tickets.js), nunca descarte calado.
+  'history', 'viewingBy',
   // Agenda operacional (versao nova). Campo fora desta lista e DESCARTADO EM
   // SILENCIO: a tela mostraria sucesso e o dado sumiria no reload.
   // `attentionOverride` é a correção humana sobre a atenção PROPOSTA pelo sistema.

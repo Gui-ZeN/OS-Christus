@@ -3,6 +3,33 @@
 Registro consolidado das mudanças. O histórico granular (com o "porquê") está
 nas mensagens de commit; este arquivo agrupa por tema para leitura rápida.
 
+## 2026-12-03 (F2.2a: escrever na OS vira ação do servidor)
+
+- Nota interna, resposta ao solicitante e mensagem à Diretoria (Caixa e `ConversaModal`)
+  passam por `POST /api/tickets?route=acao` com `acao: 'escrever'`. O servidor monta a
+  entrada (tipo, visibilidade, canal, remetente do token, hora) e ACRESCENTA os anexos a
+  `ticket.attachments` lido na transação. ⚠️ Fecha a escrita perdida: a nota mandava pelo
+  PATCH urgência, equipe, diretores, CC e a lista inteira de anexos montados na abertura da
+  OS, e apagava o que outra pessoa tinha gravado no meio.
+- A nota só leva ao PATCH os campos do painel que a pessoa mexeu; se uma das duas gravações
+  falhar, a tela diz exatamente o que ficou gravado. Teto de 5.000 caracteres (aviso na tela,
+  400 no servidor sem cortar). Chave estável por tentativa: reenviar não duplica.
+- O Diretor não responde ao solicitante (decisão do dono): a aba some, a ação dá 403, o
+  `tech` público dele vira interno no PATCH, e o e-mail dele só aceita os dois gatilhos da
+  Diretoria, com destinatários do servidor (ignora `toEmail`/`ccEmail` do corpo).
+- Anexo no e-mail exige a pasta do papel e referência gravada; o que falha sai do e-mail e é
+  auditado (`email.anexo.descartado`). O Diretor recebia comprovante de pagamento.
+- PATCH: `attachments` (no topo, na entrada de histórico ou caminho de anexo em qualquer
+  profundidade) → 409 `campo-aposentado`. A entrada nova do PATCH é remontada por lista de
+  campos (`id`, `type`, `sender` do token, `time`, `text`, `visibility`).
+- O parecer do "Liberar para orçamento" grava como nota interna (já não aparecia no
+  acompanhamento; efeito visível nenhum).
+- Verificado: E2E do CI 48/48, integração do CI completa (`escrever` 177), vitest 1721, tsc.
+  seguranca LIBERA; auditor APROVADO COM RESSALVAS. Limites: até a F2.2b o texto do e-mail
+  pode diferir do gravado e Admin/Gestor ainda mandam e-mail a qualquer um; arquivo órfão no
+  bucket quando a ação recusa; `id` não-string e `time` cru na entrada nova do PATCH
+  (endurecer na próxima fatia que mexer nele).
+
 ## 2026-12-03 (F2.0b: as telas trocam a etapa pela ação do servidor)
 
 - A Gestão (Trocar etapa) e a Caixa (seletor do chat, Liberar para orçamento, Cancelar,

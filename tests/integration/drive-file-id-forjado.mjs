@@ -109,7 +109,10 @@ await ownRef.set({
 const gestor = await signIn('gestor.e2e@test.local');
 const forged = { name: 'plantado.pdf', path: plantedPath, archived: true, driveFileId: STOLEN_ID };
 
-const res = await patch(gestor, {
+// F2.2a (M5): `attachments` e `history[].attachments` saíram do PATCH — a requisição
+// inteira é recusada (409), e nada dela é gravado. Anexo entra pela ação `escrever`, que
+// remonta cada um a partir do bucket (tests/integration/escrever.mjs, caso 20).
+const recusado = await patch(gestor, {
   attachments: [
     { name: 'laudo.pdf', path: ownArchivedPath }, // tela reenvia o arquivado sem os campos
     forged,
@@ -117,25 +120,34 @@ const res = await patch(gestor, {
   orcamento: { anexos: [forged], notas: [{ id: 'n1', texto: 'nota', anexo: forged }] },
   history: [{ id: `h-${Date.now()}`, type: 'internal', text: 'anexo', time: new Date().toISOString(), attachments: [forged] }],
 });
-check('PATCH do Gestor na OS dele é aceito', res.status === 200, `HTTP ${res.status} ${JSON.stringify(res.json).slice(0, 160)}`);
+check('PATCH com attachments → 409 campo-aposentado', recusado.status === 409 && recusado.json?.codigo === 'campo-aposentado', `HTTP ${recusado.status} ${JSON.stringify(recusado.json).slice(0, 160)}`);
+const intacta = (await ownRef.get()).data() || {};
+check('…e nada dele é gravado (nem o orcamento que veio junto)', intacta.orcamento === undefined
+  && (intacta.attachments || []).length === 1 && (await ownRef.collection('historyEntries').get()).size === 0);
+
+// O pino de `driveFileId` continua valendo onde o PATCH ainda aceita anexo: o `orcamento`.
+const res = await patch(gestor, {
+  orcamento: { anexos: [forged], notas: [{ id: 'n1', texto: 'nota', anexo: forged }] },
+});
+check('PATCH do Gestor na OS dele (só orcamento) é aceito', res.status === 200, `HTTP ${res.status} ${JSON.stringify(res.json).slice(0, 160)}`);
 
 const saved = (await ownRef.get()).data() || {};
 const hist = await ownRef.collection('historyEntries').get();
 const ids = allDriveIds([saved, ...hist.docs.map(d => d.data())]);
 check(
-  'driveFileId forjado NÃO fica gravado (attachments, orcamento, history)',
+  'driveFileId forjado NÃO fica gravado (orcamento)',
   !ids.includes(STOLEN_ID),
   `ids gravados: ${JSON.stringify(ids)}`
 );
 const keptArchived = (saved.attachments || []).find(a => a.path === ownArchivedPath);
 check(
-  'anexo já arquivado reenviado sem os campos continua apontando para o Drive',
+  'anexo já arquivado continua apontando para o Drive',
   keptArchived?.driveFileId === OWN_ARCHIVED_ID && keptArchived?.archived === true,
   JSON.stringify(keptArchived)
 );
 check(
   'o anexo plantado ficou gravado como anexo comum (sem archived)',
-  (saved.attachments || []).some(a => a.path === plantedPath && a.archived === undefined && a.driveFileId === undefined)
+  (saved.orcamento?.anexos || []).some(a => a.path === plantedPath && a.archived === undefined && a.driveFileId === undefined)
 );
 
 const dl = await download(gestor, plantedPath, STOLEN_ID);

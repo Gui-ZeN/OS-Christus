@@ -13,7 +13,7 @@ import { useApp } from '../context/AppContext';
 import { useAttachmentPreview } from '../context/AttachmentPreviewContext';
 import { useClickOutside } from '../hooks/useClickOutside';
 import { useToast } from '../hooks/useToast';
-import { HistoryItem, Ticket, TicketAttachment } from '../types';
+import { Ticket, TicketAttachment } from '../types';
 import {
   ORDEM_DAS_ETAPAS,
   etapaDe,
@@ -33,6 +33,8 @@ import { uploadMessageAttachment } from '../services/ticketStorage';
 import { deleteTicketInApi, fetchTicketHistoryPage } from '../services/ticketsApi';
 import { getAuthenticatedActorHeaders } from '../services/actorHeaders';
 import { useTrocaDeEtapa } from '../hooks/useTrocaDeEtapa';
+import { textoPassaDoTeto, useEscrever } from '../hooks/useEscrever';
+import { AvisoDoTetoDoCampo, EVENTO_TEXTO_TROCADO } from '../components/ui/AvisoDoTeto';
 import { formatDateTimeSafe } from '../utils/date';
 import { getTicketRegionLabel, getTicketSiteLabel } from '../utils/ticketTerritory';
 import { DateTimePicker } from './inbox/DateTimePicker';
@@ -54,7 +56,7 @@ import {
   type TicketDetailsFormState,
 } from './inbox/ticketForms';
 import { opcoesComOAtual, resolverClassificacao } from './inbox/classificacao';
-import { escolhaMudou, resolverVendorIds, terceirosDaOs, vendorIdsMudaram, type EscolhaDeTerceiros } from './terceiros/vinculo';
+import { escolhaMudou, mesmosIds, resolverVendorIds, terceirosDaOs, vendorIdsMudaram, type EscolhaDeTerceiros } from './terceiros/vinculo';
 
 
 
@@ -101,6 +103,8 @@ const EMPTY_TICKET: Ticket = {
 // convite para ela e o TICKET_STATUS discordarem em silêncio.
 const ALL_INBOX_STATUS_OPTIONS = Object.values(TICKET_STATUS);
 
+const primeiraMaiuscula = (frase: string) => frase.charAt(0).toUpperCase() + frase.slice(1);
+
 function resolveActorRole(role?: string | null): AppActorRole {
   if (role === 'Admin' || role === 'Gestor' || role === 'Diretor') return role;
   return 'Usuario';
@@ -129,6 +133,8 @@ export function InboxView() {
   // Toda troca de etapa desta tela vai pela ação do servidor (F2.0b). O Aceitar OS ainda
   // não: vira a ação `aceitar` na F2.3b.
   const trocarEtapa = useTrocaDeEtapa();
+  // Nota, resposta e mensagem à Diretoria vão pela ação `escrever` (F2.2a), não pelo PATCH.
+  const escrever = useEscrever();
 
   const [replyMode, setReplyMode] = useState<'public' | 'internal' | 'director'>('internal');
   const [sendStatusEmailUpdate, setSendStatusEmailUpdate] = useState(false);
@@ -181,6 +187,13 @@ export function InboxView() {
   // A escolha de terceiros como ela foi MONTADA (da OS), para saber se a pessoa mexeu.
   // Ref e não estado: só é lida ao enviar, e não precisa redesenhar nada.
   const escolhaMontada = useRef<EscolhaDeTerceiros>({ ids: [], email: '', equipe: '' });
+  // O mesmo para urgência, diretores e cópias da resposta (F2.2a): a nota deixou de
+  // levá-los, e o PATCH da ponte só os manda se a PESSOA mexeu desde a montagem.
+  const painelMontado = useRef<{ prioridade: string; diretores: string[]; cc: string[] }>({
+    prioridade: '',
+    diretores: [],
+    cc: [],
+  });
   const [involvedDirectorIds, setInvolvedDirectorIds] = useState<string[]>([]);
   const [sharedThirdPartyTags, setSharedThirdPartyTags] = useState<string[]>([]);
   const [thirdPartyTag, setThirdPartyTag] = useState('');
@@ -206,6 +219,8 @@ export function InboxView() {
   const canManageStatus = currentUser?.role === 'Admin' || currentUser?.role === 'Gestor';
   const canDeleteTicket = currentUser?.role === 'Admin';
   const canMessageDirector = currentUser?.role === 'Admin' || currentUser?.role === 'Gestor' || currentUser?.role === 'Diretor';
+  // O Diretor não responde ao solicitante (decisão do dono, 03/12/2026); o servidor recusa.
+  const canReplyToRequester = canManageStatus;
 
   const replyFileRef = useRef<HTMLInputElement>(null);
   const progressReportFileRef = useRef<HTMLInputElement>(null);
@@ -222,7 +237,11 @@ export function InboxView() {
     el.style.height = `${el.scrollHeight}px`;
   };
   const setReplyTextValue = (value: string) => {
-    if (replyTextRef.current) replyTextRef.current.value = value;
+    if (replyTextRef.current) {
+      replyTextRef.current.value = value;
+      // Escrever no `value` por código não dispara `input`: o aviso do teto precisa saber.
+      replyTextRef.current.dispatchEvent(new Event(EVENTO_TEXTO_TROCADO));
+    }
     autoGrowReply();
   };
   const lastMailSyncAtRef = useRef(0);
@@ -450,10 +469,14 @@ export function InboxView() {
     setReplyMode('internal'); // sempre volta para Nota Interna ao trocar de OS
     setTechTeam(activeTicket.assignedTeam || '');
     setCustomEmail(activeTicket.assignedEmail || '');
-    setPublicInterestedEmails(mergeEmails(activeTicket.requesterCcEmails || []));
-    setInvolvedDirectorIds(Array.isArray(activeTicket.directorIds) ? activeTicket.directorIds : []);
+    const ccMontado = mergeEmails(activeTicket.requesterCcEmails || []);
+    const diretoresMontados = Array.isArray(activeTicket.directorIds) ? activeTicket.directorIds : [];
+    const prioridadeMontada = activeTicket.status === TICKET_STATUS.NEW ? '' : activeTicket.priority || '';
+    painelMontado.current = { prioridade: prioridadeMontada, diretores: diretoresMontados, cc: ccMontado };
+    setPublicInterestedEmails(ccMontado);
+    setInvolvedDirectorIds(diretoresMontados);
     setPublicInterestedDraft('');
-    setTicketPriority(activeTicket.status === TICKET_STATUS.NEW ? '' : activeTicket.priority || '');
+    setTicketPriority(prioridadeMontada);
     setStatusDraft(activeTicket.status || '');
     setShowStageControls(false);
     setWaterIssueDraft(Boolean(activeTicket.waterIssue));
@@ -777,6 +800,38 @@ export function InboxView() {
     };
   };
   const escolhaAtual = (): EscolhaDeTerceiros => ({ ids: selectedThirdPartyIds, email: customEmail, equipe: techTeam });
+  /** Depois de gravar o painel, o que está na tela passa a ser a base do "a pessoa mexeu?". */
+  const marcarPainelComoGravado = () => {
+    escolhaMontada.current = escolhaAtual();
+    painelMontado.current = { ...painelMontado.current, prioridade: ticketPriority, diretores: involvedDirectorIds };
+  };
+  /**
+   * PONTE ATÉ A F2.3a: o que a pessoa MEXEU no painel e ainda não salvou, para ir num
+   * PATCH só com esses campos junto da nota. Antes a nota levava urgência, equipe e
+   * diretores SEMPRE, com os valores de quando a OS foi aberta — e desfazia o que outra
+   * pessoa tinha gravado nesse meio-tempo. `null` = nada mexido.
+   */
+  const camposDoPainelMexidos = (): { campos: Partial<Ticket>; rotulos: string[] } | null => {
+    const campos: Partial<Ticket> = {};
+    const rotulos: string[] = [];
+    if (ticketPriority && ticketPriority !== painelMontado.current.prioridade) {
+      campos.priority = ticketPriority;
+      rotulos.push('urgência');
+    }
+    if (escolhaMudou(escolhaAtual(), escolhaMontada.current)) {
+      const antes = Object.keys(campos).length;
+      if (techTeam && techTeam !== (activeTicket.assignedTeam || '')) campos.assignedTeam = techTeam;
+      // Sem diretório, nada de terceiro (F1): `camposDoTerceiro` devolve vazio.
+      Object.assign(campos, camposDoTerceiro());
+      if (Object.keys(campos).length > antes) rotulos.push('equipe e terceiro');
+    }
+    if (!mesmosIds(involvedDirectorIds, painelMontado.current.diretores)) {
+      campos.directorIds = selectedDirectors.map(director => director.id);
+      campos.directorEmails = selectedDirectors.map(director => director.email).filter(Boolean);
+      rotulos.push('diretores');
+    }
+    return rotulos.length > 0 ? { campos, rotulos } : null;
+  };
   const AVISO_SEM_DIRETORIO =
     'Os terceiros e as equipes não carregaram. Recarregue a página antes de salvar, para não gravar a OS sem o terceiro dela.';
   const quickPanelCollapsed = !quickPanelExpanded;
@@ -1038,7 +1093,7 @@ export function InboxView() {
       }, undefined);
       // updateTicket NÃO lança: devolve false e reverte o update otimista. Sem
       // checar isso, o toast de sucesso apareceria mesmo com o PATCH falhando.
-      if (persisted) escolhaMontada.current = escolhaAtual();
+      if (persisted) marcarPainelComoGravado();
       showToast(
         persisted
           ? 'Painel da OS atualizado.'
@@ -1151,7 +1206,7 @@ export function InboxView() {
         showToast('A OS não foi aceita — verifique a conexão e tente de novo.', 5000);
         return;
       }
-      escolhaMontada.current = escolhaAtual();
+      marcarPainelComoGravado();
       setStatusDraft(TICKET_STATUS.WAITING_TECH_OPINION);
       voltarDataParaHoje();
       showToast('Triagem concluída e OS aceita.', 2500);
@@ -1190,10 +1245,15 @@ export function InboxView() {
 
   const handleSend = async () => {
     if (isSending) return;
-    setIsSending(true);
-    const now = new Date();
-    const sender = displayActorLabel;
     const trimmedReply = getReplyText().trim();
+    // ⚠️ Acima do teto o servidor recusa. Avisar ANTES de subir anexo e de gravar o painel:
+    // nada sai, e o texto fica para a pessoa encurtar.
+    const tetoEstourado = textoPassaDoTeto(trimmedReply);
+    if (tetoEstourado) {
+      showToast(tetoEstourado, 6000);
+      return;
+    }
+    setIsSending(true);
 
     try {
       let uploadedReplyAttachments: TicketAttachment[] = [];
@@ -1206,13 +1266,16 @@ export function InboxView() {
       if (inlineImages.length > 0) {
         uploadedReplyAttachments = [...uploadedReplyAttachments, ...inlineImages];
       }
-
-      const messageWithAttachments = trimmedReply;
+      // Para a ação vão só caminho e nome: o resto o servidor lê do arquivo no bucket.
+      const anexosDaAcao = uploadedReplyAttachments
+        .filter(anexo => anexo.path)
+        .map(anexo => ({ path: String(anexo.path), name: anexo.name }));
+      const temMensagem = Boolean(trimmedReply) || anexosDaAcao.length > 0;
+      const comTextoMantido = (frase: string) => `${frase.trim()} Seu texto foi mantido.`;
 
       if (replyMode === 'internal') {
-        const items: HistoryItem[] = [];
         // A troca de etapa desta interação, se houver. Vai pela AÇÃO do servidor (F2.0b),
-        // que monta a entrada de histórico dela; o PATCH abaixo leva só o que não é etapa.
+        // que monta a entrada de histórico dela.
         let troca: { status: Ticket['status']; motivo?: string } | null = null;
         // Decisão de e-mail da mudança de status (definida pelo modal, quando a
         // transição é voltada pra fora). Passos internos não avisam.
@@ -1251,17 +1314,6 @@ export function InboxView() {
           troca = { status: requestedStatus, motivo: statusReason };
           // ⚠️ O TEXTO DIGITADO JUNTO COM A TROCA VIRA NOTA (F2.0b, decisão do Chefe). Antes
           // ele era apagado do composer sem ir a lugar nenhum — só os anexos chegavam à OS.
-          if (trimmedReply || uploadedReplyAttachments.length > 0) {
-            items.push({
-              id: crypto.randomUUID(),
-              type: 'internal',
-              sender,
-              time: now,
-              text: messageWithAttachments || 'Atualização interna com anexos.',
-              visibility: 'internal',
-              attachments: uploadedReplyAttachments.length > 0 ? uploadedReplyAttachments : undefined,
-            });
-          }
         } else if (activeTicket.status === TICKET_STATUS.WAITING_TECH_OPINION) {
           // A trava de classificação mora em `motivoQueImpedeEtapa` — a mesma que a
           // tela de Gestão consulta. Enquanto ela vivia só aqui, qualquer tela nova
@@ -1281,96 +1333,50 @@ export function InboxView() {
           // para orçamento" e é isso que a pessoa espera dele. Quem precisa registrar
           // a espera por aprovação escolhe a etapa no seletor, que agora a oferece.
           troca = { status: TICKET_STATUS.WAITING_BUDGET };
-          if (trimmedReply || uploadedReplyAttachments.length > 0) {
-            items.push({
-              id: crypto.randomUUID(),
-              type: 'tech',
-              sender,
-              time: now,
-              text: messageWithAttachments || 'Parecer técnico encaminhado para aprovação.',
-              visibility: 'internal',
-              attachments: uploadedReplyAttachments.length > 0 ? uploadedReplyAttachments : undefined,
-            });
-          }
-          // ⚠️ "Parecer consolidado. OS liberada para orçamento." saiu daqui (F2.0b): era a
-          // entrada da TROCA, e quem a escreve agora é o servidor, junto com a troca.
-        } else if (trimmedReply || uploadedReplyAttachments.length > 0) {
-          items.push({
-            id: crypto.randomUUID(),
-            type: 'internal',
-            sender,
-            time: now,
-            text: messageWithAttachments || 'Atualização interna com anexos.',
-            visibility: 'internal',
-            attachments: uploadedReplyAttachments.length > 0 ? uploadedReplyAttachments : undefined,
-          });
+          // O parecer digitado vira nota interna pela ação `escrever` (F2.2a). "Parecer
+          // consolidado. OS liberada para orçamento." é a entrada da TROCA, e quem a
+          // escreve é o servidor, junto com a troca (F2.0b).
         }
 
         if (troca && !dataDaEtapaOk()) return;
 
         /**
-         * O QUE VAI PELO PATCH, separado da troca (F2.0b).
+         * A ORDEM DAS GRAVAÇÕES (F2.2a): painel mexido → nota → troca de etapa.
          *
-         * · Nota sozinha: o mesmo de antes, MENOS o `status`. Ele ia sempre, igual ao da
-         *   tela — e com a tela desatualizada, a nota de um Gestor devolvia a OS à etapa
-         *   velha pelo PATCH, por cima da troca que outra pessoa tinha feito.
-         * · "Liberar para orçamento": só a entrada do parecer (e os anexos dela), sem
-         *   urgência, equipe nem diretores. A ação `escrever` chega na F2.2a.
-         * · Troca pelo seletor: só os anexos e o que a pessoa MEXEU — como o terceiro,
-         *   que já seguia a escolha (`escolhaMudou`).
+         * · O painel primeiro: se ele falhar, NADA foi gravado e o texto fica. Ele vai
+         *   num PATCH só com o que a pessoa mexeu — sem `history` e sem `attachments`,
+         *   que o PATCH recusa desde esta fatia. É a ponte até a F2.3a.
+         * · A nota pela ação `escrever`. O servidor monta a entrada e ACRESCENTA os
+         *   anexos à lista da OS — o anexo que outra pessoa subiu depois não some mais.
+         * · A troca por último: o parecer fica antes da liberação no histórico, e se a
+         *   troca for recusada a nota já está salva — tentar de novo só repete a troca.
+         * Cada falha diz o que JÁ gravou; a nova tentativa refaz só o que faltou.
          */
-        let nota: Partial<Ticket> | null = null;
-        const anexosDaNota =
-          uploadedReplyAttachments.length > 0 ? [...(activeTicket.attachments || []), ...uploadedReplyAttachments] : null;
-        if (!troca) {
-          if (items.length > 0) {
-            nota = {
-              priority: ticketPriority || activeTicket.priority,
-              assignedTeam: techTeam || activeTicket.assignedTeam || '',
-              // Nota/resposta segue mesmo sem diretório, mas sem tocar no terceiro (F1),
-              // e só grava terceiro se a PESSOA mexeu na escolha: senão regravaria a
-              // escolha montada ao abrir e desfaria o que outro gestor gravou depois.
-              ...(escolhaMudou(escolhaAtual(), escolhaMontada.current) ? camposDoTerceiro() : {}),
-              // Persiste a seleção viva de diretores. O roteamento por diretoria saiu
-              // com a etapa de aprovação; a lista continua porque a Diretoria segue
-              // recebendo mensagem — só não decide mais etapa.
-              directorIds: selectedDirectors.map(director => director.id),
-              directorEmails: selectedDirectors.map(director => director.email).filter(Boolean),
-              attachments: anexosDaNota || activeTicket.attachments,
-              history: [...activeTicket.history, ...items],
-            };
-          }
-        } else {
-          const parcial: Partial<Ticket> = {};
-          if (items.length > 0) parcial.history = [...activeTicket.history, ...items];
-          if (anexosDaNota) parcial.attachments = anexosDaNota;
-          if (hasManualStatusTransition) {
-            if (ticketPriority && ticketPriority !== (activeTicket.priority || '')) parcial.priority = ticketPriority;
-            if (escolhaMudou(escolhaAtual(), escolhaMontada.current)) {
-              if (techTeam && techTeam !== (activeTicket.assignedTeam || '')) parcial.assignedTeam = techTeam;
-              Object.assign(parcial, camposDoTerceiro());
-            }
-            const diretoresAntes = Array.isArray(activeTicket.directorIds) ? activeTicket.directorIds : [];
-            const diretoresAgora = selectedDirectors.map(director => director.id);
-            if (diretoresAntes.length !== diretoresAgora.length || diretoresAntes.some(id => !diretoresAgora.includes(id))) {
-              parcial.directorIds = diretoresAgora;
-              parcial.directorEmails = selectedDirectors.map(director => director.email).filter(Boolean);
-            }
-          }
-          if (Object.keys(parcial).length > 0) nota = parcial;
-        }
-
-        // A nota ANTES da troca: o parecer fica antes da liberação no histórico, e se a
-        // troca for recusada a nota já está salva — tentar de novo só repete a troca.
-        if (nota) {
-          const persisted = await updateTicket(activeTicket.id, nota);
+        const painel = temMensagem || troca ? camposDoPainelMexidos() : null;
+        const painelSalvo = painel ? `o painel da OS (${painel.rotulos.join(', ')})` : '';
+        if (painel) {
+          const persisted = await updateTicket(activeTicket.id, painel.campos);
           // Não persistiu: preserva o texto digitado e avisa (o retorno pula a
           // limpeza do composer no fim; o finally reseta isSending).
           if (!persisted) {
-            showToast('Não foi possível salvar a atualização — verifique a conexão e tente de novo. Seu texto foi mantido.', 5000);
+            showToast(
+              comTextoMantido(`Nada foi gravado: ${painelSalvo} não salvou — verifique a conexão e tente de novo.`),
+              6000
+            );
             return;
           }
-          escolhaMontada.current = escolhaAtual();
+          marcarPainelComoGravado();
+        }
+
+        let notaSalva = false;
+        if (temMensagem) {
+          const resultado = await escrever(activeTicket.id, { modo: 'interna', texto: trimmedReply, anexos: anexosDaAcao });
+          if (resultado.ok === false) {
+            const motivo = resultado.incerto ? resultado.mensagem : `A nota não foi salva: ${resultado.mensagem}`;
+            showToast(comTextoMantido(painel ? `${primeiraMaiuscula(painelSalvo)} foi salvo. ${motivo}` : motivo), 6000);
+            return;
+          }
+          notaSalva = true;
         }
 
         if (troca) {
@@ -1386,14 +1392,17 @@ export function InboxView() {
           if (resultado.ok === false) {
             // A etapa escolhida e o motivo ficam, para tentar de novo. O que a nota levou
             // já gravou: sai do composer, senão a nova tentativa gravaria de novo.
-            if (nota) {
+            if (notaSalva) {
               setReplyTextValue('');
               setReplyFiles([]);
               setInlineImages([]);
               if (replyFileRef.current) replyFileRef.current.value = '';
             }
             const frase = resultado.incerto ? resultado.mensagem : `A etapa não mudou: ${resultado.mensagem}`;
-            showToast(nota ? `A nota foi salva. ${frase}` : frase, 6000);
+            const jaSalvo = notaSalva
+              ? (painel ? `A nota e ${painelSalvo} foram salvos. ` : 'A nota foi salva. ')
+              : (painel ? `${primeiraMaiuscula(painelSalvo)} foi salvo. ` : '');
+            showToast(`${jaSalvo}${frase}`, 6000);
             return;
           }
           voltarDataParaHoje();
@@ -1421,74 +1430,61 @@ export function InboxView() {
           );
         }
       } else if (replyMode === 'public') {
-        if (!trimmedReply && uploadedReplyAttachments.length === 0) {
+        if (!temMensagem || !canReplyToRequester) {
           setIsSending(false);
           return;
         }
-        const item: HistoryItem = {
-          id: crypto.randomUUID(),
-          type: 'tech',
-          sender,
-          time: now,
-          text: messageWithAttachments || 'Mensagem enviada com anexo.',
-          visibility: 'public',
-          attachments: uploadedReplyAttachments.length > 0 ? uploadedReplyAttachments : undefined,
-        };
+        /**
+         * As CÓPIAS são da OS, não da mensagem: só vão ao PATCH se a pessoa mexeu (antes
+         * iam sempre, e a lista de quando a OS foi aberta desfazia a de outra pessoa). Vão
+         * ANTES da resposta: se falharem, nada foi gravado e nenhum e-mail sai com uma
+         * cópia que a OS não registra.
+         */
         const selectedInterestedEmails = mergeEmails(publicInterestedEmails);
-        const persisted = await updateTicket(activeTicket.id, {
-          requesterCcEmails: selectedInterestedEmails,
-          attachments:
-            uploadedReplyAttachments.length > 0
-              ? [...(activeTicket.attachments || []), ...uploadedReplyAttachments]
-              : activeTicket.attachments,
-          history: [...activeTicket.history, item],
-        });
-        // Só notifica o solicitante DEPOIS de persistir: senão o e-mail sairia
-        // referenciando uma mensagem que não gravou (e o texto se perderia mudo).
-        if (!persisted) {
-          showToast('Não foi possível salvar a resposta — verifique a conexão e tente de novo. Seu texto foi mantido.', 5000);
+        const copiasMudaram = !mesmosIds(selectedInterestedEmails, painelMontado.current.cc);
+        if (copiasMudaram) {
+          const persisted = await updateTicket(activeTicket.id, { requesterCcEmails: selectedInterestedEmails });
+          if (!persisted) {
+            showToast(comTextoMantido('Nada foi gravado: as cópias da mensagem não salvaram — verifique a conexão e tente de novo.'), 6000);
+            return;
+          }
+          painelMontado.current = { ...painelMontado.current, cc: selectedInterestedEmails };
+        }
+        const resultado = await escrever(activeTicket.id, { modo: 'solicitante', texto: trimmedReply, anexos: anexosDaAcao });
+        // Só notifica o solicitante DEPOIS de gravar: senão o e-mail sairia
+        // referenciando uma mensagem que não gravou (e o texto se perderia mudo). E o
+        // servidor só deixa ir no e-mail o anexo que já está gravado na OS.
+        if (resultado.ok === false) {
+          const motivo = resultado.incerto ? resultado.mensagem : `A resposta não foi salva: ${resultado.mensagem}`;
+          showToast(comTextoMantido(copiasMudaram ? `As cópias da mensagem foram salvas. ${motivo}` : motivo), 6000);
           return;
         }
         // Responder SEMPRE dispara o e-mail (o propósito do modo é notificar o
         // solicitante/interessados). Dá feedback se o e-mail não sair (não é
-        // fire-and-forget silencioso).
+        // fire-and-forget silencioso). A OS é a que o servidor devolveu.
         // `displayActor`, não `sender`: quem lê é o solicitante, e "Caio Modelo
         // (Gestor)" leva para fora um papel do organograma interno que não diz nada
         // a quem está do outro lado. No histórico o papel continua — lá ele importa.
-        notifyTicketPublicReply(activeTicket, displayActor, trimmedReply || 'Mensagem com anexo.', uploadedReplyAttachments, selectedInterestedEmails)
+        notifyTicketPublicReply(resultado.ticket, displayActor, trimmedReply || 'Mensagem com anexo.', uploadedReplyAttachments, selectedInterestedEmails)
           .then(result => {
             if (result === 'no-recipient') showToast('Resposta registrada, mas esta OS não tem e-mail do solicitante — nenhum e-mail foi enviado.', 5000);
             else if (result === 'failed') showToast('Resposta registrada, mas o e-mail NÃO foi enviado ao solicitante. Tente reenviar.', 5000);
           })
           .catch(() => showToast('Resposta registrada, mas falhou o envio do e-mail.', 5000));
       } else {
-        if (!trimmedReply && uploadedReplyAttachments.length === 0) {
+        if (!temMensagem) {
           setIsSending(false);
           return;
         }
-        const item: HistoryItem = {
-          id: crypto.randomUUID(),
-          type: 'internal',
-          sender,
-          time: now,
-          text: messageWithAttachments || 'Mensagem interna enviada com anexo.',
-          visibility: 'internal',
-          attachments: uploadedReplyAttachments.length > 0 ? uploadedReplyAttachments : undefined,
-        };
-        const persisted = await updateTicket(activeTicket.id, {
-          attachments:
-            uploadedReplyAttachments.length > 0
-              ? [...(activeTicket.attachments || []), ...uploadedReplyAttachments]
-              : activeTicket.attachments,
-          history: [...activeTicket.history, item],
-        });
-        // Só notifica a Diretoria DEPOIS de persistir.
-        if (!persisted) {
-          showToast('Não foi possível salvar a mensagem — verifique a conexão e tente de novo. Seu texto foi mantido.', 5000);
+        const resultado = await escrever(activeTicket.id, { modo: 'diretoria', texto: trimmedReply, anexos: anexosDaAcao });
+        // Só notifica a Diretoria DEPOIS de gravar.
+        if (resultado.ok === false) {
+          showToast(comTextoMantido(resultado.incerto ? resultado.mensagem : `A mensagem não foi salva: ${resultado.mensagem}`), 6000);
           return;
         }
-        // Diretoria SEMPRE dispara o e-mail (o propósito do modo é notificar).
-        notifyTicketDirectorReply(activeTicket, displayActor, trimmedReply || 'Mensagem com anexo.', uploadedReplyAttachments)
+        // Diretoria SEMPRE dispara o e-mail (o propósito do modo é notificar). Os
+        // diretores saem da OS como o servidor a devolveu.
+        notifyTicketDirectorReply(resultado.ticket, displayActor, trimmedReply || 'Mensagem com anexo.', uploadedReplyAttachments)
           .then(result => {
             if (result === 'no-directors') showToast('Mensagem registrada, mas não há diretores envolvidos — nada foi enviado à Diretoria.', 5000);
             else if (result === 'failed') showToast('Mensagem registrada, mas o e-mail à Diretoria NÃO foi enviado. Tente reenviar.', 5000);
@@ -1507,7 +1503,6 @@ export function InboxView() {
       window.setTimeout(() => setIsSending(false), 400);
     }
   };
-
 
 
 
@@ -2518,12 +2513,14 @@ export function InboxView() {
                   >
                     <Lock size={14} /> {internalTabLabel}
                   </button>
-                  <button
-                    onClick={() => setReplyMode('public')}
-                    className={`shrink-0 px-3 py-1.5 font-serif text-sm tracking-wide lg:px-4 lg:text-sm ${replyMode === 'public' ? 'bg-roman-surface text-roman-text-main border-t-2 border-t-roman-primary' : 'text-roman-text-sub hover:bg-roman-surface/50'}`}
-                  >
-                    Mensagem aos Interessados
-                  </button>
+                  {canReplyToRequester && (
+                    <button
+                      onClick={() => setReplyMode('public')}
+                      className={`shrink-0 px-3 py-1.5 font-serif text-sm tracking-wide lg:px-4 lg:text-sm ${replyMode === 'public' ? 'bg-roman-surface text-roman-text-main border-t-2 border-t-roman-primary' : 'text-roman-text-sub hover:bg-roman-surface/50'}`}
+                    >
+                      Mensagem aos Interessados
+                    </button>
+                  )}
                   {canMessageDirector && (
                     <button
                       onClick={() => setReplyMode('director')}
@@ -2797,6 +2794,7 @@ export function InboxView() {
                   onKeyDown={handleReplyKeyDown}
                   disabled={isClosed}
                 />
+                <AvisoDoTetoDoCampo campo={replyTextRef} className="px-3 pb-1" />
 
                 {mention && mentionResults.length > 0 && (
                   <div className="mx-3 mb-2 max-h-44 overflow-y-auto rounded-sm border border-roman-border bg-roman-surface shadow-lg">
