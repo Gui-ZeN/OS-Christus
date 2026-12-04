@@ -3,6 +3,31 @@
 Registro consolidado das mudanças. O histórico granular (com o "porquê") está
 nas mensagens de commit; este arquivo agrupa por tema para leitura rápida.
 
+## 2026-12-04 (a lista completa e o delta passam a trazer as mesmas OS)
+
+- `GET /api/tickets` sem `since` (lista completa) agora lê a coleção e filtra com
+  `canUserAccessTicket` — a mesma regra do delta, do Admin e de abrir uma OS. ⚠️ A lista
+  BUSCAVA no Firestore com `sede in`/`region in`/`directorEmails array-contains` usando os
+  valores NORMALIZADOS do catálogo ('pql3'), e o `in` compara exato: a OS com `sede: 'PQL3'`
+  (o código que o e-mail grava), `siteId: 'PQL3'`, nome sem acento ou e-mail de diretor em
+  maiúsculas ficava fora da lista, mas vinha no delta — aparecia depois de mexida e sumia na
+  reconciliação de 30 min. Escondia, não vazava. Atingia Gestor, Diretor territorial e
+  Diretor designado (achado do auditor em 03/12: OS-LAP01, OS-COR01, OS-COR02).
+- `queryTicketsByScope` e `queryDirectorAssignedTickets` saem. `buildAllowedScope` fica só
+  com o que a fila de triagem usa (`allowedSiteIds`); os testes unitários dos campos da
+  busca removida saíram junto.
+- Custo: a carga completa de quem não é Admin lê o mesmo que a do Admin (~330 OS). Roda ao
+  abrir/recarregar a página, no botão Atualizar e a cada 30 min; o polling segue no delta.
+- Teste novo `tests/integration/lista-e-delta.mjs` (na cadeia `test:integration`): lista ×
+  delta × conjunto esperado para Admin, Gestor por região e por sede, Diretor territorial e
+  designado, Usuario, e os negativos do seguranca (sede fantasma, sem escopo, papel
+  desconhecido só com teto, OS sem `updatedAt`, inativo → 403, grafias legítimas).
+  Vermelho no código de b7391b6 (18/34), verde depois (34/34).
+- Verificado: integração do CI 1131/0, E2E do CI 49/49, vitest 1739, tsc. seguranca LIBERA
+  COM RESSALVAS. Backlog do seguranca (regra de referência, não desta mudança): campos
+  territoriais contraditórios liberam nos dois territórios (R1); papel desconhecido cai no
+  bloco territorial (R2); `directorIds`/`directorEmails` sem validação de formato (R3).
+
 ## 2026-12-03 (o Usuario vê só o público; vazamentos do acompanhamento fechados)
 
 - Quem não é da equipe (papel fora de Admin, Gestor e Diretor, inclusive papel desconhecido

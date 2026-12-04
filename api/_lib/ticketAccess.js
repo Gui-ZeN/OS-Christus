@@ -1,4 +1,4 @@
-import { chunkValues, normalizeKey } from './text.js';
+import { normalizeKey } from './text.js';
 import { getCachedRegions, getCachedSites } from './refCache.js';
 
 function uniqueValues(values) {
@@ -130,19 +130,18 @@ async function readTerritoryCatalog(db) {
 }
 
 /**
- * O ESCOPO DA BUSCA: quais sedes e regiões entram na query de tickets.
+ * AS SEDES DO TERRITÓRIO: para quais sedes a pessoa pode mandar uma mensagem da
+ * fila de triagem (`sedesPermitidasPara`, em `api/mail.js`). Não decide mais quais OS
+ * a lista traz — isso é `canUserAccessTicket` (ver `readAccessibleTickets`).
  *
  * Precisa concordar com `canUserAccessTicket`, que decide uma OS por vez. Se os dois
- * divergirem, a pessoa vê na lista uma OS que não consegue abrir — ou pior, o
- * contrário.
+ * divergirem, a OS criada numa sede "permitida" nasce fora da vista de quem a criou.
  *
  * ⚠️ Os dois primeiros ramos de `allowedSiteIds` são iguais, e isso NÃO é
  * redundância: o primeiro cobre o caso em que a pessoa tem sede vinculada que não
  * existe no catálogo. Ali `userSiteIds` fica vazio, e sem esse ramo a expressão
  * cairia no ramo da região — um cadastro com sede errada viraria acesso à região
- * inteira em vez de acesso nenhum. Com ele, o escopo fica vazio E
- * `hasExplicitSiteScope` suprime a busca por região em `queryTicketsByScope`.
- * Fail-closed nos dois lugares.
+ * inteira em vez de acesso nenhum. Com ele, o escopo fica vazio. Fail-closed.
  */
 function buildAllowedScope(user, regions, sites) {
   const hasExplicitSiteScope = Array.isArray(user?.siteIds) && user.siteIds.some(value => String(value || '').trim());
@@ -157,113 +156,37 @@ function buildAllowedScope(user, regions, sites) {
         ...sites.filter(site => userRegionIds.includes(site.regionId)).map(site => site.id),
       ]);
 
-  const allowedRegionIds = uniqueValues([
-    ...userRegionIds,
-    ...allowedSiteIds
-      .map(siteId => sites.find(site => site.id === siteId)?.regionId)
-      .filter(Boolean),
-  ]);
-
-  const siteMatchers = uniqueValues(
-    allowedSiteIds.flatMap(siteId => {
-      const site = sites.find(entry => entry.id === siteId);
-      return site ? [site.id, site.code, site.name].map(normalizeKey).filter(Boolean) : [];
-    })
-  );
-
-  const regionMatchers = uniqueValues(
-    allowedRegionIds.flatMap(regionId => {
-      const region = regions.find(entry => entry.id === regionId);
-      return region ? [region.id, region.code, region.name].map(normalizeKey).filter(Boolean) : [];
-    })
-  );
-
   return {
     hasExplicitSiteScope,
     allowedSiteIds,
-    allowedRegionIds,
-    siteMatchers,
-    regionMatchers,
   };
 }
 
-async function queryTicketsByScope(db, scope) {
-  const docs = new Map();
-
-  const queries = [];
-
-  for (const chunk of chunkValues(scope.allowedSiteIds)) {
-    queries.push(db.collection('tickets').where('siteId', 'in', chunk).get());
-  }
-
-  if (!scope.hasExplicitSiteScope) {
-    for (const chunk of chunkValues(scope.allowedRegionIds)) {
-      queries.push(db.collection('tickets').where('regionId', 'in', chunk).get());
-    }
-  }
-
-  for (const chunk of chunkValues(scope.siteMatchers)) {
-    queries.push(db.collection('tickets').where('sede', 'in', chunk).get());
-  }
-
-  if (!scope.hasExplicitSiteScope) {
-    for (const chunk of chunkValues(scope.regionMatchers)) {
-      queries.push(db.collection('tickets').where('region', 'in', chunk).get());
-    }
-  }
-
-  const snapshots = await Promise.all(queries);
-  snapshots.forEach(snapshot => {
-    snapshot.docs.forEach(doc => {
-      docs.set(doc.id, { id: doc.id, ...doc.data() });
-    });
-  });
-
-  return [...docs.values()];
-}
-
-async function queryDirectorAssignedTickets(db, user) {
-  const userId = String(user?.id || '').trim();
-  const userEmail = String(user?.email || '').trim().toLowerCase();
-  const queries = [];
-  if (userId) queries.push(db.collection('tickets').where('directorIds', 'array-contains', userId).get());
-  if (userEmail) queries.push(db.collection('tickets').where('directorEmails', 'array-contains', userEmail).get());
-  if (queries.length === 0) return [];
-
-  const docs = new Map();
-  const snapshots = await Promise.all(queries);
-  snapshots.forEach(snapshot => {
-    snapshot.docs.forEach(doc => docs.set(doc.id, { id: doc.id, ...doc.data() }));
-  });
-  return [...docs.values()];
-}
-
+/**
+ * A LISTA COMPLETA: a coleção inteira, filtrada pela MESMA regra que abre uma OS e
+ * que filtra o delta (`readTicketsChangedSince`).
+ *
+ * ⚠️ NÃO VOLTE A BUSCAR POR ESCOPO NO FIRESTORE (04/12/2026). Até aqui a lista
+ * consultava `sede in [...]`, `region in [...]` e `directorEmails array-contains`
+ * com valores NORMALIZADOS do catálogo ('pql3'), e o Firestore compara exato: a OS
+ * que guarda 'PQL3' — o código que `api/mail.js` grava — nunca casava. A regra
+ * normaliza e libera, então o delta trazia a OS e a lista não: aparecia no painel
+ * depois de mexida e sumia na reconciliação. Medido no emulador: Gestor, Diretor
+ * territorial e Diretor designado perdiam OS (`tests/integration/lista-e-delta.mjs`).
+ * Uma busca por campo exato só concorda com uma regra que normaliza se toda grafia
+ * possível estiver na busca, e isso não se garante.
+ *
+ * Custo: a carga completa de quem não é Admin lê o mesmo que a do Admin já lia
+ * (~330 OS em 09/2026). Ela roda ao abrir/recarregar a página, no botão Atualizar e
+ * a cada 30 min (`src/context/AppContext.tsx`); o polling de 30 s é o delta.
+ */
 async function readAccessibleTickets(db, user) {
   if (!user) return [];
-  if (user.role === 'Admin') {
-    const snap = await db.collection('tickets').get();
-    return snap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
-  }
-
+  const snap = await db.collection('tickets').get();
+  const all = snap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+  if (user.role === 'Admin') return all;
   const territory = await readTerritoryCatalog(db);
-  const scope = buildAllowedScope(user, territory.regions, territory.sites);
-
-  if (user.role === 'Diretor') {
-    // Diretor vê: OS explicitamente atribuídas a ele (mesmo fora do território)
-    // + OS sem diretor designado dentro do seu escopo territorial.
-    const [assignedTickets, scopedTickets] = await Promise.all([
-      queryDirectorAssignedTickets(db, user),
-      queryTicketsByScope(db, scope),
-    ]);
-    const docs = new Map();
-    for (const ticket of [...assignedTickets, ...scopedTickets]) docs.set(ticket.id, ticket);
-    return [...docs.values()].filter(ticket =>
-      canUserAccessTicket(user, ticket, territory.regions, territory.sites)
-    );
-  }
-
-  const scopedTickets = await queryTicketsByScope(db, scope);
-  return scopedTickets.filter(ticket => canUserAccessTicket(user, ticket, territory.regions, territory.sites));
+  return all.filter(ticket => canUserAccessTicket(user, ticket, territory.regions, territory.sites));
 }
 
 // Leitura INCREMENTAL: só as OS alteradas desde `since` (updatedAt > since). O
@@ -290,8 +213,7 @@ export {
   resolveTicketRegionIds,
   isDirectorAssignedToTicket,
   canUserAccessTicket,
-  // Exportado para teste: decide QUAIS OS a busca traz, e tem que concordar com
-  // `canUserAccessTicket`. Sem alcance, a regra so era observavel indo ao Firestore.
+  // Usado pela fila de triagem (api/mail.js) e testado contra `canUserAccessTicket`.
   buildAllowedScope,
   readTerritoryCatalog,
   readAccessibleTickets,

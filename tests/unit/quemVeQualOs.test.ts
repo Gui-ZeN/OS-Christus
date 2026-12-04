@@ -243,43 +243,31 @@ describe('mais de uma sede, mais de uma regiao', () => {
   });
 });
 
-describe('o escopo da BUSCA concorda com o acesso a UMA OS', () => {
+describe('as sedes do territorio concordam com o acesso a UMA OS', () => {
   /**
    * Duas regras diferentes decidem a mesma coisa por caminhos diferentes:
-   * `buildAllowedScope` monta a query que traz a lista, e `canUserAccessTicket`
-   * decide uma OS por vez.
+   * `buildAllowedScope` diz para quais sedes a fila de triagem pode mandar uma
+   * mensagem, e `canUserAccessTicket` decide uma OS por vez.
    *
-   * Quando divergem, o sintoma e cruel de depurar: a pessoa ve na lista uma OS que
-   * nao consegue abrir, ou abre pelo link uma que a lista dela nunca mostrou.
+   * Quando divergem, a OS criada numa sede "permitida" nasce fora da vista de quem a
+   * criou. (A lista de OS nao usa mais `buildAllowedScope`: ver
+   * `tests/integration/lista-e-delta.mjs`.)
    */
   const escopo = (user: unknown) => buildAllowedScope(user, REGIOES, SEDES);
 
-  it('sede vinculada limita a busca aquela sede', () => {
+  it('sede vinculada limita o escopo aquela sede', () => {
     const s = escopo({ role: 'Gestor', siteIds: ['sede-dl'], regionIds: [] });
     expect(s.hasExplicitSiteScope).toBe(true);
     expect(s.allowedSiteIds).toEqual(['sede-dl']);
   });
 
-  it('regiao vinculada expande a busca para as sedes da regiao', () => {
+  it('regiao vinculada expande o escopo para as sedes da regiao', () => {
     const s = escopo({ role: 'Gestor', siteIds: [], regionIds: ['reg-aldeota'] });
     expect(s.hasExplicitSiteScope).toBe(false);
     expect(s.allowedSiteIds.sort()).toEqual(['sede-ald', 'sede-dl']);
   });
 
-  it('a busca casa sede por id, sigla e nome — como o assunto do e-mail escreve', () => {
-    // A OS guarda 'DL' ou 'Dom Luís' no campo `sede`; a query precisa dos tres.
-    const s = escopo({ role: 'Gestor', siteIds: ['sede-dl'], regionIds: [] });
-    expect(s.siteMatchers).toContain('sede-dl');
-    expect(s.siteMatchers.length).toBeGreaterThan(1);
-  });
-
-  it('a regiao da sede vinculada entra no escopo, mesmo sem estar vinculada', () => {
-    // Quem cuida de uma sede precisa enxergar a OS que so foi classificada por regiao.
-    const s = escopo({ role: 'Gestor', siteIds: ['sede-eq'], regionIds: [] });
-    expect(s.allowedRegionIds).toContain('reg-universidade');
-  });
-
-  it('SEDE FANTASMA: a busca fica vazia, e nao vira a regiao inteira', () => {
+  it('SEDE FANTASMA: o escopo fica vazio, e nao vira a regiao inteira', () => {
     /**
      * O ramo que parece redundante em `allowedSiteIds` e justamente este. Com sede
      * vinculada que nao existe no catalogo, `userSiteIds` fica vazio -- e sem esse
@@ -289,24 +277,23 @@ describe('o escopo da BUSCA concorda com o acesso a UMA OS', () => {
     const comFantasma = { role: 'Gestor', siteIds: ['sede-inexistente'], regionIds: ['reg-aldeota'] };
     const s = escopo(comFantasma);
     expect(s.allowedSiteIds).toEqual([]);
-    expect(s.hasExplicitSiteScope, 'e a busca por regiao fica suprimida').toBe(true);
+    expect(s.hasExplicitSiteScope, 'e a regiao nao entra no lugar da sede').toBe(true);
 
     // E a decisao por OS diz o mesmo -- que e o ponto.
     expect(pode(comFantasma, { siteId: 'sede-dl' })).toBe(false);
     expect(pode(comFantasma, { siteId: 'sede-ald' })).toBe(false);
   });
 
-  it('sem escopo nenhum, a busca nao traz nada', () => {
+  it('sem escopo nenhum, nenhuma sede fica permitida', () => {
     const semEscopo = { role: 'Usuario', siteIds: [], regionIds: [] };
     const s = escopo(semEscopo);
     expect(s.allowedSiteIds).toEqual([]);
-    expect(s.allowedRegionIds).toEqual([]);
     expect(pode(semEscopo, { siteId: 'sede-dl' })).toBe(false);
   });
 
   it('as duas regras concordam sede a sede', () => {
     // A propriedade, verificada de verdade em vez de assumida: para cada perfil e
-    // cada sede, estar no escopo da busca e poder abrir a OS tem que dar o mesmo.
+    // cada sede, estar nas sedes permitidas e poder abrir a OS tem que dar o mesmo.
     const perfis = [
       { role: 'Gestor', siteIds: ['sede-dl'], regionIds: [] },
       { role: 'Gestor', siteIds: ['sede-dl', 'sede-eq'], regionIds: [] },
@@ -323,7 +310,7 @@ describe('o escopo da BUSCA concorda com o acesso a UMA OS', () => {
         const abreAOs = pode(perfil, { siteId: sede.id });
         expect(
           naBusca,
-          `perfil ${JSON.stringify(perfil)} x ${sede.id}: busca=${naBusca} acesso=${abreAOs}`
+          `perfil ${JSON.stringify(perfil)} x ${sede.id}: permitida=${naBusca} acesso=${abreAOs}`
         ).toBe(abreAOs);
       }
     }
