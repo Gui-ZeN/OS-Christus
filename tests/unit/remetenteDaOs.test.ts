@@ -30,7 +30,12 @@ describe('quem cita uma OS precisa fazer parte dela', () => {
   it('quem já está em cópia na OS é reconhecido', () => {
     expect(reconhece('coord@escola.org')).toBe(true);
     expect(reconhece('secretaria@escola.org')).toBe(true);
-    expect(reconhece('diretor@outro.com')).toBe(true);
+  });
+
+  it('o e-mail do diretor da OS (campo aposentado em 04/12/2026) não reconhece mais ninguém', () => {
+    // Dado morto na OS: sem ele em cópia ou numa conversa, o endereço é de fora.
+    expect(reconhece('diretor@outro.com')).toBe(false);
+    expect(reconhece('diretor@outro.com', { threads: [{ participants: ['diretor@outro.com'] }] })).toBe(true);
   });
 
   it('quem participa de qualquer conversa da OS é reconhecido', () => {
@@ -74,10 +79,16 @@ describe('quem cita uma OS precisa fazer parte dela', () => {
 });
 
 describe('quem TROCA a cópia é mais estreito que quem é reconhecido', () => {
-  it('solicitante, cópias da OS e diretores são donos', () => {
+  it('solicitante e cópias da OS são donos', () => {
     expect(remetenteDonoDaOs({ fromEmail: 'maria@gmail.com', ticket })).toBe(true);
     expect(remetenteDonoDaOs({ fromEmail: 'vice@escola.org', ticket })).toBe(true);
-    expect(remetenteDonoDaOs({ fromEmail: 'diretor@outro.com', ticket })).toBe(true);
+    expect(remetenteDonoDaOs({ fromEmail: 'coord@escola.org', ticket })).toBe(true);
+  });
+
+  it('o e-mail do diretor da OS não é dono (seguranca R3, 04/12/2026)', () => {
+    // Era campo que o Gestor gravava livre; com o recurso aposentado, não dá dono a ninguém,
+    // nem estando também numa conversa da OS.
+    expect(remetenteDonoDaOs({ fromEmail: 'diretor@outro.com', ticket })).toBe(false);
   });
 
   it('domínio da casa, equipe e participante aprovado são reconhecidos mas NÃO donos', () => {

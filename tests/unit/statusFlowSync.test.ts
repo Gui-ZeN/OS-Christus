@@ -20,7 +20,7 @@ describe('statusFlow — front e back em sincronia', () => {
   });
 
   it('toda transição que o front oferece aponta para um status que o back reconhece', () => {
-    const roles = ['Admin', 'Gestor', 'Diretor'] as const;
+    const roles = ['Admin', 'Gestor', 'Usuario'] as const;
     const screens = ['inbox', 'finance', 'tracking'] as const;
     const desconhecidos = new Set<string>();
     for (const role of roles) {

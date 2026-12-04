@@ -26,7 +26,7 @@ describe('canTransitionStatus', () => {
     expect(canTransitionStatus('Usuario', TICKET_STATUS.NEW, TICKET_STATUS.NEW)).toBe(true);
   });
 
-  it('Diretor decide somente pelos comandos transacionais de aprovação', () => {
+  it('o papel aposentado (Diretor, 04/12/2026) não troca etapa', () => {
     expect(canTransitionStatus('Diretor', TICKET_STATUS.WAITING_SOLUTION_APPROVAL, TICKET_STATUS.WAITING_BUDGET)).toBe(false);
     expect(canTransitionStatus('Diretor', TICKET_STATUS.WAITING_BUDGET_APPROVAL, TICKET_STATUS.WAITING_CONTRACT_UPLOAD)).toBe(false);
     expect(canTransitionStatus('Diretor', TICKET_STATUS.WAITING_SOLUTION_APPROVAL, TICKET_STATUS.CANCELED)).toBe(false);

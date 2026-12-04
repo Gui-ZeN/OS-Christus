@@ -5,7 +5,8 @@
  * e-mail perdia o vínculo ao reabrir a OS. Agora a OS guarda os ids da coleção
  * `vendors`. O contrato:
  *   - ausente = OS antiga (vale o e-mail); `[]` = sem terceiro; lista = ids.
- *   - Admin/Gestor gravam pelo PATCH, como `assignedEmail`. Diretor não grava.
+ *   - Admin/Gestor gravam pelo PATCH, como `assignedEmail`. Diretor (papel aposentado em
+ *     04/12/2026) é 403 em tudo.
  *   - formato fora de /^[a-z0-9-]{1,120}$/, mais de 20 ou tipo errado → 400
  *     "vendorIds inválido.", sem gravar NADA do resto do payload.
  *   - `vendorIds` NÃO é campo de acesso: ter o próprio id na OS não abre OS fora do
@@ -169,18 +170,17 @@ check('3 o doc continua igual (vendorIds, priority e updatedAt)',
   `${JSON.stringify(depois3?.vendorIds)} ${depois3?.priority}`);
 
 // ── 4. Diretor não grava ─────────────────────────────────────────────────────────
-// A OS está no território dele (PQL3, sem diretor designado): o que barra é o papel,
-// não o escopo. A allow-list do Diretor descarta o campo (viewingBy e history).
+// A OS está no território dele (PQL3): o que barra é o papel, aposentado em 04/12/2026.
 const r4 = await patch(diretor, OS_GESTOR, { vendorIds: ['forjado-pelo-diretor'] });
-check('4 Diretor manda vendorIds → o doc não muda',
-  JSON.stringify((await ler(OS_GESTOR))?.vendorIds) === '["gesso-silva"]', `HTTP ${r4.status} ${JSON.stringify((await ler(OS_GESTOR))?.vendorIds)}`);
+check('4 Diretor (papel aposentado) manda vendorIds → 403 e o doc não muda',
+  r4.status === 403 && JSON.stringify((await ler(OS_GESTOR))?.vendorIds) === '["gesso-silva"]', `HTTP ${r4.status} ${JSON.stringify((await ler(OS_GESTOR))?.vendorIds)}`);
 const r4b = await patch(usuario, OS_USUARIO, { vendorIds: ['forjado-pelo-usuario'] });
 check('4 Usuario → 403 e o doc não muda',
   r4b.status === 403 && JSON.stringify((await ler(OS_USUARIO))?.vendorIds) === '["gesso-silva"]', r4b.raw);
 
 // ── 5. vendorIds não abre acesso ─────────────────────────────────────────────────
 const listaUsuario = await listar(usuario);
-const listaDiretor = await listar(diretor);
+const rListaDiretor = await chamar({ method: 'GET', token: diretor });
 const listaGestor = await listar(gestor);
 // 03/12/2026: quem não é da equipe recebe a OS por lista de permitidos (`projecaoDaOs.js`),
 // e terceiro/pessoa interna não está nela — o mesmo critério de `assignedEmail`, agora fora.
@@ -188,11 +188,9 @@ const osDoUsuario = listaUsuario.find(t => t.id === OS_USUARIO);
 check('5 controle: o Usuario vê a OS da sede dele, sem vendorIds (mesmo critério de assignedEmail)',
   Boolean(osDoUsuario) && !('vendorIds' in osDoUsuario) && !('assignedEmail' in osDoUsuario),
   `${listaUsuario.length} na lista; chaves: ${osDoUsuario ? Object.keys(osDoUsuario).filter(k => /vendor|assigned/i.test(k)).join(',') || 'nenhuma de terceiro' : 'sem a OS'}`);
-check('5 controle: o Diretor vê a OS do território dele, com vendorIds',
-  JSON.stringify(listaDiretor.find(t => t.id === OS_GESTOR)?.vendorIds) === '["gesso-silva"]',
-  `${listaDiretor.length} na lista`);
+check('5 o Diretor (papel aposentado) não vê nem a OS do território dele → 403 na lista',
+  rListaDiretor.status === 403 && !Array.isArray(rListaDiretor.json?.tickets), `HTTP ${rListaDiretor.status}`);
 check('5 Usuario com o próprio id em vendorIds NÃO vê a OS de fora', !listaUsuario.some(t => t.id === OS_FORA));
-check('5 Diretor com o próprio id em vendorIds NÃO vê a OS de fora', !listaDiretor.some(t => t.id === OS_FORA));
 check('5 Gestor com o próprio id em vendorIds NÃO vê a OS de fora', !listaGestor.some(t => t.id === OS_FORA));
 const r5 = await chamar({ method: 'GET', token: usuario, query: { historyTicketId: OS_FORA } });
 check('5 Usuario não lê o histórico da OS de fora → 403', r5.status === 403, r5.raw);
@@ -215,7 +213,7 @@ check('6 nem o id do terceiro aparece em lugar nenhum da resposta',
 await limpar();
 
 // ── Fim ──────────────────────────────────────────────────────────────────────────
-const ESPERADOS = 30;
+const ESPERADOS = 29; // 30 → 29 (04/12/2026): saiu "Diretor com o próprio id em vendorIds", coberto pelo 403 do papel aposentado.
 const passaram = results.filter(r => r.pass).length;
 console.log(`\n${passaram}/${results.length} verificações passaram (esperadas: ${ESPERADOS})`);
 if (passaram !== ESPERADOS || results.length !== ESPERADOS) process.exitCode = 1;

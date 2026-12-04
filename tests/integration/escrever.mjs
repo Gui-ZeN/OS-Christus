@@ -5,8 +5,13 @@
  * caso ("#12"). Escrito ANTES da implementação: rodado contra 387df58, quase tudo falha.
  *
  * A ação: `{ id, acao: 'escrever', chave: 'nota-<uuid>', dados: { modo, texto, anexos? } }`,
- * modo `interna` | `solicitante` | `diretoria`. O servidor monta a entrada (tipo,
- * visibilidade, canal, remetente, hora) e remonta cada anexo a partir do bucket.
+ * modo `interna` | `solicitante`. O servidor monta a entrada (tipo, visibilidade, canal,
+ * remetente, hora) e remonta cada anexo a partir do bucket.
+ *
+ * ⚠️ 04/12/2026: o papel Diretor e a mensagem à Diretoria foram aposentados (decisão do
+ * dono). O modo `diretoria` virou `modo-invalido`, o cadastro 'Diretor' do seed é 403 na
+ * autenticação e os gatilhos `EMAIL-DIRETORIA-*` são recusados. Os casos que provavam o
+ * fechamento do Diretor (M1a, M1b, M2 por papel) passaram a provar que ele não entra.
  *
  * Também aqui, porque é o mesmo fechamento: o PATCH que deixa de aceitar anexo (M5), o
  * Diretor que deixa de responder ao solicitante pelo PATCH (M1a) e pelo e-mail (M1b), e
@@ -192,7 +197,7 @@ antes = await foto(A);
 r = await acao(null, { id: A, acao: 'escrever', chave: chave(), dados: { modo: 'interna', texto: 'oi' } });
 check('#1 sem token → 401, OS intacta', r.status === 401 && await intacta(A, antes), `HTTP ${r.status}`);
 for (const [papel, tk] of [['Usuario', usuario], ['papel desconhecido', coordenador]]) {
-  for (const modo of ['interna', 'solicitante', 'diretoria']) {
+  for (const modo of ['interna', 'solicitante']) {
     r = await escrever(tk, A, { modo, texto: 'oi' });
     check(`#2 ${papel} com ${modo} → 403, OS intacta`, r.status === 403 && await intacta(A, antes), `HTTP ${r.status} ${r.json?.codigo}`);
   }
@@ -200,21 +205,23 @@ for (const [papel, tk] of [['Usuario', usuario], ['papel desconhecido', coordena
 await semear(C, { regionId: 'regiao-sul', siteId: 'sul3', region: 'regiao-sul', sede: 'SUL3' });
 for (const [desc, id, texto] of [['na OS dele', A, 'resposta'], ['fora do escopo', C, 'resposta'], ['OS inexistente', 'OS-9999998', 'resposta'], ['fora do escopo e texto vazio', C, '']]) {
   r = await escrever(diretor, id, { modo: 'solicitante', texto });
-  check(`#3 Diretor com solicitante ${desc} → 403 papel (sem ler a OS)`, r.status === 403 && r.json?.codigo === 'papel', `HTTP ${r.status} ${r.json?.codigo}`);
+  check(`#3 Diretor (papel aposentado) com solicitante ${desc} → 403 "Papel sem acesso." (sem ler a OS)`, r.status === 403 && r.json?.error === 'Papel sem acesso.', `HTTP ${r.status} ${r.json?.error}`);
 }
 check('#3 nada gravado na OS do Diretor', await intacta(A, antes));
 
 // ═══ 4. Modo: nome exato, nada de apelido (M3)
-for (const modo of ['Solicitante', ' interna', 'interna ', 'public', 'tech', 'internal', 'director', ['interna'], { modo: 'interna' }, '__proto__', 'constructor', 'toString', null, undefined, 1]) {
+// A6 (04/12/2026): `diretoria` e as grafias dele também; e a mensagem não cita a Diretoria.
+for (const modo of ['Solicitante', ' interna', 'interna ', 'public', 'tech', 'internal', 'director', 'diretoria', 'Diretoria', ' diretoria',
+  ['interna'], { modo: 'interna' }, '__proto__', 'constructor', 'toString', null, undefined, 1]) {
   r = await escrever(gestor, A, { modo, texto: 'oi' });
-  check(`#4 modo ${JSON.stringify(modo)} → 400 modo-invalido`, r.status === 400 && r.json?.codigo === 'modo-invalido' && await intacta(A, antes), `HTTP ${r.status} ${r.json?.codigo}`);
+  check(`#4 modo ${JSON.stringify(modo)} → 400 modo-invalido`, r.status === 400 && r.json?.codigo === 'modo-invalido' && !/diretoria/i.test(r.json?.error || '')
+    && await intacta(A, antes), `HTTP ${r.status} ${r.json?.codigo} ${r.json?.error}`);
 }
 
 // ═══ 5. O servidor decide tipo, visibilidade, canal, remetente, hora e id (M8)
 const inicio = Date.now();
 for (const [modo, esperado] of [
   ['interna', { type: 'internal', visibility: 'internal', channel: undefined }],
-  ['diretoria', { type: 'internal', visibility: 'internal', channel: 'director' }],
   ['solicitante', { type: 'tech', visibility: 'public', channel: 'public' }],
 ]) {
   k = chave();
@@ -239,11 +246,11 @@ r = await escrever(gestor, D, { modo: 'interna', texto: 'OS encerrada. SENTINELA
 let pagina = await paginaPublica(D);
 check('#6 nota interna com "OS encerrada." → 200 e ausente do ?tracking=', r.status === 200 && pagina.status === 200
   && !JSON.stringify(pagina.json).includes('SENTINELA-INTERNA-6'), `ação ${r.status} página ${pagina.status}`);
+// O modo da Diretoria saiu (04/12/2026): o que era o #7 agora é recusa, e nada é gravado.
+antes = await foto(D);
 r = await escrever(gestor, D, { modo: 'diretoria', texto: 'Execução iniciada. SENTINELA-DIRETORIA-7' });
-pagina = await paginaPublica(D);
-h = (await historico(D)).find(x => /SENTINELA-DIRETORIA-7/.test(x.text || ''));
-check('#7 diretoria → internal + channel director; ausente do rastreio', r.status === 200 && h?.type === 'internal'
-  && h?.visibility === 'internal' && h?.channel === 'director' && !JSON.stringify(pagina.json).includes('SENTINELA-DIRETORIA-7'), `HTTP ${r.status}`);
+check('#7 diretoria (aposentado) → 400 modo-invalido, nada gravado', r.status === 400 && r.json?.codigo === 'modo-invalido' && await intacta(D, antes)
+  && !(await historico(D)).some(x => /SENTINELA-DIRETORIA-7/.test(x.text || '')), `HTTP ${r.status} ${r.json?.codigo}`);
 const fotoPublica = await subir(D, msg(D, 'public'), { nome: 'SENTINELA-NOME-8.png' });
 r = await escrever(gestor, D, { modo: 'solicitante', texto: 'Resposta SENTINELA-PUBLICA-8', anexos: [{ path: fotoPublica, name: 'SENTINELA-NOME-8.png' }] });
 pagina = await paginaPublica(D);
@@ -328,7 +335,7 @@ for (const [desc, name] of [['com controle', `a${ch(0)}.png`], ['com bidi', `x${
 }
 r = await escrever(gestor, F, { modo: 'interna', texto: 'x', anexos: [{ path: `${base}/internal/999-00000000-nao-existe.png`, name: 'x.png' }] });
 check('#19 arquivo inexistente no bucket → 400 anexo-invalido, nada gravado', r.status === 400 && r.json?.codigo === 'anexo-invalido' && await intacta(F, antes), `HTTP ${r.status} ${r.json?.codigo}`);
-const forjavel = await subir(F, msg(F, 'director'), { nome: 'laudo.pdf', conteudo: PDF, tipo: 'application/pdf' });
+const forjavel = await subir(F, msg(F, 'public'), { nome: 'laudo.pdf', conteudo: PDF, tipo: 'application/pdf' });
 const pagamentoDeF = await subir(F, 'payments/<OS>/p1', { nome: 'comprovante.pdf', conteudo: PDF, tipo: 'application/pdf' });
 k = chave();
 r = await escrever(gestor, F, { modo: 'interna', texto: 'forja', anexos: [{
@@ -375,7 +382,7 @@ const nEmbAntes = ((await ler(I)).history || []).length;
 r = await escrever(gestor, I, { modo: 'interna', texto: 'primeira' }, k);
 check('#24 mesma chave, mesmo pedido (texto normalizado) → 200 repetida, nada duplicado', r.status === 200 && r.json?.repetida === true
   && (await historico(I)).length === nAntes && ((await ler(I)).history || []).length === nEmbAntes, `HTTP ${r.status} ${JSON.stringify(r.json?.repetida)}`);
-for (const [desc, dados] of [['outro texto', { modo: 'interna', texto: 'segunda' }], ['outro modo', { modo: 'diretoria', texto: 'primeira' }]]) {
+for (const [desc, dados] of [['outro texto', { modo: 'interna', texto: 'segunda' }], ['outro modo', { modo: 'solicitante', texto: 'primeira' }]]) {
   r = await escrever(gestor, I, dados, k);
   check(`#24 mesma chave, ${desc} → 409 chave-em-uso`, r.status === 409 && r.json?.codigo === 'chave-em-uso' && (await historico(I)).length === nAntes, `HTTP ${r.status} ${r.json?.codigo}`);
 }
@@ -432,11 +439,14 @@ check('#27 nenhuma auditoria da OS contém o texto', audK.length > 0 && !JSON.st
 
 // ═══ 28–30. PATCH (M5, M1a)
 await semear(L, { attachments: [{ id: 'z', name: 'antigo.pdf', path: `attachments/tickets/pdfs/${L}/antigo.pdf`, url: '' }] });
-for (const [papel, tk] of [['Gestor', gestor], ['Admin', admin], ['Diretor', diretor]]) {
+for (const [papel, tk] of [['Gestor', gestor], ['Admin', admin]]) {
   antes = await foto(L);
   r = await patch(tk, { id: L, updates: { attachments: [], history: [{ id: `x-${randomUUID()}`, type: 'internal', text: 'junto', time: new Date() }] } });
   check(`#28 PATCH com attachments no topo (${papel}) → 409 campo-aposentado, nada gravado`, r.status === 409 && r.json?.codigo === 'campo-aposentado' && await intacta(L, antes), `HTTP ${r.status} ${r.json?.codigo}`);
 }
+antes = await foto(L);
+r = await patch(diretor, { id: L, updates: { attachments: [], history: [{ id: `x-${randomUUID()}`, type: 'internal', text: 'junto', time: new Date() }] } });
+check('#28 PATCH com attachments (Diretor, papel aposentado) → 403 antes de tudo, nada gravado', r.status === 403 && await intacta(L, antes), `HTTP ${r.status}`);
 check('#28 a recusa é auditada', (await auditoria(L)).some(a => a.action === 'tickets.update.rejected' && a.before?.motivo === 'campo-aposentado'));
 const fotoL = await subir(L, msg(L));
 antes = await foto(L);
@@ -454,8 +464,8 @@ const fachada = `x-${randomUUID()}`;
 r = await patch(diretor, { id: M, updates: { history: [{ id: fachada, type: 'tech', visibility: 'public', text: 'Resposta do Diretor SENTINELA-30', time: new Date() }] } });
 h = (await historico(M)).find(x => x.id === fachada);
 pagina = await paginaPublica(M);
-check('#30 PATCH do Diretor com tech público → gravado internal/internal e ausente do rastreio', r.status === 200 && h?.type === 'internal'
-  && h?.visibility === 'internal' && !JSON.stringify(pagina.json).includes('SENTINELA-30'), `HTTP ${r.status} ${h?.type}/${h?.visibility}`);
+check('#30 PATCH do Diretor (papel aposentado) com tech público → 403, nada gravado, ausente do rastreio', r.status === 403 && !h
+  && !JSON.stringify(pagina.json).includes('SENTINELA-30'), `HTTP ${r.status}`);
 const doGestor = `x-${randomUUID()}`;
 r = await patch(gestor, { id: M, updates: { history: [{ id: doGestor, type: 'tech', visibility: 'public', text: 'Resposta do Gestor PUBLICA-30', time: new Date() }] } });
 pagina = await paginaPublica(M);
@@ -467,11 +477,13 @@ await semear(N, {
 });
 const pagamentoN = await subir(N, 'payments/<OS>/p1', { nome: 'comprovante.pdf', conteudo: PDF, tipo: 'application/pdf' });
 await db.collection('tickets').doc(N).collection('payments').doc('p1').set({ id: 'p1', attachments: [{ id: 'pg', name: 'comprovante.pdf', path: pagamentoN }] });
-const daNota = await subir(N, msg(N, 'director'), { nome: 'laudo.pdf', conteudo: PDF, tipo: 'application/pdf' });
-r = await escrever(diretor, N, { modo: 'diretoria', texto: 'Segue o laudo', anexos: [{ path: daNota, name: 'laudo.pdf' }] });
-check('#35 Diretor escreve à Diretoria com anexo na OS dele → 200', r.status === 200, `HTTP ${r.status} ${r.json?.codigo}`);
+const daNota = await subir(N, msg(N, 'internal'), { nome: 'laudo.pdf', conteudo: PDF, tipo: 'application/pdf' });
+r = await escrever(gestor, N, { modo: 'interna', texto: 'Segue o laudo', anexos: [{ path: daNota, name: 'laudo.pdf' }] });
+check('#35 Gestor escreve nota interna com anexo → 200 (o anexo passa a ter referência)', r.status === 200, `HTTP ${r.status} ${r.json?.codigo}`);
 const semReferencia = await subir(N, msg(N, 'internal'), { nome: 'solto.pdf', conteudo: PDF, tipo: 'application/pdf' });
 const anexoDoEmail = (path, name) => ({ path, name, contentType: 'application/pdf' });
+// O corpo que a tela do Diretor mandava. A OS N guarda os campos antigos do diretor (dado
+// morto): nem eles nem o corpo podem fazer sair e-mail.
 const corpoDiretoria = extra => ({
   ticketId: N, trigger: 'EMAIL-DIRETORIA-SOLUCAO', skipDirectorFallback: true,
   variables: { ticket: { id: N, subject: 'Teste', sede: 'PQL3' } },
@@ -480,36 +492,39 @@ const corpoDiretoria = extra => ({
 });
 const ultimo = () => enviados.at(-1);
 let nEnviados = enviados.length;
+// #31 O Diretor (papel aposentado) é 403 em QUALQUER gatilho — inclusive os da Diretoria.
 for (const [desc, corpo] of [
   ['EMAIL-NOVA-MENSAGEM ao solicitante', { ticketId: N, trigger: 'EMAIL-NOVA-MENSAGEM', toEmail: 'sol@cliente.example', templateData: { bodyText: 'oi', useBodyOnly: true } }],
   ['EMAIL-OS-ENCERRADA', { ticketId: N, trigger: 'EMAIL-OS-ENCERRADA', toEmail: 'sol@cliente.example' }],
   ['sem gatilho, só texto', { ticketId: N, toEmail: 'qualquer@evil.example', text: 'oi' }],
   ['só templateId', { ticketId: N, templateId: 'x', toEmail: 'qualquer@evil.example' }],
   ['gatilho com prefixo parecido', { ticketId: N, trigger: 'EMAIL-DIRETORIAX', toEmail: 'qualquer@evil.example', text: 'oi' }],
-  // Ressalva B do seguranca: só os DOIS gatilhos que a tela usa, não o prefixo.
-  ['EMAIL-DIRETORIA-QUALQUER (ressalva B)', { ticketId: N, trigger: 'EMAIL-DIRETORIA-QUALQUER', toEmail: 'qualquer@evil.example', text: 'oi' }],
+  ['EMAIL-DIRETORIA-QUALQUER', { ticketId: N, trigger: 'EMAIL-DIRETORIA-QUALQUER', toEmail: 'qualquer@evil.example', text: 'oi' }],
+  ['EMAIL-DIRETORIA-SOLUCAO', corpoDiretoria({ toEmail: 'externo@evil.example', ccEmail: 'cc@evil.example' })],
+  ['EMAIL-DIRETORIA-APROVACAO, cópia interna', corpoDiretoria({ trigger: 'EMAIL-DIRETORIA-APROVACAO', internalCopy: true, skipThread: true })],
 ]) {
   r = await enviarEmail(diretor, corpo);
-  check(`#31 e-mail do Diretor: ${desc} → 403, nada enviado`, r.status === 403 && enviados.length === nEnviados, `HTTP ${r.status} enviados+${enviados.length - nEnviados}`);
+  check(`#31 e-mail do Diretor (papel aposentado): ${desc} → 403, nada enviado`, r.status === 403 && enviados.length === nEnviados, `HTTP ${r.status} enviados+${enviados.length - nEnviados}`);
 }
-r = await enviarEmail(diretor, corpoDiretoria({ toEmail: 'externo@evil.example', ccEmail: 'cc@evil.example, outro@evil.example' }));
-const e32 = ultimo();
-check('#32 Diretor com EMAIL-DIRETORIA-* e toEmail/ccEmail externos → sai só para os diretores da OS', r.status === 200 && enviados.length === nEnviados + 1
-  && /diretor\.e2e@test\.local/.test(e32?.headers?.To || '') && !/evil\.example/.test(`${e32?.headers?.To} ${e32?.headers?.Cc}`),
-  `HTTP ${r.status} To=${e32?.headers?.To} Cc=${e32?.headers?.Cc}`);
-check('#32 a cópia vem da OS (directorCcEmails), não do corpo', /cc\.diretoria@christus\.example/.test(e32?.headers?.Cc || ''), `Cc=${e32?.headers?.Cc}`);
+// #32 (era: o Diretor mandava à Diretoria só para os diretores da OS) — o gatilho saiu: nem o
+// Gestor o usa, com destinatário do corpo ou com os da OS.
+for (const [desc, corpo] of [
+  ['toEmail/ccEmail externos', corpoDiretoria({ toEmail: 'externo@evil.example', ccEmail: 'cc@evil.example' })],
+  ['sem destinatário (os da OS)', corpoDiretoria({})],
+  ['cópia interna (o antigo plano B)', corpoDiretoria({ internalCopy: true, skipThread: true })],
+]) {
+  r = await enviarEmail(gestor, corpo);
+  check(`#32 Gestor com EMAIL-DIRETORIA-SOLUCAO, ${desc} → 400 gatilho-aposentado, nada enviado`,
+    r.status === 400 && r.json?.codigo === 'gatilho-aposentado' && enviados.length === nEnviados, `HTTP ${r.status} ${r.json?.codigo} enviados+${enviados.length - nEnviados}`);
+}
+check('#32 nenhuma conversa da Diretoria nasceu', !(await db.collection('emailThreads').doc(`${N}__director`).get()).exists);
+// #33 (era: o anexo de pagamento saía do e-mail do Diretor por papel). Só Admin e Gestor
+// enviam agora, e os dois leem toda pasta: o descarte por papel não tem mais quem o acione.
+// O que segue valendo é a referência gravada (#34).
 nEnviados = enviados.length;
-r = await enviarEmail(diretor, corpoDiretoria({ attachments: [anexoDoEmail(pagamentoN, 'comprovante.pdf'), anexoDoEmail(daNota, 'laudo.pdf')] }));
-const e33 = ultimo();
-const reg33 = (await auditoria(N)).find(a => a.action === 'email.anexo.descartado' && a.before?.path === pagamentoN);
-check('#33 Diretor: anexo de pagamento sai do e-mail; o laudo da nota vai', r.status === 200 && enviados.length === nEnviados + 1
-  && !e33.anexos.includes('comprovante.pdf') && e33.anexos.includes('laudo.pdf'), `HTTP ${r.status} anexos=${JSON.stringify(e33?.anexos)}`);
-check('#33 o descarte fica registrado (papel)', reg33?.before?.motivo === 'papel' && reg33?.before?.papel === 'Diretor', JSON.stringify(reg33?.before));
-for (const [papel, tk] of [['Diretor', diretor], ['Gestor', gestor]]) {
-  nEnviados = enviados.length;
-  r = await enviarEmail(tk, corpoDiretoria({ attachments: [anexoDoEmail(semReferencia, 'solto.pdf')] }));
-  check(`#34 ${papel}: anexo sem referência gravada → descartado`, r.status === 200 && enviados.length === nEnviados + 1 && !ultimo().anexos.includes('solto.pdf'), `HTTP ${r.status} anexos=${JSON.stringify(ultimo()?.anexos)}`);
-}
+r = await enviarEmail(gestor, { ticketId: N, trigger: 'EMAIL-NOVA-MENSAGEM', toEmail: 'sol@cliente.example', overrideConversationCopies: true,
+  templateData: { title: 'x', bodyText: 'Segue', useBodyOnly: true }, attachments: [anexoDoEmail(semReferencia, 'solto.pdf')] });
+check('#34 Gestor: anexo sem referência gravada → descartado', r.status === 200 && enviados.length === nEnviados + 1 && !ultimo().anexos.includes('solto.pdf'), `HTTP ${r.status} anexos=${JSON.stringify(ultimo()?.anexos)}`);
 check('#34 o descarte fica registrado (sem-referencia)', (await auditoria(N)).some(a => a.action === 'email.anexo.descartado' && a.before?.path === semReferencia && a.before?.motivo === 'sem-referencia'));
 nEnviados = enviados.length;
 r = await enviarEmail(gestor, { ticketId: N, trigger: 'EMAIL-NOVA-MENSAGEM', toEmail: 'sol@cliente.example', overrideConversationCopies: true,
@@ -517,13 +532,8 @@ r = await enviarEmail(gestor, { ticketId: N, trigger: 'EMAIL-NOVA-MENSAGEM', toE
 check('#35 Gestor responde ao solicitante com anexos gravados (nota e pagamento) → os dois vão', r.status === 200 && enviados.length === nEnviados + 1
   && /sol@cliente\.example/.test(ultimo()?.headers?.To || '') && ultimo().anexos.includes('laudo.pdf') && ultimo().anexos.includes('comprovante.pdf'),
   `HTTP ${r.status} anexos=${JSON.stringify(ultimo()?.anexos)}`);
-nEnviados = enviados.length;
-r = await enviarEmail(diretor, corpoDiretoria({ internalCopy: true, skipThread: true }));
-check('#35 Diretor: cópia interna da Diretoria (o plano B da tela) → 200, só para a caixa interna', r.status === 200 && enviados.length === nEnviados + 1
-  && /os@christus\.com\.br/.test(ultimo()?.headers?.To || ''), `HTTP ${r.status} To=${ultimo()?.headers?.To}`);
-nEnviados = enviados.length;
-r = await enviarEmail(diretor, corpoDiretoria({ trigger: 'EMAIL-DIRETORIA-APROVACAO' }));
-check('#35 Diretor: EMAIL-DIRETORIA-APROVACAO (o 2º gatilho da tela) → 200', r.status === 200 && enviados.length === nEnviados + 1, `HTTP ${r.status}`);
+check('#35 o e-mail do diretor (dado morto na OS) não entrou no To nem no Cc',
+  !/diretor\.e2e@test\.local|cc\.diretoria@christus\.example/.test(`${ultimo()?.headers?.To} ${ultimo()?.headers?.Cc}`), `To=${ultimo()?.headers?.To} Cc=${ultimo()?.headers?.Cc}`);
 r = await escrever(gestor, N, { modo: 'solicitante', texto: 'Resposta legítima' });
 check('#35 Gestor responde ao solicitante pela ação → 200, pública', r.status === 200 && (await historico(N)).some(x => x.text === 'Resposta legítima' && x.visibility === 'public'));
 
@@ -619,7 +629,9 @@ for (const [desc, tk] of [['sem token', null], ['token forjado', TOKEN_FORJADO]]
 }
 
 // ═══ Os códigos (M9): toda recusa tem código da tabela, com o HTTP da tabela
-const semCodigo = recusasDaAcao.filter(x => x.status !== 401 && !(typeof x.json?.codigo === 'string' && CODIGOS[x.json.codigo] === x.status));
+// A recusa da AUTENTICAÇÃO não tem código: 401, e o 403 do papel fora da lista (Diretor).
+const daAutenticacao = x => x.status === 401 || (x.status === 403 && x.json?.error === 'Papel sem acesso.' && !('codigo' in x.json));
+const semCodigo = recusasDaAcao.filter(x => !daAutenticacao(x) && !(typeof x.json?.codigo === 'string' && CODIGOS[x.json.codigo] === x.status));
 check(`toda recusa da ação (${recusasDaAcao.length}) tem codigo da tabela, com o HTTP da tabela`, recusasDaAcao.length > 50 && semCodigo.length === 0,
   JSON.stringify(semCodigo.slice(0, 3).map(x => [x.status, x.json?.codigo, x.json?.error])));
 const vistos = new Set(recusasDaAcao.map(x => x.json?.codigo));

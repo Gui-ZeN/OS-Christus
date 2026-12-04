@@ -328,9 +328,6 @@ export interface Ticket {
   requester: string;
   requesterEmail?: string;
   requesterCcEmails?: string[];
-  directorCcEmails?: string[];
-  directorIds?: string[];
-  directorEmails?: string[];
   time: Date;
   /** Carimbo do backend a cada escrita; usado p/ detectar mudança barata no poll. */
   updatedAt?: string | Date | null;

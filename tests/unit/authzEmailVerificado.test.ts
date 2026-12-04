@@ -59,3 +59,38 @@ describe('login pelo e-mail', () => {
     await expect(requireAuthenticatedUser(req)).resolves.toMatchObject({ id: 'u1' });
   });
 });
+
+/**
+ * PAPEL FORA DA LISTA NÃO ENTRA (04/12/2026, papel Diretor aposentado; casos A1/A2 do
+ * `seguranca`, a versão de unidade — a de integração está em
+ * tests/integration/papel-diretor-aposentado.mjs). Comparação exata: nada de trim, caixa
+ * ou herança de Object.
+ */
+describe('papel do cadastro', () => {
+  const RECUSADOS: unknown[] = [
+    'Diretor', 'diretor', 'Diretor ', ' Diretor', 'DIRETOR', 'director', 'Supervisor',
+    'admin', 'Admin ', 'Gestor​', 'Usuário', 'usuario', '', null, undefined,
+    ['Admin'], {}, 1, 'constructor', '__proto__', 'toString',
+  ];
+
+  it.each(RECUSADOS.map(role => [JSON.stringify(role) ?? 'undefined', role]))('%s → 403 "Papel sem acesso."', async (_rotulo, role) => {
+    cadastros = [{ id: 'u1', email: 'x@christus.com.br', authUid: 'uid-1', status: 'Ativo', ...(role === undefined ? {} : { role }) }];
+    tokenDecodificado = { uid: 'uid-1', email: 'x@christus.com.br', email_verified: true };
+    await expect(requireAuthenticatedUser(req)).rejects.toMatchObject({ statusCode: 403, message: 'Papel sem acesso.' });
+  });
+
+  it.each(['Admin', 'Gestor', 'Usuario'])('%s exato entra, pelo uid e pelo e-mail verificado', async role => {
+    cadastros = [{ id: 'u1', email: 'x@christus.com.br', authUid: 'uid-1', role, status: 'Ativo' }];
+    tokenDecodificado = { uid: 'uid-1', email: 'x@christus.com.br', email_verified: false };
+    await expect(requireAuthenticatedUser(req)).resolves.toMatchObject({ id: 'u1', role });
+    cadastros = [{ id: 'u2', email: 'y@christus.com.br', role, status: 'Ativo' }];
+    tokenDecodificado = { uid: 'google-2', email: 'y@christus.com.br', email_verified: true };
+    await expect(requireAuthenticatedUser(req)).resolves.toMatchObject({ id: 'u2', role });
+  });
+
+  it('inativo continua "Usuário inativo." (a checagem de papel vem depois)', async () => {
+    cadastros = [{ id: 'u1', email: 'x@christus.com.br', authUid: 'uid-1', role: 'Diretor', status: 'Inativo' }];
+    tokenDecodificado = { uid: 'uid-1', email: 'x@christus.com.br', email_verified: true };
+    await expect(requireAuthenticatedUser(req)).rejects.toMatchObject({ statusCode: 403, message: 'Usuário inativo.' });
+  });
+});

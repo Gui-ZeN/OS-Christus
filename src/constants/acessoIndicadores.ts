@@ -18,7 +18,7 @@ import type { AppActorRole } from './statusFlow';
  * acompanha os indicadores operacionais da estrutura. O que ele não vê é dinheiro,
  * e isso é outra regra (`canViewFinancials`), barrada de verdade no backend.
  */
-const PAPEIS_COM_INDICADORES: readonly AppActorRole[] = ['Admin', 'Diretor', 'Gestor', 'Usuario'];
+const PAPEIS_COM_INDICADORES: readonly AppActorRole[] = ['Admin', 'Gestor', 'Usuario'];
 
 /**
  * Recebe `string`, e não `AppActorRole`, porque é isso que chega: o papel vem do
@@ -52,7 +52,7 @@ export const PAPEIS_COM_INDICADORES_LABEL = PAPEIS_COM_INDICADORES.join(', ');
  * No dia em que alguém marcar, o servidor entrega e a aba continuará
  * escondida — o conserto começa por trazer o campo até aqui.
  */
-const PAPEIS_COM_FINANCEIRO: readonly AppActorRole[] = ['Admin', 'Diretor', 'Gestor'];
+const PAPEIS_COM_FINANCEIRO: readonly AppActorRole[] = ['Admin', 'Gestor'];
 
 export function podeVerFinanceiro(role: string | null | undefined): boolean {
   return PAPEIS_COM_FINANCEIRO.includes(String(role || '') as AppActorRole);

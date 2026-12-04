@@ -292,10 +292,10 @@ check('com o link de acompanhamento', mimeC.includes('?tracking='));
 // ── 8. Etapa interna não avisa; Diretor não troca etapa
 await trocar(gestor, C, { etapa: 'Em orçamento' });
 check('etapa interna (orçamento) não enfileira aviso', (await itens(C)).length === 1);
-// O PATCH do Diretor só grava `viewingBy` e `history` (ticketPatchScope.js): o status
-// é descartado, e desde a F2.0 a tentativa fica registrada. O que importa é o efeito.
+// O Diretor foi aposentado em 04/12/2026: o PATCH dele é 403 na autenticação. O que
+// importa é o efeito: nada encerra e nenhum aviso nasce.
 r = await patch(diretor, { id: C, updates: { status: 'Encerrada' } });
-check('Diretor não encerra e não gera aviso', (await ler(C)).status === 'Aguardando Orçamento' && (await itens(C)).length === 1 && !r.json?.avisoDeEtapa, `HTTP ${r.status}`);
+check('Diretor (papel aposentado) → 403, não encerra e não gera aviso', r.status === 403 && (await ler(C)).status === 'Aguardando Orçamento' && (await itens(C)).length === 1 && !r.json?.avisoDeEtapa, `HTTP ${r.status}`);
 
 await limpar();
 const falhas = results.filter(x => !x.pass).length;

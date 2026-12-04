@@ -4,6 +4,12 @@ import { getAdminDb } from './firebaseAdmin.js';
 import { firstEmail } from './email.js';
 import { HttpError } from './http.js';
 
+/**
+ * Os únicos papéis com acesso. `Object.freeze` não impede `.add` num Set — o que impede
+ * é ele não ser exportado: nenhum outro módulo alcança esta instância.
+ */
+const PAPEIS_VALIDOS = Object.freeze(new Set(['Admin', 'Gestor', 'Usuario']));
+
 function readBearerToken(req) {
   const header = String(req.headers.authorization || '').trim();
   if (!header.toLowerCase().startsWith('bearer ')) return null;
@@ -71,6 +77,15 @@ async function resolveAuthenticatedUser(req) {
 
   if (userDoc.status !== 'Ativo' || userDoc.active === false) {
     throw new HttpError(403, 'Usuário inativo.');
+  }
+
+  // ⚠️ PAPEL FORA DA LISTA NÃO ENTRA (04/12/2026, papel Diretor aposentado). Antes, papel
+  // desconhecido caía no bloco territorial do `ticketAccess` como se fosse Usuario e nas
+  // listas por papel. Um 'Diretor' que reapareça (import, restore de backup, edição no
+  // console) agora para aqui, em QUALQUER rota autenticada. Comparação exata, sem trim
+  // nem normalização: 'Admin ' ou 'diretor' é papel desconhecido.
+  if (!(typeof userDoc.role === 'string' && PAPEIS_VALIDOS.has(userDoc.role))) {
+    throw new HttpError(403, 'Papel sem acesso.');
   }
 
   return {

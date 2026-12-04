@@ -55,8 +55,8 @@ export function HomeView() {
   const [regions, setRegions] = useState<CatalogRegion[]>([]);
   const [sites, setSites] = useState<CatalogSite[]>([]);
   const greetingName = buildGreetingName(currentUser?.name, currentUserEmail);
-  const isExecutive = currentUser?.role === 'Admin' || currentUser?.role === 'Diretor';
-  const canApprove = currentUser?.role === 'Admin' || currentUser?.role === 'Diretor';
+  const isExecutive = currentUser?.role === 'Admin';
+  const canApprove = currentUser?.role === 'Admin';
   const canOperate = currentUser?.role === 'Admin' || currentUser?.role === 'Gestor';
   const hasOperationalActions = canApprove || canOperate;
   const isRequester = currentUser?.role === 'Usuario';
@@ -587,11 +587,10 @@ export function HomeView() {
 
         {/* Estes três também abrem a Gestão filtrada — eram os últimos números do
             Início que não levavam a lugar nenhum.
-            A guarda é `canOperate` (Admin/Gestor) e não `isExecutive`: o bloco aparece
-            para o Diretor, que NÃO acessa a Gestão (`canAccessOsBoard` em App.tsx).
-            Sem isso, o clique dele navegaria para uma tela que não renderiza — que é
-            exatamente o defeito do botão "Abrir em Financeiro", removido em 12/08 por
-            levar sempre ao vazio. Para o Diretor os cartões seguem só leitura. */}
+            A guarda do clique é `canOperate` (Admin/Gestor) e não `isExecutive`: só quem
+            acessa a Gestão (`canAccessOsBoard` em App.tsx) pode ser levado até ela. Clique
+            para uma tela que não renderiza foi o defeito do botão "Abrir em Financeiro",
+            removido em 12/08 por levar sempre ao vazio. */}
         {isExecutive && entregas.total > 0 && (
           <div className="grid grid-cols-2 xl:grid-cols-3 gap-3 mb-5">
             {entregas.aguardandoAceite > 0 && (

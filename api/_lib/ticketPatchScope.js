@@ -9,21 +9,13 @@
  *
  *   Admin    todos os campos da allow-list, inclusive territoriais
  *   Gestor   operacionais (allow-list menos territoriais)
- *   Diretor  apenas viewingBy (estado de revisao da tela de Aprovacoes) e
- *            entradas NOVAS de history (o merge por id + sanitize ja forcam o
- *            sender ao ator, entao ele nao consegue reescrever entrada alheia)
  *   Usuario  nada — o handler ja barra o papel antes, isto e defesa em profundidade
- *
- * `status` nao aparece para o Diretor de proposito, e isso NAO e uma restricao
- * nova: canTransitionStatus() ja devolvia false para qualquer papel que nao fosse
- * Admin/Gestor. A tela de Aprovacoes so envia viewingBy pelo PATCH.
+ *   outro    nada (o Diretor, que gravava viewingBy e history, saiu em 04/12/2026)
  */
 
 // Reclassificacao territorial: move a OS para dentro/fora de um territorio, entao
 // um perfil escopado poderia se dar acesso a OS que nao enxerga. So Admin.
 export const TERRITORY_PATCH_FIELDS = new Set(['regionId', 'siteId', 'region', 'sede']);
-
-export const DIRECTOR_PATCH_FIELDS = new Set(['viewingBy', 'history']);
 
 // Allow-list dos campos que o PATCH do painel pode gravar. Enumerado a partir de
 // TODAS as chamadas updateTicket() do front. Tudo fora daqui é descartado — em vez
@@ -42,7 +34,10 @@ export const ALLOWED_TICKET_PATCH_FIELDS = new Set([
   // responsavel nao move a OS de sede, entao Gestor grava.
   'responsible',
   'macroServiceId', 'macroServiceName', 'serviceCatalogId', 'serviceCatalogName',
-  'directorIds', 'directorEmails', 'directorCcEmails', 'requesterCcEmails',
+  // ⚠️ Os três campos do diretor da OS SAÍRAM (04/12/2026, papel Diretor e mensagem à
+  // Diretoria aposentados). O PATCH que ainda mandar a chave leva 409 `campo-aposentado`
+  // (api/tickets.js); estar fora daqui é a 2ª camada. O dado antigo fica na OS, morto.
+  'requesterCcEmails',
   // ⚠️ `attachments` SAIU (F2.2a, 03/12/2026): a tela mandava a lista montada quando a
   // OS foi aberta, e o anexo que outra pessoa subiu depois SUMIA da OS. Anexo entra pela
   // ação `escrever`, que acrescenta sobre o que ela lê. O PATCH que ainda mandar o campo
@@ -60,9 +55,7 @@ export const ALLOWED_TICKET_PATCH_FIELDS = new Set([
   'preliminaryActions', 'closureChecklist', 'executionProgress', 'guarantee',
   // Orçado e realizado da OS. OPERACIONAL, não territorial: registrar quanto custou
   // não move a OS de sede, então o Gestor grava — e só dentro do território dele, que
-  // o `canUserAccessTicket` do handler já confere. O Diretor NÃO entra: o painel novo
-  // não tem aprovação, e dar escrita a quem só aprovava seria reconstruir o fluxo que
-  // acabou de ser tirado.
+  // o `canUserAccessTicket` do handler já confere.
   'orcamento',
   ...TERRITORY_PATCH_FIELDS,
 ]);
@@ -75,7 +68,6 @@ const OPERATIONAL_PATCH_FIELDS = new Set(
 export function patchFieldsForRole(role) {
   if (role === 'Admin') return ALLOWED_TICKET_PATCH_FIELDS;
   if (role === 'Gestor') return OPERATIONAL_PATCH_FIELDS;
-  if (role === 'Diretor') return DIRECTOR_PATCH_FIELDS;
   return new Set();
 }
 

@@ -340,42 +340,20 @@ check('corrida PATCH × ação: o PATCH (Cancelada) é recusado com use-a-acao, 
 await semear(L, { status: 'Aguardando Parecer Técnico', macroServiceId: null, serviceCatalogId: null });
 r = await patch(gestor, { id: L, updates: { status: 'Aguardando Orçamento' } });
 check('(decisão c) PATCH não burla a trava de classificação', r.status === 409 && (await ler(L)).status === 'Aguardando Parecer Técnico', `HTTP ${r.status}`);
-// (decisão c, revista na correção da F2.0) Quem não troca etapa tem o `status` DESCARTADO e
-// o resto segue — a nota não se perde. O que impede a fachada é a entrada `system` virar
-// interna (seguranca, item 1). A tentativa de trocar fica registrada.
+// (decisão c, revista na correção da F2.0) Quem não troca etapa tinha o `status` DESCARTADO e
+// o resto seguia; o único papel assim era o Diretor, aposentado em 04/12/2026. Agora ele
+// nem chega ao PATCH: 403 na autenticação, nada gravado — nem a entrada de fachada.
 const paginaPublica = async id => chamar(tickets, { method: 'GET', query: { tracking: `trk_acao_${id.slice(-2)}` } });
 await semear(L, { status: 'Em andamento' });
-const fachada = `x-${randomUUID()}`;
-r = await patch(diretor, { id: L, updates: { status: 'Encerrada', history: [{ id: fachada, type: 'system', visibility: 'public', text: 'OS encerrada.', time: new Date() }] } });
-let pagina = await paginaPublica(L);
-const entradaDaFachada = (await historico(L)).find(h => h.id === fachada);
-check('(decisão c) Diretor com status diferente → 200, etapa intacta, a entrada fica INTERNA',
-  r.status === 200 && (await ler(L)).status === 'Em andamento' && entradaDaFachada?.visibility === 'internal' && entradaDaFachada?.type === 'internal', `HTTP ${r.status} ${JSON.stringify(entradaDaFachada && [entradaDaFachada.type, entradaDaFachada.visibility])}`);
-check('(decisão c) a "OS encerrada." do Diretor não aparece no acompanhamento público', pagina.status === 200 && !JSON.stringify(pagina.json).includes('OS encerrada'), `HTTP ${pagina.status}`);
-check('(decisão c) a tentativa de trocar a etapa fica registrada, sem o texto da nota',
-  (await auditoria(L)).some(a => a.action === 'tickets.acao.rejected' && a.before?.motivo === 'status-fora-do-papel' && a.before?.para === 'Encerrada' && !JSON.stringify(a).includes('OS encerrada')));
-// Item 1 do seguranca, o cenário original: SEM status, só a entrada de fachada.
-await semear(L, { status: 'Em andamento' });
-for (const [tipo, texto] of [['system', 'OS encerrada.'], ['customer', 'Solicitante validou a execução do serviço.']]) {
-  r = await patch(diretor, { id: L, updates: { history: [{ id: `x-${randomUUID()}`, type: tipo, visibility: 'public', text: texto, time: new Date() }] } });
-  pagina = await paginaPublica(L);
-  check(`Diretor sem status, entrada "${tipo}" pública → gravada interna, fora da página pública`,
-    r.status === 200 && pagina.status === 200 && !JSON.stringify(pagina.json).includes(texto.slice(0, 20)), `HTTP ${r.status}/${pagina.status}`);
+for (const [tipo, texto, status] of [['system', 'OS encerrada.', 'Encerrada'], ['customer', 'Solicitante validou a execução do serviço.', undefined],
+  ['tech', 'Resposta da diretoria ao solicitante.', undefined], ['internal', 'Nota da diretoria.', 'Em andamento']]) {
+  antes = await foto(L);
+  r = await patch(diretor, { id: L, updates: { ...(status ? { status } : {}), history: [{ id: `x-${randomUUID()}`, type: tipo, visibility: 'public', text: texto, time: new Date() }] } });
+  const pagina = await paginaPublica(L);
+  check(`papel aposentado (Diretor), PATCH com entrada "${tipo}" → 403, OS intacta, nada no acompanhamento`,
+    r.status === 403 && r.json?.error === 'Papel sem acesso.' && await intacta(L, antes) && pagina.status === 200
+    && !JSON.stringify(pagina.json).includes(texto.slice(0, 20)), `HTTP ${r.status}/${pagina.status}`);
 }
-// (decisão, MUDOU na F2.2a — seguranca M1a, dono 03/12): o Diretor não responde ao
-// solicitante. A "resposta pública" dele pelo PATCH (tech) também vira nota interna.
-const respostaDoDiretor = `x-${randomUUID()}`;
-r = await patch(diretor, { id: L, updates: { history: [{ id: respostaDoDiretor, type: 'tech', visibility: 'public', text: 'Resposta da diretoria ao solicitante.', time: new Date() }] } });
-pagina = await paginaPublica(L);
-check('(decisão F2.2a) resposta pública do Diretor (tech) → gravada interna, fora do acompanhamento', r.status === 200 && pagina.status === 200
-  && !JSON.stringify(pagina.json).includes('Resposta da diretoria') && (await historico(L)).find(h => h.id === respostaDoDiretor)?.visibility === 'internal', `HTTP ${r.status}/${pagina.status}`);
-// ⚠️ A nota interna da Caixa (modo padrão do compositor, que o Diretor usa) manda `status`
-// SEMPRE, igual ao atual. Recusar pela simples presença da chave calaria o Diretor.
-await semear(L, { status: 'Em andamento' });
-const notaDoDiretor = `nota-${randomUUID()}`;
-r = await patch(diretor, { id: L, updates: { status: 'Em andamento', history: [{ id: notaDoDiretor, type: 'internal', visibility: 'internal', text: 'Nota da diretoria.', time: new Date() }] } });
-check('(decisão c) Diretor com o MESMO status (nota da Caixa) → 200, nota gravada, etapa intacta',
-  r.status === 200 && (await historico(L)).some(h => h.id === notaDoDiretor) && (await ler(L)).status === 'Em andamento', `HTTP ${r.status}`);
 
 // ── 10. Data (R8)
 const iso = d => new Date(Date.now() + d * 86_400_000 - 3 * 3600_000).toISOString().slice(0, 10);
@@ -505,7 +483,7 @@ check('caminho feliz (Aceitar): o item tem a mesma forma do item do PATCH', iten
 const entradasDaAcao = (await historico(M)).filter(h => h.acao);
 check('caminho feliz: uma entrada, id = chave, pública "OS encerrada.", também no embutido', entradasDaAcao.length === 1 && entradasDaAcao[0].id === kFeliz
   && entradasDaAcao[0].text === 'OS encerrada.' && entradasDaAcao[0].visibility === 'public' && (dAcao.history || []).some(h => h.id === kFeliz));
-pagina = await paginaPublica(M);
+let pagina = await paginaPublica(M);
 // ⚠️ A CHAVE APARECE como `id` da entrada pública (sonda P5 do auditor): é o id da entrada.
 // Pendência declarada, não conserto desta rodada — só quem pode chamar a ação a usaria, e
 // repeti-la é no-op ou 409. O que não pode sair é a impressão do pedido.
@@ -676,7 +654,10 @@ check('status inválido enorme: resposta e auditoria com teto de 40', r.status =
 
 // 16d. TODA recusa da ação devolve `codigo`, e o código bate com o HTTP da tabela exportada.
 // 401 (sem token) fica fora: vem do `requireAuthenticatedUser`, antes da ação.
-const semCodigo = recusasDaAcao.filter(x => x.status !== 401 && !(typeof x.json?.codigo === 'string' && CODIGOS[x.json.codigo] === x.status));
+// A recusa da AUTENTICAÇÃO não tem código (acoesDaOs.js): 401, e o 403 do papel fora da
+// lista (Diretor aposentado, 04/12/2026), que sai de `resolveAuthenticatedUser` antes da ação.
+const daAutenticacao = x => x.status === 401 || (x.status === 403 && x.json?.error === 'Papel sem acesso.' && !('codigo' in x.json));
+const semCodigo = recusasDaAcao.filter(x => !daAutenticacao(x) && !(typeof x.json?.codigo === 'string' && CODIGOS[x.json.codigo] === x.status));
 check(`toda recusa (${recusasDaAcao.length}) tem codigo da tabela, com o HTTP da tabela`, recusasDaAcao.length > 50 && semCodigo.length === 0,
   JSON.stringify(semCodigo.slice(0, 3).map(x => [x.status, x.json?.codigo, x.json?.error])));
 const vistos = new Set(recusasDaAcao.map(x => x.json?.codigo));

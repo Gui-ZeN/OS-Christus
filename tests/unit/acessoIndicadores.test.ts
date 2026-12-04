@@ -16,10 +16,13 @@ describe('quem vê o painel de indicadores', () => {
     expect(podeVerIndicadores('Gestor')).toBe(true);
   });
 
-  it('Admin, Diretor e Usuario continuam vendo', () => {
+  it('Admin e Usuario continuam vendo', () => {
     expect(podeVerIndicadores('Admin')).toBe(true);
-    expect(podeVerIndicadores('Diretor')).toBe(true);
     expect(podeVerIndicadores('Usuario')).toBe(true);
+  });
+
+  it('o Diretor, aposentado em 04/12/2026, não vê', () => {
+    expect(podeVerIndicadores('Diretor')).toBe(false);
   });
 
   it('sem papel não vê — antes de carregar o usuário a tela não pode vazar', () => {
@@ -33,9 +36,10 @@ describe('quem vê o painel de indicadores', () => {
   });
 
   it('o aviso de acesso negado lista os mesmos papéis da regra', () => {
-    for (const papel of ['Admin', 'Diretor', 'Gestor', 'Usuario'] as const) {
+    for (const papel of ['Admin', 'Gestor', 'Usuario'] as const) {
       expect(PAPEIS_COM_INDICADORES_LABEL).toContain(papel);
     }
+    expect(PAPEIS_COM_INDICADORES_LABEL).not.toContain('Diretor');
   });
 });
 
@@ -50,9 +54,12 @@ describe('quem vê dinheiro dentro do painel', () => {
     expect(podeVerFinanceiro('Gestor')).toBe(true);
   });
 
-  it('Admin e Diretor veem', () => {
+  it('Admin vê', () => {
     expect(podeVerFinanceiro('Admin')).toBe(true);
-    expect(podeVerFinanceiro('Diretor')).toBe(true);
+  });
+
+  it('o Diretor, aposentado em 04/12/2026, não vê', () => {
+    expect(podeVerFinanceiro('Diretor')).toBe(false);
   });
 
   it('Usuario NÃO vê — acompanha a estrutura, não a compra', () => {

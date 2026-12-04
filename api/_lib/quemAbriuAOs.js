@@ -17,7 +17,7 @@ import { firstEmail } from './email.js';
  * legada `'a@…, b@…'` conta só o primeiro — o solicitante.
  *
  * ⚠️ NÃO É `remetenteDonoDaOs` (`remetenteDaOs.js`): aquele considera "dono" quem está em
- * cópia e os diretores. Reaproveitá-lo entregaria a chave a quem só está em CC.
+ * cópia. Reaproveitá-lo entregaria a chave a quem só está em CC.
  */
 export function ehQuemAbriu(user, ticket) {
   const doCadastro = firstEmail(user?.emailDoCadastro);

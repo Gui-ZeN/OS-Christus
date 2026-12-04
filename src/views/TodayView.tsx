@@ -47,7 +47,7 @@ import { mensagemDeErro } from '../utils/errorMessage';
  * Ela responde *o que precisa acontecer hoje, onde e por quem*, no lugar de *em que
  * etapa está a OS*. Duzentas e poucas OS viram meia dúzia de linhas acionáveis.
  *
- * É a PORTA DE ENTRADA de quem opera (Admin/Gestor/Diretor) desde 13/08. Antes era
+ * É a PORTA DE ENTRADA de quem opera (Admin/Gestor) desde 13/08. Antes era
  * prévia de Admin, e a medição mostrou o preço: a agenda existia completa e tinha
  * 1 OS com data futura em 181 — os 7 gestores não enxergavam a tela onde a próxima
  * ação se define. `Usuario` continua fora: a tela dele é o portal de acompanhamento.

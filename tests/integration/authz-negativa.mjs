@@ -9,6 +9,9 @@ import { textoDoPdf } from '../pdfTexto.ts';
  * AUTORIZAÇÃO NEGATIVA — a categoria de teste que a 4ª auditoria apontou como
  * ausente: a suíte cobria os fluxos esperados, não quem NÃO pode fazer o quê.
  *
+ * (04/12/2026: o papel Diretor foi aposentado. O cadastro 'Diretor' do seed continua lá
+ * e agora é recusado em toda rota — os casos dele aqui esperam 403.)
+ *
  * 1) Reprocessamento inbound (P2): aceitava Admin, Gestor E Diretor. A operação
  *    reescreve sede, thread e histórico de VÁRIOS tickets numa janela de até 60
  *    dias — é administrativa. Agora só Admin, e registrada em auditLogs.
@@ -119,7 +122,7 @@ async function main() {
   // `...ticket`: de 10/09 a 02/12/2026 o Usuario recebeu o custo de todas as OS da
   // sede dele. Lista E delta, porque sao dois caminhos de leitura.
   // O `Boolean(os)` impede passar a toa: OS ausente da lista nao prova nada.
-  // Uma OS do territorio de cada papel: o Usuario e da PE, Gestor e Diretor da PQL3.
+  // Uma OS do territorio de cada papel: o Usuario e da PE, o Gestor da PQL3.
   const OS_COM_CUSTO = ['OS-0007', 'OS-0001'];
   for (const id of OS_COM_CUSTO) {
     await db.collection('tickets').doc(id).set(
@@ -131,7 +134,6 @@ async function main() {
   for (const [papel, email, ve, osId] of [
     ['Usuario', 'usuario.pe@test.local', false, 'OS-0007'],
     ['Gestor', 'gestor.e2e@test.local', true, 'OS-0001'],
-    ['Diretor', 'diretor.e2e@test.local', true, 'OS-0001'],
     ['Admin', 'admin@test.local', true, 'OS-0007'],
   ]) {
     const token = await signIn(email);
@@ -146,6 +148,19 @@ async function main() {
       );
     }
   }
+  // O papel aposentado: nem lista, nem delta — 403 antes de ler OS nenhuma.
+  {
+    const token = await signIn('diretor.e2e@test.local');
+    for (const query of ['', `?since=${encodeURIComponent(new Date(Date.now() - 60_000).toISOString())}`]) {
+      const res = await fetch(`${API}/api/tickets${query}`, { headers: { authorization: `Bearer ${token}` } });
+      const json = await res.json().catch(() => ({}));
+      check(
+        `Diretor (papel aposentado) ${query ? 'delta' : 'lista'}: 403 sem OS nenhuma`,
+        res.status === 403 && json.error === 'Papel sem acesso.' && !('tickets' in json),
+        `HTTP ${res.status} ${JSON.stringify(json).slice(0, 120)}`
+      );
+    }
+  }
   for (const id of OS_COM_CUSTO) {
     await db.collection('tickets').doc(id).update({ orcamento: FieldValue.delete() });
   }
@@ -154,15 +169,15 @@ async function main() {
   // `route=send` aceita destinatario e html do chamador e sai assinado (DKIM) pela
   // caixa corporativa. Exigia so login + territorio: um Usuario mandava qualquer
   // e-mail, para qualquer endereco, em nome da OS da sede dele (seguranca, 02/12).
-  // Nenhuma tela do Usuario envia; o Diretor envia SÓ a mensagem a Diretoria (F2.2a,
-  // seguranca M1b): sem gatilho EMAIL-DIRETORIA-*, o mesmo pedido de relay é 403 para ele.
+  // Nenhuma tela do Usuario envia. O Diretor (papel aposentado em 04/12/2026) é 403 em
+  // qualquer gatilho, inclusive o da Diretoria, que também saiu (ver papel-diretor-aposentado.mjs).
   // "Nao 403" conta como passar o portao: sem Gmail no emulador o envio falha DEPOIS.
   const relay = { toEmail: 'alvo@fora.example', html: '<b>PHISH-MARCA</b>' };
   for (const [papel, email, osId, barrado, extra = {}] of [
     ['Usuario', 'usuario.pe@test.local', 'OS-0007', true],
     ['Gestor', 'gestor.e2e@test.local', 'OS-0001', false],
     ['Diretor', 'diretor.e2e@test.local', 'OS-0001', true],
-    ['Diretor (gatilho da Diretoria)', 'diretor.e2e@test.local', 'OS-0001', false, { trigger: 'EMAIL-DIRETORIA-SOLUCAO' }],
+    ['Diretor (gatilho da Diretoria)', 'diretor.e2e@test.local', 'OS-0001', true, { trigger: 'EMAIL-DIRETORIA-SOLUCAO' }],
   ]) {
     const token = await signIn(email);
     const res = await fetch(`${API}/api/mail?route=send`, {

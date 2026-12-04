@@ -31,8 +31,8 @@
  * do usuário, e papel desconhecido, legado ou com a caixa trocada recebe a projeção
  * restrita (fail-closed).
  *
- * O Diretor vê tudo, inclusive `orcamento` (decisão de 02/12/2026): custo é o que a
- * diretoria quer do sistema.
+ * A equipe é Admin e Gestor. O Diretor, que também via tudo, saiu (papel aposentado em
+ * 04/12/2026); papel fora da lista já é recusado em `resolveAuthenticatedUser`.
  *
  * ⚠️ A CHAVE DE ACOMPANHAMENTO SÓ NAS OS QUE ELE ABRIU (A5, 04/12/2026, decisão do dono +
  * parecer do `seguranca`, M3). O `trackingToken` é a capacidade pública da OS: com ele se
@@ -60,7 +60,7 @@
  */
 import { ehQuemAbriu } from './quemAbriuAOs.js';
 
-const PAPEIS_DA_EQUIPE = new Set(['Admin', 'Gestor', 'Diretor']);
+const PAPEIS_DA_EQUIPE = new Set(['Admin', 'Gestor']);
 
 export function ehDaEquipe(role) {
   return PAPEIS_DA_EQUIPE.has(role);

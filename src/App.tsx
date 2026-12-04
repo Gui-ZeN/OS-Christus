@@ -201,6 +201,7 @@ export default function App() {
     authEnabled,
     authResolved,
     authorizationResolved,
+    acessoRecusado,
     theme,
     setTheme,
     availableThemes,
@@ -229,7 +230,7 @@ export default function App() {
    * `Usuario` (solicitante, 18 dos 28 cadastrados) continua fora: a agenda é
    * operacional, e a tela dele é o portal de acompanhamento no Início.
    */
-  const canAccessToday = currentRole === 'Admin' || currentRole === 'Gestor' || currentRole === 'Diretor';
+  const canAccessToday = currentRole === 'Admin' || currentRole === 'Gestor';
 
   /**
    * Onde a pessoa cai ao entrar — e para onde volta quando a tela atual é negada.
@@ -240,7 +241,7 @@ export default function App() {
    */
   const telaDeEntrada = canAccessToday ? VIEWS.TODAY : VIEWS.HOME;
   const canAccessFinance = currentRole === 'Admin' || currentRole === 'Gestor';
-  const canAccessEmailHealth = currentRole === 'Admin' || currentRole === 'Diretor';
+  const canAccessEmailHealth = currentRole === 'Admin';
   const canAccessAudit = currentRole === 'Admin';
   const canAccessKpi = podeVerIndicadores(currentRole);
   const canAccessSettings = currentRole === 'Admin' || currentRole === 'Gestor';
@@ -483,6 +484,7 @@ export default function App() {
           }}
           onOpenForm={() => navigateTo(VIEWS.PUBLIC_FORM)}
           authEnabled={authEnabled}
+          acessoRecusado={acessoRecusado}
         />
       </Suspense>
     );

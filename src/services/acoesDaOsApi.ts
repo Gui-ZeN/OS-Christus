@@ -30,12 +30,13 @@ export type DadosDaTrocaDeEtapa = {
 };
 
 /**
- * `escrever` (F2.2a): nota interna, resposta ao solicitante ou mensagem à Diretoria. O
+ * `escrever` (F2.2a): nota interna ou resposta ao solicitante (a mensagem à Diretoria saiu
+ * em 04/12/2026; o servidor responde 400 ao modo `diretoria`). O
  * servidor monta a entrada (tipo, visibilidade, remetente, hora) e ACRESCENTA os anexos
  * à lista da OS — a tela nunca mais manda a lista inteira.
  */
 export type DadosDaEscrita = {
-  modo: 'interna' | 'solicitante' | 'diretoria';
+  modo: 'interna' | 'solicitante';
   texto: string;
   /** Só o caminho e o nome: tipo e tamanho o servidor lê do arquivo no bucket. */
   anexos?: Array<{ path: string; name: string }>;

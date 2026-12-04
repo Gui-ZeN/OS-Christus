@@ -18,15 +18,15 @@ export function textoPassaDoTeto(texto: string): string | null {
 }
 
 /**
- * `ticket` é a OS como o servidor a deixou: é dela que o e-mail tira destinatários e
- * diretores. `incerto` = a mensagem PODE ter sido gravada; a tela mostra `mensagem` como
- * está e mantém o texto.
+ * `ticket` é a OS como o servidor a deixou: é dela que o e-mail tira os destinatários.
+ * `incerto` = a mensagem PODE ter sido gravada; a tela mostra `mensagem` como está e
+ * mantém o texto.
  */
 export type ResultadoDaEscrita = { ok: true; ticket: Ticket } | { ok: false; incerto: boolean; mensagem: string };
 
 /**
- * ESCREVER NA OS PELA AÇÃO DO SERVIDOR (F2.2a) — nota interna, resposta ao solicitante e
- * mensagem à Diretoria, na Caixa e na Gestão. O molde é o do `useTrocaDeEtapa`.
+ * ESCREVER NA OS PELA AÇÃO DO SERVIDOR (F2.2a) — nota interna e resposta ao solicitante,
+ * na Caixa e na Gestão. O molde é o do `useTrocaDeEtapa`.
  *
  * ⚠️ POR QUE SAIU DO PATCH. A nota levava junto urgência, equipe, diretores e a lista de
  * anexos montados quando a OS foi aberta: desfazia o que outra pessoa mudou nesse

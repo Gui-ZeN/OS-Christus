@@ -19,7 +19,9 @@ import { getFirestore } from 'firebase-admin/firestore';
  *    métodos. É seguro varrer com escrita: se a guarda funciona, nada acontece; se
  *    algo acontecer, é exatamente o defeito que queremos achar.
  *
- * 2. POR PAPEL (Admin, Gestor, Diretor, Usuario) — só GET. Varrer POST/PATCH/DELETE
+ * 2. POR PAPEL (Admin, Gestor, Diretor, Usuario) — só GET. O Diretor foi aposentado em
+ *    04/12/2026 e a coluna dele ficou como a do PAPEL FORA DA LISTA: 403 em toda rota
+ *    que passa pela autenticação. Varrer POST/PATCH/DELETE
  *    autenticado como Admin dispararia backfill, migração de anexos e sincronização
  *    do Gmail de verdade. O eixo de papel em escrita é caso a caso, nos testes
  *    dedicados.
@@ -306,7 +308,9 @@ if (semToken.length === 0) {
 
   for (const alvo of rotas) {
     const chave = `${alvo.endpoint}:${alvo.rota}`;
-    const linha = { rota: chave };
+    // Sem credencial: 401 diz que a rota passou pela autenticação (as públicas e as que
+    // respondem 405 ao GET antes dela não dão 401). É onde o papel aposentado tem de ser 403.
+    const linha = { rota: chave, anonimo: await chamar(alvo, 'GET', null) };
     for (const papel of PAPEIS) {
       const status = await chamar(alvo, 'GET', tokens[papel]);
       linha[papel] = status;
@@ -358,24 +362,27 @@ if (semToken.length === 0) {
     // junto com o Painel Financeiro antigo (CHANGELOG, "Com os dois cortados"). O
     // orcado/realizado passou a morar na propria OS, no campo `orcamento`.
     // Compromissos de cobranca: quem cobra, nao quem pede.
-    { rota: 'tickets:commitments', permitidos: ['Admin', 'Gestor', 'Diretor'] },
+    { rota: 'tickets:commitments', permitidos: ['Admin', 'Gestor'] },
     // Anexos: o gate de papel roda antes de qualquer acesso ao Storage.
-    { rota: 'attachments:', permitidos: ['Admin', 'Gestor', 'Diretor'] },
+    { rota: 'attachments:', permitidos: ['Admin', 'Gestor'] },
     /**
-     * ANOMALIA, fixada como esta e RELATADA - nao corrigida por conta propria.
-     *
-     * `api/mail.js` trava o health em `['Admin', 'Diretor']`. Em todo o resto o par
-     * operacional e Admin+Gestor: `dropped-inbound`, logo acima, e a mesma familia
-     * de diagnostico de e-mail e aceita Gestor.
-     *
-     * Ou seja: o diagnostico do e-mail exclui quem opera o e-mail e inclui quem nao
-     * opera. Pode ser intencao, mas esta sozinho no sistema. A decisao e de produto;
-     * o teste fixa o que existe hoje.
+     * Era `['Admin', 'Diretor']` — a anomalia relatada aqui antes: o diagnostico do e-mail
+     * excluia quem opera o e-mail e incluia quem nao opera. Com o Diretor aposentado
+     * (04/12/2026), ficou so o Admin. Abrir para o Gestor e decisao de produto.
      */
-    { rota: 'mail:health', permitidos: ['Admin', 'Diretor'] },
+    { rota: 'mail:health', permitidos: ['Admin'] },
   ];
 
   const porRota = new Map(matriz.map(linha => [linha.rota, linha]));
+
+  // O PAPEL APOSENTADO não passa em rota nenhuma que autentica (04/12/2026).
+  const autenticadas = matriz.filter(linha => linha.anonimo === 401);
+  const diretorPassou = autenticadas.filter(linha => linha.Diretor !== 403).map(linha => `${linha.rota}=${linha.Diretor}`);
+  check(
+    `papel aposentado (Diretor) é 403 nas ${autenticadas.length} rotas que autenticam`,
+    autenticadas.length > 10 && diretorPassou.length === 0,
+    diretorPassou.join(', ')
+  );
 
   for (const regra of REGRAS) {
     const linha = porRota.get(regra.rota);

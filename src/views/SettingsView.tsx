@@ -49,6 +49,9 @@ Sede: {{ticket.sede}}`,
   recipients: '',
 };
 
+const ehModeloDaDiretoria = (item: EmailTemplateSettings) =>
+  String(item?.trigger || '').trim().toUpperCase().startsWith('EMAIL-DIRETORIA');
+
 const DEFAULT_EMAIL_TEMPLATES: EmailTemplateSettings[] = [
   DEFAULT_TEMPLATE,
   {
@@ -81,22 +84,6 @@ Sua solicitação entrou na etapa de orçamento e comparação com fornecedores.
     body: `Olá {{requester.name}},
 
 Sua solicitação avançou para a etapa de aprovação.`,
-    recipients: '',
-  },
-  {
-    trigger: 'EMAIL-DIRETORIA-SOLUCAO',
-    subject: '{{ticket.id}} - Avaliação da Diretoria',
-    body: `A OS {{ticket.id}} entrou na etapa de solução e requer acompanhamento.
-
-Status atual: {{ticket.status}}`,
-    recipients: '',
-  },
-  {
-    trigger: 'EMAIL-DIRETORIA-APROVACAO',
-    subject: '{{ticket.id}} - Aprovação da Diretoria',
-    body: `A OS {{ticket.id}} está em aprovação e aguarda decisão.
-
-Status atual: {{ticket.status}}`,
     recipients: '',
   },
   {
@@ -271,7 +258,7 @@ const SECTION_META: Record<
   templates: {
     eyebrow: 'Comunicação',
     title: 'Comunicação por e-mail',
-    description: 'Padronize mensagens e decida quem recebe cada fluxo do solicitante, diretoria e financeiro.',
+    description: 'Padronize mensagens e decida quem recebe cada fluxo do solicitante e do financeiro.',
     navLabel: 'Comunicação',
     accent: 'from-rose-100 via-white to-orange-50',
     icon: Mail,
@@ -399,9 +386,14 @@ export function SettingsView() {
       try {
         const remote = await fetchSettings();
         if (cancelled) return;
-        const remoteTemplates = remote.emailTemplates?.length ? remote.emailTemplates : DEFAULT_EMAIL_TEMPLATES;
+        // ⚠️ Os modelos EMAIL-DIRETORIA-* continuam gravados em produção, mas a mensagem à
+        // Diretoria saiu em 04/12/2026 e o servidor recusa esses gatilhos: listar um modelo
+        // que nunca dispara só confunde quem edita.
+        const vigentes = (remote.emailTemplates || []).filter(item => !ehModeloDaDiretoria(item));
+        const remoteTemplates = vigentes.length ? vigentes : DEFAULT_EMAIL_TEMPLATES;
         setEmailTemplatesCatalog(remoteTemplates);
-        setTemplate(remote.emailTemplate || remoteTemplates[0] || DEFAULT_TEMPLATE);
+        const selecionado = remote.emailTemplate && !ehModeloDaDiretoria(remote.emailTemplate) ? remote.emailTemplate : null;
+        setTemplate(selecionado || remoteTemplates[0] || DEFAULT_TEMPLATE);
         setAuthorizerEmails(
           Array.isArray(remote.authorizers?.emails)
             ? remote.authorizers!.emails.map(item => String(item || '').trim()).filter(Boolean)

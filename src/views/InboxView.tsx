@@ -25,7 +25,7 @@ import { TICKET_STATUS } from '../constants/ticketStatus';
 import { mergeEmails, normalizeForMatching, parseEmailTokens, sugerirInteressados } from './inbox/recipients';
 import { isTicketOpen } from '../constants/ticketLifecycle';
 import { canTransitionStatus, getAllowedNextStatuses, type AppActorRole } from '../constants/statusFlow';
-import { notifyTicketDirectorReply, notifyTicketPublicReply, shouldNotifyRequesterForStatus } from '../services/ticketEmail';
+import { notifyTicketPublicReply, shouldNotifyRequesterForStatus } from '../services/ticketEmail';
 import { CatalogMacroService, CatalogRegion, CatalogServiceItem, CatalogSite, fetchCatalog, saveCatalogEntry } from '../services/catalogApi';
 import { DirectoryTeam, DirectoryUser, DirectoryVendor, fetchDirectory, upsertVendor } from '../services/directoryApi';
 import { fetchSettings, saveSettings } from '../services/settingsApi';
@@ -106,12 +106,12 @@ const ALL_INBOX_STATUS_OPTIONS = Object.values(TICKET_STATUS);
 const primeiraMaiuscula = (frase: string) => frase.charAt(0).toUpperCase() + frase.slice(1);
 
 function resolveActorRole(role?: string | null): AppActorRole {
-  if (role === 'Admin' || role === 'Gestor' || role === 'Diretor') return role;
+  if (role === 'Admin' || role === 'Gestor') return role;
   return 'Usuario';
 }
 
 // Orientação por etapa: o que o gestor deve fazer agora (ou aguardar).
-// `waiting` = a bola está com outra pessoa (diretoria/solicitante/encerrada).
+// `waiting` = a bola está com outra pessoa (solicitante/encerrada).
 
 export function InboxView() {
   const { openAttachment } = useAttachmentPreview();
@@ -133,10 +133,11 @@ export function InboxView() {
   // Toda troca de etapa desta tela vai pela ação do servidor (F2.0b). O Aceitar OS ainda
   // não: vira a ação `aceitar` na F2.3b.
   const trocarEtapa = useTrocaDeEtapa();
-  // Nota, resposta e mensagem à Diretoria vão pela ação `escrever` (F2.2a), não pelo PATCH.
+  // Nota e resposta vão pela ação `escrever` (F2.2a), não pelo PATCH. A mensagem à
+  // Diretoria saiu em 04/12/2026, junto com o papel Diretor.
   const escrever = useEscrever();
 
-  const [replyMode, setReplyMode] = useState<'public' | 'internal' | 'director'>('internal');
+  const [replyMode, setReplyMode] = useState<'public' | 'internal'>('internal');
   const [sendStatusEmailUpdate, setSendStatusEmailUpdate] = useState(false);
   // Modal de confirmação de e-mail ao mudar o status manualmente para uma
   // transição voltada pra fora (o solicitante se importa). `resolve` devolve a
@@ -187,14 +188,12 @@ export function InboxView() {
   // A escolha de terceiros como ela foi MONTADA (da OS), para saber se a pessoa mexeu.
   // Ref e não estado: só é lida ao enviar, e não precisa redesenhar nada.
   const escolhaMontada = useRef<EscolhaDeTerceiros>({ ids: [], email: '', equipe: '' });
-  // O mesmo para urgência, diretores e cópias da resposta (F2.2a): a nota deixou de
-  // levá-los, e o PATCH da ponte só os manda se a PESSOA mexeu desde a montagem.
-  const painelMontado = useRef<{ prioridade: string; diretores: string[]; cc: string[] }>({
+  // O mesmo para urgência e cópias da resposta (F2.2a): a nota deixou de levá-las, e o
+  // PATCH da ponte só as manda se a PESSOA mexeu desde a montagem.
+  const painelMontado = useRef<{ prioridade: string; cc: string[] }>({
     prioridade: '',
-    diretores: [],
     cc: [],
   });
-  const [involvedDirectorIds, setInvolvedDirectorIds] = useState<string[]>([]);
   const [sharedThirdPartyTags, setSharedThirdPartyTags] = useState<string[]>([]);
   const [thirdPartyTag, setThirdPartyTag] = useState('');
   const [selectedThirdPartyIds, setSelectedThirdPartyIds] = useState<string[]>([]);
@@ -218,8 +217,6 @@ export function InboxView() {
   const displayActorLabel = currentUser?.role ? `${displayActor} (${currentUser.role})` : displayActor;
   const canManageStatus = currentUser?.role === 'Admin' || currentUser?.role === 'Gestor';
   const canDeleteTicket = currentUser?.role === 'Admin';
-  const canMessageDirector = currentUser?.role === 'Admin' || currentUser?.role === 'Gestor' || currentUser?.role === 'Diretor';
-  // O Diretor não responde ao solicitante (decisão do dono, 03/12/2026); o servidor recusa.
   const canReplyToRequester = canManageStatus;
 
   const replyFileRef = useRef<HTMLInputElement>(null);
@@ -470,11 +467,9 @@ export function InboxView() {
     setTechTeam(activeTicket.assignedTeam || '');
     setCustomEmail(activeTicket.assignedEmail || '');
     const ccMontado = mergeEmails(activeTicket.requesterCcEmails || []);
-    const diretoresMontados = Array.isArray(activeTicket.directorIds) ? activeTicket.directorIds : [];
     const prioridadeMontada = activeTicket.status === TICKET_STATUS.NEW ? '' : activeTicket.priority || '';
-    painelMontado.current = { prioridade: prioridadeMontada, diretores: diretoresMontados, cc: ccMontado };
+    painelMontado.current = { prioridade: prioridadeMontada, cc: ccMontado };
     setPublicInterestedEmails(ccMontado);
-    setInvolvedDirectorIds(diretoresMontados);
     setPublicInterestedDraft('');
     setTicketPriority(prioridadeMontada);
     setStatusDraft(activeTicket.status || '');
@@ -751,19 +746,6 @@ export function InboxView() {
   };
 
   const selectedTeam = teams.find(team => team.name === techTeam);
-  const activeDirectors = useMemo(
-    () =>
-      directoryUsers.filter(user => {
-        const role = String(user.role || '').trim().toLowerCase();
-        const status = String(user.status || 'Ativo').trim().toLowerCase();
-        return role === 'diretor' && user.active !== false && status !== 'inativo';
-      }),
-    [directoryUsers]
-  );
-  const selectedDirectors = useMemo(
-    () => activeDirectors.filter(user => involvedDirectorIds.includes(user.id)),
-    [activeDirectors, involvedDirectorIds]
-  );
   const isExternalTeam = selectedTeam?.type === 'external';
   const selectedThirdParties = vendors.filter(vendor => selectedThirdPartyIds.includes(vendor.id));
   const selectedThirdPartyEmails = selectedThirdParties
@@ -803,12 +785,12 @@ export function InboxView() {
   /** Depois de gravar o painel, o que está na tela passa a ser a base do "a pessoa mexeu?". */
   const marcarPainelComoGravado = () => {
     escolhaMontada.current = escolhaAtual();
-    painelMontado.current = { ...painelMontado.current, prioridade: ticketPriority, diretores: involvedDirectorIds };
+    painelMontado.current = { ...painelMontado.current, prioridade: ticketPriority };
   };
   /**
    * PONTE ATÉ A F2.3a: o que a pessoa MEXEU no painel e ainda não salvou, para ir num
-   * PATCH só com esses campos junto da nota. Antes a nota levava urgência, equipe e
-   * diretores SEMPRE, com os valores de quando a OS foi aberta — e desfazia o que outra
+   * PATCH só com esses campos junto da nota. Antes a nota levava urgência e equipe
+   * SEMPRE, com os valores de quando a OS foi aberta — e desfazia o que outra
    * pessoa tinha gravado nesse meio-tempo. `null` = nada mexido.
    */
   const camposDoPainelMexidos = (): { campos: Partial<Ticket>; rotulos: string[] } | null => {
@@ -824,11 +806,6 @@ export function InboxView() {
       // Sem diretório, nada de terceiro (F1): `camposDoTerceiro` devolve vazio.
       Object.assign(campos, camposDoTerceiro());
       if (Object.keys(campos).length > antes) rotulos.push('equipe e terceiro');
-    }
-    if (!mesmosIds(involvedDirectorIds, painelMontado.current.diretores)) {
-      campos.directorIds = selectedDirectors.map(director => director.id);
-      campos.directorEmails = selectedDirectors.map(director => director.email).filter(Boolean);
-      rotulos.push('diretores');
     }
     return rotulos.length > 0 ? { campos, rotulos } : null;
   };
@@ -1005,12 +982,6 @@ export function InboxView() {
       return;
     }
 
-    const previousDirectorIds = Array.isArray(activeTicket.directorIds) ? activeTicket.directorIds : [];
-    const nextDirectorIds = selectedDirectors.map(director => director.id);
-    const directorsChanged =
-      previousDirectorIds.length !== nextDirectorIds.length ||
-      previousDirectorIds.some(id => !nextDirectorIds.includes(id));
-
     /**
      * ⚠️ Equipe e terceiro só entram se a PESSOA mexeu neles (auditor, 03/12/2026).
      * A escolha foi montada ao abrir a OS; o refresh traz a OS nova mas não refaz a
@@ -1059,11 +1030,6 @@ export function InboxView() {
       updates.serviceCatalogId = nextClassification.serviceCatalogId;
       updates.serviceCatalogName = nextClassification.serviceCatalogName;
       changes.push('serviço');
-    }
-    if (directorsChanged) {
-      updates.directorIds = nextDirectorIds;
-      updates.directorEmails = selectedDirectors.map(director => director.email).filter(Boolean);
-      changes.push('diretores envolvidos');
     }
     if (Boolean(activeTicket.waterIssue) !== Boolean(waterIssueDraft)) {
       updates.waterIssue = Boolean(waterIssueDraft);
@@ -1157,8 +1123,6 @@ export function InboxView() {
         macroServiceName: nextClassification.macroServiceName,
         serviceCatalogId: nextClassification.serviceCatalogId,
         serviceCatalogName: nextClassification.serviceCatalogName,
-        directorIds: selectedDirectors.map(director => director.id),
-        directorEmails: selectedDirectors.map(director => director.email).filter(Boolean),
         history: [
           ...activeTicket.history,
           /**
@@ -1471,25 +1435,6 @@ export function InboxView() {
             else if (result === 'failed') showToast('Resposta registrada, mas o e-mail NÃO foi enviado ao solicitante. Tente reenviar.', 5000);
           })
           .catch(() => showToast('Resposta registrada, mas falhou o envio do e-mail.', 5000));
-      } else {
-        if (!temMensagem) {
-          setIsSending(false);
-          return;
-        }
-        const resultado = await escrever(activeTicket.id, { modo: 'diretoria', texto: trimmedReply, anexos: anexosDaAcao });
-        // Só notifica a Diretoria DEPOIS de gravar.
-        if (resultado.ok === false) {
-          showToast(comTextoMantido(resultado.incerto ? resultado.mensagem : `A mensagem não foi salva: ${resultado.mensagem}`), 6000);
-          return;
-        }
-        // Diretoria SEMPRE dispara o e-mail (o propósito do modo é notificar). Os
-        // diretores saem da OS como o servidor a devolveu.
-        notifyTicketDirectorReply(resultado.ticket, displayActor, trimmedReply || 'Mensagem com anexo.', uploadedReplyAttachments)
-          .then(result => {
-            if (result === 'no-directors') showToast('Mensagem registrada, mas não há diretores envolvidos — nada foi enviado à Diretoria.', 5000);
-            else if (result === 'failed') showToast('Mensagem registrada, mas o e-mail à Diretoria NÃO foi enviado. Tente reenviar.', 5000);
-          })
-          .catch(() => showToast('Mensagem registrada, mas falhou o envio à Diretoria.', 5000));
       }
 
       setReplyTextValue('');
@@ -2521,14 +2466,6 @@ export function InboxView() {
                       Mensagem aos Interessados
                     </button>
                   )}
-                  {canMessageDirector && (
-                    <button
-                      onClick={() => setReplyMode('director')}
-                      className={`shrink-0 px-3 py-1.5 font-serif text-sm tracking-wide lg:px-4 lg:text-sm ${replyMode === 'director' ? 'bg-roman-parchment text-roman-text-main border-t-2 border-t-stone-800' : 'text-roman-text-sub hover:bg-roman-surface/50'}`}
-                    >
-                      Mensagem à Diretoria
-                    </button>
-                  )}
                   <div className="ml-auto flex shrink-0 items-center gap-0.5 pr-1">
                     <button
                       type="button"
@@ -2786,9 +2723,7 @@ export function InboxView() {
                       ? 'Esta OS está encerrada e não aceita novos comentários.'
                       : replyMode === 'internal'
                         ? internalPlaceholder
-                        : replyMode === 'director'
-                          ? 'Mensagem interna para Diretoria...'
-                          : 'Mensagem para solicitante e interessados...'
+                        : 'Mensagem para solicitante e interessados...'
                   }
                   onChange={handleReplyTextChange}
                   onKeyDown={handleReplyKeyDown}
@@ -2844,9 +2779,7 @@ export function InboxView() {
                     <div className="hidden truncate text-[11px] text-roman-text-sub font-serif italic sm:block">
                     {replyMode === 'internal'
                       ? internalActionText
-                      : replyMode === 'director'
-                        ? 'Notifica a Diretoria por e-mail (conversa interna)'
-                        : 'Responde ao solicitante com cópia aos interessados'}
+                      : 'Responde ao solicitante com cópia aos interessados'}
                     </div>
                     <div className="flex flex-wrap items-center justify-end gap-x-2 gap-y-2">
                       <button
@@ -2881,9 +2814,7 @@ export function InboxView() {
                               ? (statusDraft && statusDraft !== activeTicket.status
                                   ? `Salvar e mover para “${statusDraft}”`
                                   : internalButtonText)
-                              : replyMode === 'director'
-                                ? 'Enviar à Diretoria'
-                                : 'Enviar aos Interessados'}
+                              : 'Enviar aos Interessados'}
                         </button>
                       </div>
                     </div>
@@ -3241,47 +3172,6 @@ export function InboxView() {
                     </div>
                   )}
 
-                  <div className="rounded-sm border border-roman-border bg-roman-bg px-3 py-3">
-                    <div className="mb-2 flex items-center justify-between gap-2">
-                      <label className="block text-[11px] font-serif uppercase tracking-widest text-roman-text-sub">Diretores envolvidos</label>
-                      <span className="rounded-sm border border-roman-border bg-roman-surface px-2 py-0.5 text-[11px] text-roman-text-sub">
-                        {selectedDirectors.length} selecionado(s)
-                      </span>
-                    </div>
-                    {activeDirectors.length > 0 ? (
-                      <div className="flex flex-wrap gap-2">
-                        {activeDirectors.map(director => {
-                          const selected = involvedDirectorIds.includes(director.id);
-                          return (
-                            <button
-                              key={`involved-director-${director.id}`}
-                              type="button"
-                              onClick={() =>
-                                setInvolvedDirectorIds(current =>
-                                  selected ? current.filter(id => id !== director.id) : [...current, director.id]
-                                )
-                              }
-                              className={`rounded-sm border px-2.5 py-1 text-xs transition-colors ${
-                                selected
-                                  ? 'border-roman-primary bg-roman-primary text-roman-on-primary'
-                                  : 'border-roman-border bg-roman-surface text-roman-text-main hover:border-roman-primary'
-                              }`}
-                              disabled={isSending || !canEditQuickPanel}
-                            >
-                              {director.name || director.email}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    ) : (
-                      <div className="text-xs text-roman-text-sub">Sem diretores ativos cadastrados no momento.</div>
-                    )}
-                    <div className="mt-2 text-[11px] text-roman-text-sub">
-                      Quando houver diretores selecionados, apenas eles recebem e visualizam aprovações desta OS.
-                      Sem seleção, a OS segue sem notificações/fila da diretoria.
-                    </div>
-                  </div>
-
                   {activeTicket.status === TICKET_STATUS.NEW ? (
                     <div className="grid grid-cols-1 gap-2">
                       {campoDataDaEtapa('Data da triagem')}
@@ -3373,14 +3263,6 @@ export function InboxView() {
                       <PropertyField label="Detalhe do local" value={activeTicket.location || 'Não informado'} />
                       <PropertyField label="Sede" value={getTicketSiteLabel(activeTicket, catalogSites)} />
                       <PropertyField label="Status atual" value={activeTicket.status} />
-                      <PropertyField
-                        label="Diretoria"
-                        value={
-                          Array.isArray(activeTicket.directorEmails) && activeTicket.directorEmails.length > 0
-                            ? activeTicket.directorEmails.join(', ')
-                            : 'Não definida'
-                        }
-                      />
                       <PropertyField
                         label="Interessados (CC)"
                         value={

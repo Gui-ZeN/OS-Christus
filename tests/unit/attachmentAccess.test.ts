@@ -8,39 +8,23 @@ import {
   temChaveDeCaminhoDeAnexo,
 } from '../../api/_lib/attachmentAccess.js';
 
+// A pasta não decide mais (04/12/2026): a função recebe só o papel.
 describe('canRoleReadAttachmentPath (escopo de leitura por papel)', () => {
-  const p = (folder: string) => `attachments/tickets/${folder}/OS-0100/arquivo.pdf`;
 
-  it('Diretor LÊ o que precisa para aprovar (cotação, contrato, mensagem)', () => {
-    for (const folder of ['quotes', 'contracts', 'messages', 'pdfs', 'images']) {
-      expect(canRoleReadAttachmentPath('Diretor', p(folder))).toBe(true);
-    }
-  });
-
-  it('Diretor NÃO lê anexo financeiro (não opera o FinanceView)', () => {
-    expect(canRoleReadAttachmentPath('Diretor', p('payments'))).toBe(false);
-    expect(canRoleReadAttachmentPath('Diretor', p('measurements'))).toBe(false);
-  });
-
-  it('allow-list: pasta NOVA nasce negada para o Diretor (default é negar)', () => {
-    expect(canRoleReadAttachmentPath('Diretor', p('invoices'))).toBe(false);
-  });
-
-  it('não depende da grafia da pasta', () => {
-    expect(canRoleReadAttachmentPath('Diretor', p('Payments'))).toBe(false);
-    expect(canRoleReadAttachmentPath('Diretor', p('QUOTES'))).toBe(true);
+  // 04/12/2026 (seguranca R6): o Diretor foi aposentado e a regra virou o inverso — só
+  // Admin e Gestor leem; qualquer outro papel, inclusive o antigo, recusa.
+  it('papel aposentado (Diretor) não lê pasta nenhuma', () => {
+    expect(canRoleReadAttachmentPath('Diretor')).toBe(false);
   });
 
   it('Admin e Gestor operam o fluxo inteiro — sem restrição de pasta', () => {
-    for (const role of ['Admin', 'Gestor']) {
-      for (const folder of ['payments', 'measurements', 'quotes', 'contracts', 'messages']) {
-        expect(canRoleReadAttachmentPath(role, p(folder))).toBe(true);
-      }
-    }
+    for (const role of ['Admin', 'Gestor']) expect(canRoleReadAttachmentPath(role)).toBe(true);
   });
 
-  it('papel desconhecido/ausente não é bloqueado aqui (o gate de papel é anterior)', () => {
-    expect(canRoleReadAttachmentPath(undefined, p('payments'))).toBe(true);
+  it('papel desconhecido, ausente ou com outra grafia recusa (fail-closed)', () => {
+    for (const role of [undefined, null, '', 'Usuario', 'admin', 'Admin ', ' Gestor', 'GESTOR', 'Supervisor', '__proto__', 'constructor']) {
+      expect(canRoleReadAttachmentPath(role as string)).toBe(false);
+    }
   });
 });
 

@@ -20,6 +20,7 @@ import { InboxFilter, OsBoardFilter, Ticket, ViewState } from '../types';
 import { isPendingUpdateStillProtecting } from '../utils/pendingTicketUpdates';
 import { mensagemDeErro } from '../utils/errorMessage';
 import { UserFacingError } from '../utils/errorMessage';
+import { ApiError } from '../services/apiClient';
 interface TicketUpdateOptions {
   sendEmailUpdate?: boolean;
   /** Edição pontual do horário de UMA entrada de histórico já existente
@@ -67,6 +68,8 @@ interface AppContextType {
   authEnabled: boolean;
   authResolved: boolean;
   authorizationResolved: boolean;
+  /** Por que o servidor recusou a pessoa que acabou de entrar (sem cadastro, inativa, papel aposentado). */
+  acessoRecusado: string | null;
   theme: AppThemeId;
   setTheme: (theme: AppThemeId) => void;
   availableThemes: AppThemeOption[];
@@ -141,7 +144,15 @@ async function resolveAuthorizedUser(email: string) {
   let users: DirectoryUser[] = [];
   try {
     users = await fetchUsers();
-  } catch {
+  } catch (error) {
+    // ⚠️ 403 não é falha passageira: o servidor recusou ESTA pessoa (sem cadastro,
+    // inativa, ou papel que não existe mais, como o Diretor aposentado em 04/12/2026).
+    // Virar "tente novamente em instantes" mandava a pessoa repetir o que nunca vai passar.
+    if (error instanceof ApiError && error.status === 403) {
+      throw error.message === 'Papel sem acesso.'
+        ? new UserFacingError('Acesso indisponível. O papel do seu cadastro não existe mais no sistema. Procure o administrador para escolher um novo papel.')
+        : error;
+    }
     throw new Error(DIRECTORY_FETCH_FAILED);
   }
 
@@ -186,6 +197,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const authEnabled = isAuthEnabled();
   const [authResolved, setAuthResolved] = useState(!authEnabled);
   const [authorizationResolved, setAuthorizationResolved] = useState(!authEnabled);
+  // ⚠️ Mora AQUI e não no estado da tela de login: enquanto o acesso é conferido, o App
+  // troca o login pelo carregador, e o erro que a tela guardava sumia com ela. A pessoa
+  // voltava a um formulário limpo, sem saber por que não entrou.
+  const [acessoRecusado, setAcessoRecusado] = useState<string | null>(null);
   const [pageVisible, setPageVisible] = useState(
     typeof document === 'undefined' ? true : document.visibilityState === 'visible'
   );
@@ -493,6 +508,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
             }
             return found;
           });
+          setAcessoRecusado(null);
           setAuthorizationResolved(true);
         }
       } catch (error) {
@@ -501,6 +517,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
             setAuthorizationResolved(true);
           }
           return;
+        }
+        // Antes do logout: ele dispara a troca de e-mail, que cancela esta rodada.
+        if (!cancelled) {
+          setAcessoRecusado(mensagemDeErro(error, 'Não foi possível confirmar o seu acesso. Procure o administrador do sistema.'));
         }
         await logoutFirebaseAuth().catch(() => undefined);
         if (!cancelled) {
@@ -772,14 +792,25 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const login = async (email: string, password: string) => {
     const normalized = email.trim().toLowerCase();
     if (authEnabled) {
+      // Cada tentativa começa sem o aviso da anterior (seguranca, R1).
+      setAcessoRecusado(null);
+      let senhaAceita = false;
       try {
         await loginWithEmailPassword(normalized, password);
+        senhaAceita = true;
         const authorizedUser = await resolveAuthorizedUser(normalized);
         setCurrentUserEmail(normalized);
         setCurrentUser(authorizedUser);
       } catch (error) {
         if ((error as Error)?.message === DIRECTORY_FETCH_FAILED) {
           throw new UserFacingError('Não foi possível validar seu acesso agora. Tente novamente em instantes.');
+        }
+        // ⚠️ A recusa vai para o contexto AQUI, e não só no efeito: com a senha aceita, o App
+        // troca o login pelo carregador (o setError da tela cai num componente desmontado) e o
+        // logout abaixo cancela a rodada do efeito. Quem chegasse primeiro apagava a mensagem
+        // (auditor, 04/12: 0 de 12 logins do Diretor mostraram o aviso).
+        if (senhaAceita) {
+          setAcessoRecusado(mensagemDeErro(error, 'Não foi possível confirmar o seu acesso. Procure o administrador do sistema.'));
         }
         await logoutFirebaseAuth().catch(() => undefined);
         setCurrentUserEmail('');
@@ -796,6 +827,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       throw new UserFacingError('Login com Google indisponível neste ambiente. A autenticação Firebase ainda não foi configurada no frontend.');
     }
 
+    setAcessoRecusado(null);
+    let contaAceita = false;
     try {
       const credential = await loginWithGoogle();
       await credential.user.getIdToken(true);
@@ -803,12 +836,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
       if (!email) {
         throw new UserFacingError('Não foi possível identificar o e-mail da conta Google utilizada.');
       }
+      contaAceita = true;
       const authorizedUser = await resolveAuthorizedUser(email);
       setCurrentUserEmail(email);
       setCurrentUser(authorizedUser);
     } catch (error) {
       if ((error as Error)?.message === DIRECTORY_FETCH_FAILED) {
         throw new UserFacingError('Não foi possível validar seu acesso agora. Tente novamente em instantes.');
+      }
+      // Mesma corrida do login por senha (ver acima).
+      if (contaAceita) {
+        setAcessoRecusado(mensagemDeErro(error, 'Não foi possível confirmar o seu acesso. Procure o administrador do sistema.'));
       }
       await logoutFirebaseAuth().catch(() => undefined);
       setCurrentUserEmail('');
@@ -905,6 +943,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         authEnabled,
         authResolved,
         authorizationResolved,
+        acessoRecusado,
         theme,
         setTheme,
         availableThemes: APP_THEMES,

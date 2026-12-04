@@ -6,8 +6,9 @@
  * um com o número do caso no nome da verificação.
  *  - D1: fora da equipe, `history: []` na lista e no delta.
  *  - D2/A6: `?historyTicketId=` → 403 para quem não é da equipe, ANTES de ler a OS.
- *  - D3: "fora da equipe" é papel fora de {Admin, Gestor, Diretor} — `'usuario'`,
- *    `'Gestor de OS'` e `''` caem no lado restrito.
+ *  - D3: "fora da equipe" é papel fora de {Admin, Gestor}. Desde 04/12/2026 (Diretor
+ *    aposentado), papel fora de {Admin, Gestor, Usuario} — `'usuario'`, `'Gestor de OS'`,
+ *    `''` e o próprio `'Diretor'` — nem chega à projeção: 403 na autenticação.
  *  - D5(a): a OS projetada é lista de PERMITIDOS (`api/_lib/projecaoDaOs.js`).
  *  - A1/A3: o acompanhamento público (`?tracking=`) também, porque é o que o Usuario abre.
  *  - A7: `Cache-Control: private, no-store`.
@@ -364,10 +365,9 @@ async function main() {
     `${(lSemSede.json?.tickets || []).length} OS`);
   for (const [papel, token] of Object.entries(estranhos)) {
     const l = await lista(token);
-    const os = daLista(l.json, A);
-    check(`#17 papel ${papel}: a lista traz OS-A na projeção restrita`,
-      Boolean(os) && Array.isArray(os.history) && os.history.length === 0 && !/SENT-UH-|sent-uh-/.test(l.texto),
-      os ? (l.texto.match(/SENT-UH-[A-Za-z0-9-]+/g) || []).slice(0, 3).join(', ') || 'restrita' : `sem OS-A (HTTP ${l.status})`);
+    check(`#17 papel ${papel}: a lista é 403 "Papel sem acesso.", sem OS nenhuma`,
+      l.status === 403 && l.json?.error === 'Papel sem acesso.' && !l.json?.tickets && !/SENT-UH-|sent-uh-/.test(l.texto),
+      `HTTP ${l.status} ${(l.texto.match(/SENT-UH-[A-Za-z0-9-]+/g) || []).slice(0, 3).join(', ')}`);
     const p = await paginas(token, A);
     check(`#17 papel ${papel}: páginas do histórico 403`, semCorpoDeOs(p), `HTTP ${p.status}`);
   }
@@ -430,12 +430,14 @@ async function main() {
   const pgG = await paginas(gestor, A, { historyLimit: '50' });
   check('#25 Gestor S1: as páginas do histórico respondem 200 com as entradas', pgG.status === 200 && pgG.texto.includes('SENT-UH-NOTA-INTERNA'), `HTTP ${pgG.status}`);
 
-  const faltaDiretorA = temTodas(JSON.stringify(daLista(lD.json, A) || {}), naEquipe);
-  check('#26 Diretor territorial: OS-A inteira, inclusive orçamento', Boolean(daLista(lD.json, A)) && faltaDiretorA.length === 0, faltaDiretorA.join(', '));
-  check('#26 Diretor designado: OS-C (fora do território) inteira, inclusive orçamento',
-    temTodas(JSON.stringify(daLista(lD.json, C) || {}), ['SENT-UH-C-orcamento', 'SENT-UH-C-requester@x.local', 'SENT-UH-C-NOTA']).length === 0);
+  // #26 O Diretor recebia a OS inteira; o papel foi aposentado em 04/12/2026. Agora: 403 em
+  // tudo, inclusive na OS em que ainda está designado pelo campo antigo (OS-C).
+  check('#26 Diretor (papel aposentado): a lista é 403, sem sentinela nenhuma',
+    lD.status === 403 && lD.json?.error === 'Papel sem acesso.' && !/SENT-UH-|sent-uh-/.test(lD.texto), `HTTP ${lD.status}`);
+  const dD = await delta(diretor, since);
+  check('#26 Diretor (papel aposentado): o delta é 403, sem OS-C', dD.status === 403 && !/SENT-UH-|sent-uh-/.test(dD.texto), `HTTP ${dD.status}`);
   const pgD = await paginas(diretor, A, { historyLimit: '50' });
-  check('#26 Diretor: as páginas do histórico respondem 200', pgD.status === 200 && pgD.texto.includes('SENT-UH-DIRETORIA'), `HTTP ${pgD.status}`);
+  check('#26 Diretor (papel aposentado): as páginas do histórico são 403', pgD.status === 403 && !pgD.texto.includes('SENT-UH-DIRETORIA'), `HTTP ${pgD.status}`);
 
   const resposta = await acao(gestor, { id: A, acao: 'escrever', chave: chave('nota'), dados: { modo: 'interna', texto: 'SENT-UH-RESPOSTA-ACAO' } });
   const ticketDaResposta = JSON.stringify(resposta.json?.ticket || {});

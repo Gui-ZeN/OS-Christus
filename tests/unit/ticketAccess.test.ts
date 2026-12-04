@@ -1,30 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { isDirectorAssignedToTicket } from '../../api/_lib/ticketAccess.js';
+import * as ticketAccess from '../../api/_lib/ticketAccess.js';
 
-describe('isDirectorAssignedToTicket', () => {
-  const director = {
-    id: 'director-1',
-    email: 'diretor@empresa.com.br',
-    role: 'Diretor',
-  };
-
-  it('aceita diretor selecionado por id ou e-mail', () => {
-    expect(isDirectorAssignedToTicket(director, {
-      directorIds: ['director-1'],
-    })).toBe(true);
-    expect(isDirectorAssignedToTicket(director, {
-      directorEmails: ['DIRETOR@EMPRESA.COM.BR'],
-    })).toBe(true);
-  });
-
-  it('nega diretor não selecionado e outros papéis', () => {
-    expect(isDirectorAssignedToTicket(director, {
-      directorIds: ['director-2'],
-      directorEmails: ['outro@empresa.com.br'],
-    })).toBe(false);
-    expect(isDirectorAssignedToTicket(
-      { ...director, role: 'Gestor' },
-      { directorIds: ['director-1'] }
-    )).toBe(false);
+// O papel Diretor saiu em 04/12/2026, e com ele a designação por `directorIds` /
+// `directorEmails`. O escopo de quem vê qual OS está em `quemVeQualOs.test.ts`.
+describe('ticketAccess sem o papel Diretor', () => {
+  it('não exporta mais a designação de diretor', () => {
+    expect('isDirectorAssignedToTicket' in ticketAccess).toBe(false);
   });
 });

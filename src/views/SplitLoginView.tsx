@@ -28,9 +28,11 @@ interface SplitLoginViewProps {
   onBack?: () => void;
   onOpenForm?: () => void;
   authEnabled?: boolean;
+  /** A recusa do servidor ao conferir o acesso; vem do contexto porque esta tela é desmontada durante a conferência. */
+  acessoRecusado?: string | null;
 }
 
-export function SplitLoginView({ onLogin, onGoogleLogin, onForgotPassword, onBack, onOpenForm, authEnabled = false }: SplitLoginViewProps) {
+export function SplitLoginView({ onLogin, onGoogleLogin, onForgotPassword, onBack, onOpenForm, authEnabled = false, acessoRecusado = null }: SplitLoginViewProps) {
   const [isLoading, setIsLoading] = useState(false);
   const [isGoogleLoading, setIsGoogleLoading] = useState(false);
   const [isPasswordResetLoading, setIsPasswordResetLoading] = useState(false);
@@ -215,10 +217,10 @@ export function SplitLoginView({ onLogin, onGoogleLogin, onForgotPassword, onBac
             )}
 
             <div className="mt-8 space-y-4">
-              {error && (
+              {(error || acessoRecusado) && (
                 <div role="alert" className="rounded-[3px] border-2 border-sv-vermelho bg-sv-placa px-4 py-3 text-sm">
                   <div className="font-semibold text-sv-vermelho">Não foi possível entrar</div>
-                  <div className="mt-1 text-sv-tinta">{error}</div>
+                  <div className="mt-1 text-sv-tinta">{error || acessoRecusado}</div>
                 </div>
               )}
               {passwordResetFeedback && (

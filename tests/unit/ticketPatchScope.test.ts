@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
   ALLOWED_TICKET_PATCH_FIELDS,
-  DIRECTOR_PATCH_FIELDS,
   TERRITORY_PATCH_FIELDS,
   filterTicketPatchFields,
   patchFieldsForRole,
@@ -24,8 +23,6 @@ const OPERACIONAIS = [
   'responsible',
   'macroServiceId',
   'serviceCatalogId',
-  'directorIds',
-  'directorEmails',
   'requesterCcEmails',
   'preliminaryActions',
   'closureChecklist',
@@ -54,9 +51,8 @@ describe('matriz de campos por papel', () => {
     for (const field of TERRITORIAIS) expect(permitidos.has(field)).toBe(false);
   });
 
-  it('Diretor grava apenas viewingBy e history', () => {
-    expect([...patchFieldsForRole('Diretor')].sort()).toEqual(['history', 'viewingBy']);
-    expect([...DIRECTOR_PATCH_FIELDS].sort()).toEqual(['history', 'viewingBy']);
+  it('o papel aposentado (Diretor, 04/12/2026) não grava nada', () => {
+    expect(patchFieldsForRole('Diretor').size).toBe(0);
   });
 
   it('ninguém grava `attachments` pelo PATCH (F2.2a: anexo entra pela ação escrever)', () => {
@@ -65,6 +61,15 @@ describe('matriz de campos por papel', () => {
     }
   });
 
+  it.each(['directorIds', 'directorEmails', 'directorCcEmails'])(
+    'ninguém grava "%s" (campo aposentado: o PATCH responde 409 antes; esta é a 2ª camada)',
+    field => {
+      expect(ALLOWED_TICKET_PATCH_FIELDS.has(field)).toBe(false);
+      expect(filtrar('Admin', { [field]: ['x'] })).toEqual({});
+      expect(filtrar('Gestor', { [field]: [] })).toEqual({});
+    }
+  );
+
   it('Usuario e papéis desconhecidos não gravam nada', () => {
     expect(patchFieldsForRole('Usuario').size).toBe(0);
     expect(patchFieldsForRole('').size).toBe(0);
@@ -72,10 +77,11 @@ describe('matriz de campos por papel', () => {
   });
 });
 
-describe('Diretor — negativo campo a campo (regressão do P1)', () => {
+describe('Diretor (papel aposentado) — negativo campo a campo (regressão do P1)', () => {
   // O bug: o Diretor entrava no PATCH e a única barreira por papel era a
   // territorial. Ele reescrevia prioridade, equipe, anexos e o checklist de
-  // encerramento de qualquer OS do território dele.
+  // encerramento de qualquer OS do território dele. O papel saiu em 04/12/2026, e o
+  // servidor já o recusa na autenticação; aqui fica a 2ª camada.
   it.each(OPERACIONAIS)('descarta "%s" enviado por Diretor', field => {
     const resultado = filtrar('Diretor', { [field]: 'valor forjado' });
     expect(resultado).not.toHaveProperty(field);
@@ -86,20 +92,9 @@ describe('Diretor — negativo campo a campo (regressão do P1)', () => {
     expect(filtrar('Diretor', { [field]: 'outra-sede' })).not.toHaveProperty(field);
   });
 
-  it('preserva o que o Diretor legitimamente usa (estado de revisão e comentário)', () => {
+  it('nem o que ele usava antes (estado de revisão e comentário) passa mais', () => {
     const entrada = { viewingBy: { name: 'Ana', at: new Date() }, history: [{ id: 'h1' }] };
-    expect(filtrar('Diretor', entrada)).toEqual(entrada);
-  });
-
-  it('num payload misto, passa só o permitido', () => {
-    const resultado = filtrar('Diretor', {
-      viewingBy: { name: 'Ana' },
-      status: 'Encerrada',
-      priority: 'Alta',
-      closureChecklist: { infrastructureApprovalPrimary: true },
-      sede: 'ALD',
-    });
-    expect(Object.keys(resultado)).toEqual(['viewingBy']);
+    expect(filtrar('Diretor', entrada)).toEqual({});
   });
 });
 

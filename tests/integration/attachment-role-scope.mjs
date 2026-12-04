@@ -2,6 +2,10 @@
 // Antes, ter acesso à OS bastava para baixar QUALQUER anexo dela: o Diretor
 // (que não opera o financeiro) conseguia puxar pagamento/medição. A restrição
 // por papel existia apenas no upload.
+//
+// 04/12/2026: o papel Diretor foi aposentado (seguranca R6). Só Admin e Gestor leem
+// anexo; o cadastro 'Diretor' é recusado na autenticação, em QUALQUER pasta — inclusive
+// a cotação que antes ele abria para aprovar.
 import { initializeApp } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
 
@@ -71,7 +75,7 @@ await cleanup();
 const director = await tokenFor(DIRECTOR.email, DIRECTOR.password);
 const admin = await tokenFor('admin@test.local', 'Test@123456');
 
-// Diretor designado à OS (é assim que ele ganha acesso ao ticket)
+// Cadastro legado 'Diretor', ainda designado à OS pelo campo antigo (dado morto)
 await db.collection('users').doc('user-diretor-teste').set({
   id: 'user-diretor-teste',
   name: 'Diretor Teste',
@@ -106,30 +110,15 @@ await ref.collection('measurements').doc('measurement-1').set({
   attachments: [{ id: 'm1', name: 'medicao.pdf', path: measurementPath }],
 });
 
-// ---------- Diretor: BLOQUEADO no financeiro ----------
-const dirPayment = await getAttachment(director.idToken, paymentPath);
-check(
-  'Diretor NÃO baixa anexo de PAGAMENTO (403 por papel)',
-  dirPayment.status === 403 && /perfil/i.test(dirPayment.error),
-  `HTTP ${dirPayment.status} "${dirPayment.error}"`
-);
-
-const dirMeasurement = await getAttachment(director.idToken, measurementPath);
-check(
-  'Diretor NÃO baixa anexo de MEDIÇÃO (403 por papel)',
-  dirMeasurement.status === 403 && /perfil/i.test(dirMeasurement.error),
-  `HTTP ${dirMeasurement.status} "${dirMeasurement.error}"`
-);
-
-// ---------- Diretor: LIBERADO no que precisa aprovar ----------
-// Passa do gate de papel; pode falhar depois no Storage (não emulado) — o que
-// importa é NÃO ser 403 de perfil.
-const dirQuote = await getAttachment(director.idToken, quotePath);
-check(
-  'Diretor PASSA do gate de papel na COTAÇÃO (precisa para aprovar)',
-  !(dirQuote.status === 403 && /perfil/i.test(dirQuote.error)),
-  `HTTP ${dirQuote.status} "${dirQuote.error}"`
-);
+// ---------- Diretor (papel aposentado): 403 em toda pasta, antes do gate de pasta ----------
+for (const [nome, caminho] of [['PAGAMENTO', paymentPath], ['MEDIÇÃO', measurementPath], ['COTAÇÃO', quotePath]]) {
+  const r = await getAttachment(director.idToken, caminho);
+  check(
+    `Diretor (papel aposentado) NÃO baixa anexo de ${nome} (403 "Papel sem acesso.")`,
+    r.status === 403 && r.error === 'Papel sem acesso.',
+    `HTTP ${r.status} "${r.error}"`
+  );
+}
 
 // ---------- Admin: sem restrição de pasta ----------
 const adminPayment = await getAttachment(admin.idToken, paymentPath);

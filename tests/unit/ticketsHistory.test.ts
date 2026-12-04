@@ -17,7 +17,7 @@ import {
 describe('actorHistoryLabel', () => {
   it('formato "Nome (Papel)" — casa o displayActorLabel do front', () => {
     expect(actorHistoryLabel({ name: 'Guilherme', role: 'Gestor' })).toBe('Guilherme (Gestor)');
-    expect(actorHistoryLabel({ name: 'Ana', role: 'Diretor' })).toBe('Ana (Diretor)');
+    expect(actorHistoryLabel({ name: 'Ana', role: 'Admin' })).toBe('Ana (Admin)');
   });
   it('sem papel usa só o nome; sem nome usa o fallback', () => {
     expect(actorHistoryLabel({ name: 'Ana' })).toBe('Ana');
@@ -27,6 +27,8 @@ describe('actorHistoryLabel', () => {
 
 describe('sanitizeClientHistoryEntry (anti-forja)', () => {
   const SENDER = 'Guilherme (Gestor)';
+  // Admin/Gestor: quem troca etapa diz que troca (o padrão é `false` desde 04/12/2026, R7).
+  const TROCA = { podeTrocarEtapa: true };
 
   it('força o sender ao ator (bloqueia forjar Diretoria/Sistema)', () => {
     const out = sanitizeClientHistoryEntry({ id: 'x', type: 'system', sender: 'Diretoria', text: 'FALSO' }, SENDER);
@@ -34,12 +36,23 @@ describe('sanitizeClientHistoryEntry (anti-forja)', () => {
   });
 
   it('coage type inválido para internal; mantém type válido', () => {
-    expect(sanitizeClientHistoryEntry({ id: 'x', type: 'HACK' }, SENDER).type).toBe('internal');
-    expect(sanitizeClientHistoryEntry({ id: 'x', type: 'system' }, SENDER).type).toBe('system');
-    expect(sanitizeClientHistoryEntry({ id: 'x', type: 'tech' }, SENDER).type).toBe('tech');
+    expect(sanitizeClientHistoryEntry({ id: 'x', type: 'HACK' }, SENDER, TROCA).type).toBe('internal');
+    expect(sanitizeClientHistoryEntry({ id: 'x', type: 'system' }, SENDER, TROCA).type).toBe('system');
+    expect(sanitizeClientHistoryEntry({ id: 'x', type: 'tech' }, SENDER, TROCA).type).toBe('tech');
   });
 
-  // F2.0 (seguranca, item 1): o Diretor não troca etapa, mas mandava
+  // R7 do seguranca (04/12/2026): a chamada que esquecer a opção é tratada como de quem
+  // NÃO troca etapa. Antes o padrão era `true` e o esquecimento abria a forja.
+  it('sem a opção, o padrão é NÃO trocar etapa (fail-closed)', () => {
+    for (const type of ['system', 'customer', 'tech']) {
+      const out = sanitizeClientHistoryEntry({ id: 'x', type, visibility: 'public', text: 'OS encerrada.' }, SENDER);
+      expect(out.type).toBe('internal');
+      expect(out.visibility).toBe('internal');
+    }
+    expect(sanitizeClientHistoryEntry({ id: 'x', type: 'tech', visibility: 'public' }, SENDER, {}).visibility).toBe('internal');
+  });
+
+  // F2.0 (seguranca, item 1): o Diretor (papel aposentado) não trocava etapa, mas mandava
   // `{type:'system', visibility:'public', text:'OS encerrada.'}` e a entrada aparecia no
   // acompanhamento público como comunicado do sistema. `customer` é a mesma forja: a
   // página pública mostra esse tipo sempre.
@@ -55,14 +68,14 @@ describe('sanitizeClientHistoryEntry (anti-forja)', () => {
     const resposta = sanitizeClientHistoryEntry({ id: 'x', type: 'tech', visibility: 'public', text: 'Olá' }, SENDER, semEtapa);
     expect(resposta.type).toBe('internal');
     expect(resposta.visibility).toBe('internal');
-    // Admin/Gestor (padrão) seguem gravando a resposta pública pelo PATCH até a tela migrar.
-    expect(sanitizeClientHistoryEntry({ id: 'x', type: 'tech', visibility: 'public' }, SENDER).visibility).toBe('public');
-    // Admin/Gestor (padrão) seguem gravando entrada de sistema.
-    expect(sanitizeClientHistoryEntry({ id: 'x', type: 'system', visibility: 'public' }, SENDER).type).toBe('system');
+    // Admin/Gestor seguem gravando a resposta pública pelo PATCH até a tela migrar.
+    expect(sanitizeClientHistoryEntry({ id: 'x', type: 'tech', visibility: 'public' }, SENDER, TROCA).visibility).toBe('public');
+    // Admin/Gestor seguem gravando entrada de sistema.
+    expect(sanitizeClientHistoryEntry({ id: 'x', type: 'system', visibility: 'public' }, SENDER, TROCA).type).toBe('system');
   });
 
   it('NÃO toca em visibility ausente (preserva marcos públicos por marcador)', () => {
-    const out = sanitizeClientHistoryEntry({ id: 'x', type: 'system', text: 'Triagem concluída' }, SENDER);
+    const out = sanitizeClientHistoryEntry({ id: 'x', type: 'system', text: 'Triagem concluída' }, SENDER, TROCA);
     expect(out.visibility).toBeUndefined();
   });
 
@@ -97,7 +110,7 @@ describe('sanitizeClientHistoryEntry (anti-forja)', () => {
       id: 'x', type: 'system', sender: 'Diretoria', time, text: 'oi', visibility: 'internal',
       meta: { attachmentPath: 'attachments/tickets/messages/OS-0100/public/orfao.pdf' },
       acao: { tipo: 'escrever', chave: 'x', impressao: 'y' }, channel: 'public', motivo: 'm', field: 'f', path: 'p',
-    }, SENDER);
+    }, SENDER, TROCA);
     expect(Object.keys(out).sort()).toEqual(['id', 'sender', 'text', 'time', 'type', 'visibility']);
     expect(out).toEqual({ id: 'x', type: 'system', sender: SENDER, time, text: 'oi', visibility: 'internal' });
   });

@@ -48,13 +48,15 @@ function describePasswordEmailError(error) {
   return message || 'Falha ao enviar e-mail de acesso.';
 }
 
-const VALID_ROLES = ['Admin', 'Gestor', 'Diretor', 'Usuario'];
+// ⚠️ O Diretor SAIU (04/12/2026): zero contas em produção, decisão do dono. Cadastro que
+// ainda tenha 'Diretor' não entra em rota nenhuma (`resolveAuthenticatedUser`) e, para
+// ser salvo, precisa de um destes três papéis.
+const VALID_ROLES = ['Admin', 'Gestor', 'Usuario'];
 
 function mapRoleToClaim(role) {
   const normalized = String(role || '').trim();
   if (normalized === 'Admin') return 'admin';
   if (normalized === 'Gestor') return 'gestor';
-  if (normalized === 'Diretor') return 'diretor';
   return 'user';
 }
 
@@ -533,16 +535,19 @@ async function handleDirectory(req, res) {
     if (req.method === 'GET') {
       const currentUser = await requireAuthenticatedUser(req);
       const directory = await readDirectory(db);
+      // ⚠️ QUEM NÃO É DA EQUIPE RECEBE SÓ O PRÓPRIO CADASTRO, PELO ID (04/12/2026,
+      // seguranca R4). Era pelo e-mail do TOKEN, que a conta de senha troca sozinha: o
+      // Usuario que pusesse o e-mail de um Gestor na própria conta recebia o cadastro dele.
+      // O id é o do cadastro que `resolveAuthenticatedUser` achou.
       const users =
-        hasRole(currentUser, ['Admin', 'Gestor', 'Diretor'])
+        hasRole(currentUser, ['Admin', 'Gestor'])
           ? directory.users
-          : directory.users.filter(user => String(user.email || '').toLowerCase() === String(currentUser.email || '').toLowerCase());
+          : directory.users.filter(user => user.id === currentUser.id);
       // ⚠️ TERCEIROS SÓ PARA QUEM USA (03/12/2026, R1 do `seguranca`, mínimo necessário
       // da LGPD). E-mail e contato de terceiro são dado pessoal de gente de fora. O
       // Usuario não tem tela que os use (Hoje, Caixa e Terceiros fechadas a ele no
-      // App.tsx): recebe lista vazia. O Diretor recebe tudo: usa o Cobrar da Hoje
-      // (`contact`) e os chips da Caixa (`contact`, e o `email` que liga a OS antiga).
-      const vendors = hasRole(currentUser, ['Admin', 'Gestor', 'Diretor']) ? directory.vendors : [];
+      // App.tsx): recebe lista vazia.
+      const vendors = hasRole(currentUser, ['Admin', 'Gestor']) ? directory.vendors : [];
       return sendJson(res, 200, {
         ok: true,
         users,
@@ -704,10 +709,11 @@ export default async function handler(req, res) {
     if (req.method === 'GET') {
       const currentUser = await requireAuthenticatedUser(req);
       const directory = await readDirectory(db);
+      // Pelo id do cadastro, não pelo e-mail do token (seguranca R4; ver handleDirectory).
       const users =
-        hasRole(currentUser, ['Admin', 'Gestor', 'Diretor'])
+        hasRole(currentUser, ['Admin', 'Gestor'])
           ? directory.users
-          : directory.users.filter(user => String(user.email || '').toLowerCase() === String(currentUser.email || '').toLowerCase());
+          : directory.users.filter(user => user.id === currentUser.id);
       return sendJson(res, 200, { ok: true, users });
     }
 

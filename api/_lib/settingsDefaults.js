@@ -43,22 +43,6 @@ Sua OS está em planejamento administrativo para execução.`,
 Sua OS está em preparação administrativa para execução.`,
         recipients: '',
       },
-      'EMAIL-DIRETORIA-SOLUCAO': {
-        trigger: 'EMAIL-DIRETORIA-SOLUCAO',
-        subject: '{{ticket.id}} - Avaliação da Diretoria',
-        body: `A OS {{ticket.id}} entrou na etapa de solução e requer acompanhamento.
-
-Status atual: {{ticket.status}}`,
-        recipients: '',
-      },
-      'EMAIL-DIRETORIA-APROVACAO': {
-        trigger: 'EMAIL-DIRETORIA-APROVACAO',
-        subject: '{{ticket.id}} - Aprovação da Diretoria',
-        body: `A OS {{ticket.id}} está em aprovação e aguarda decisão.
-
-Status atual: {{ticket.status}}`,
-        recipients: '',
-      },
       'EMAIL-ACOES-PRELIMINARES': {
         trigger: 'EMAIL-ACOES-PRELIMINARES',
         subject: '{{ticket.id}} - {{ticket.subject}}',

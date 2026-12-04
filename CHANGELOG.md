@@ -3,6 +3,52 @@
 Registro consolidado das mudanças. O histórico granular (com o "porquê") está
 nas mensagens de commit; este arquivo agrupa por tema para leitura rápida.
 
+## 2026-12-04 (o papel Diretor e a mensagem à Diretoria saem)
+
+- Medido em produção (04/12, `medir-uso-do-diretor`, rodado pelo dono): 33 cadastros,
+  Admin 5, Gestor 9, Usuario 19 e **nenhum Diretor**. O dono mandou tirar o papel e,
+  junto, a mensagem à Diretoria. Sobram Admin, Gestor e Usuario.
+- **Papel fora da lista não entra** (`api/_lib/authz.js`): dentro de
+  `resolveAuthenticatedUser`, papel que não seja exatamente `Admin`, `Gestor` ou `Usuario`
+  → 403 "Papel sem acesso." em toda rota autenticada. Sem trim nem normalização: `'diretor'`,
+  `'Admin '`, `['Admin']`, `'__proto__'` e campo ausente param ali. ⚠️ Antes, papel
+  desconhecido caía no bloco territorial do `ticketAccess` como se fosse Usuario (backlog R2
+  da lista × delta, fechado). `canUserAccessTicket` ganhou a 2ª camada.
+- Sai todo ramo do Diretor: escopo por designação (`directorIds`/`directorEmails`), ações,
+  anexos (leitura de anexo só Admin/Gestor), `route=send`, Saúde do e-mail (só Admin),
+  resumo "fim do dia" (só Admin), Indicadores/Financeiro, Hoje, Início, Usuários. O
+  `bootstrap-firestore` dava o claim `gestor` ao Diretor e ao "Supervisor" e `user` ao
+  Gestor; agora segue `users.js`.
+- **Mensagem à Diretoria sai**: modo `diretoria` da ação `escrever` → 400; gatilhos
+  `EMAIL-DIRETORIA-*` recusados por prefixo (trim + maiúsculas) ANTES de ler o modelo — há
+  modelos gravados em produção com destinatários. Usuario recebe 403 sem registro; Admin/
+  Gestor, 400 com registro e autor do cadastro. Saem o seletor de diretores e o modo da
+  Caixa e os modelos em Configurações.
+- **Campos `directorIds`, `directorEmails`, `directorCcEmails`**: o PATCH recusa qualquer
+  presença da chave (inclusive `[]`) com 409 `campo-aposentado` e auditoria; o front deixou
+  de mandá-las (o "Aceitar OS" mandava sempre) e as apaga ao ler a OS. Os dados antigos
+  ficam no banco. ⚠️ **Servidor e telas no mesmo deploy**: tela antiga aberta leva 409 no
+  Aceitar até recarregar.
+- Endurecimentos que vieram junto (seguranca): o e-mail que chega de quem só está em
+  `directorEmails` não é mais "dono" da OS (vai para a triagem); o diretório de usuários do
+  não-equipe filtra pelo id do cadastro, não pelo e-mail do token (mesma classe da F1);
+  `route=send` devolve 401/403 de verdade em vez de 400 com um "falha de envio" falso.
+- Login recusado (papel aposentado, sem cadastro, inativo) agora aparece legível e desloga,
+  em vez de parecer falha de rede. ⚠️ A 1ª versão perdia a mensagem numa corrida: o
+  `login()` e o efeito do e-mail consultam `/api/users` juntos, e quem voltasse primeiro
+  deslogava e cancelava o outro (auditor: 0 de 12). A recusa agora é gravada no contexto
+  pelo próprio `login()` antes do logout; o E2E tenta o Diretor 4 vezes, sem cadastro e
+  inativo, e recarrega a página para provar que a sessão morreu.
+- Script novo `scripts/infra/medir-papeis-e-claims.mjs` (só leitura, só contagens): censo de
+  papéis, claims do Auth que não conferem com o cadastro e escopo territorial (quem muda de
+  visão com a regra "por região" aprovada para a fatia do Território).
+- Testes: `tests/integration/papel-diretor-aposentado.mjs` (casos A1–A12 do seguranca) e o
+  unitário `papelDiretorAposentado.test.ts`, que impede um leitor novo dos campos.
+- Verificado: tsc, vitest 1778, build; integração do CI 1350 PASS / 0 falha; E2E do CI 58/58
+  sem instável. seguranca LIBERA COM RESSALVAS (servidor e login).
+- Antes de publicar: rodar `medir-papeis-e-claims.mjs` em produção e salvar de novo os
+  cadastros com claim divergente.
+
 ## 2026-12-04 (a lista completa e o delta passam a trazer as mesmas OS)
 
 - `GET /api/tickets` sem `since` (lista completa) agora lê a coleção e filtra com

@@ -106,7 +106,9 @@ function resolveUploadTarget(ticketId, scope, contentType, filename, fields) {
       };
     case 'message': {
       const channel = String(fields.channel || '').trim();
-      if (!['internal', 'public', 'director'].includes(channel)) {
+      // `director` saiu com a mensagem à Diretoria (04/12/2026). Os arquivos antigos
+      // dessa pasta continuam legíveis: a leitura não olha o canal.
+      if (!['internal', 'public'].includes(channel)) {
         throw new HttpError(400, 'Canal da mensagem inválido.');
       }
       return {
@@ -256,9 +258,6 @@ async function uploadAttachment(req, res, user) {
   const ticketId = safePathSegment(body.ticketId, 'OS').toUpperCase();
   const scope = String(body.scope || '').trim();
   if (!UPLOAD_SCOPES.has(scope)) throw new HttpError(400, 'Tipo de anexo inválido.');
-  if (user.role === 'Diretor' && scope !== 'message') {
-    throw new HttpError(403, 'Diretores só podem anexar arquivos em mensagens.');
-  }
 
   const attachment = Array.isArray(body.attachments) ? body.attachments[0] : null;
   if (!attachment?.buffer) throw new HttpError(400, 'Selecione um arquivo para enviar.');
@@ -324,10 +323,7 @@ export default async function handler(req, res) {
       return sendJson(res, 405, { ok: false, error: 'Método não permitido.' });
     }
 
-    const user = await requireUserWithRoles(
-      req,
-      req.method === 'DELETE' ? ['Admin', 'Gestor'] : ['Admin', 'Gestor', 'Diretor']
-    );
+    const user = await requireUserWithRoles(req, ['Admin', 'Gestor']);
     if (req.method === 'POST') return await uploadAttachment(req, res, user);
 
     const ticketId = String(req.query?.ticketId || '').trim().toUpperCase();

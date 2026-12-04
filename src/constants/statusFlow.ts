@@ -1,6 +1,8 @@
 import { TICKET_STATUS, type TicketStatus } from './ticketStatus';
 
-export type AppActorRole = 'Admin' | 'Gestor' | 'Diretor' | 'Usuario';
+// ⚠️ O papel Diretor foi aposentado em 04/12/2026 (zero contas em produção). Papel fora
+// destes três recebe 403 do servidor em qualquer rota; não o reintroduza aqui.
+export type AppActorRole = 'Admin' | 'Gestor' | 'Usuario';
 export type FlowScreen = 'inbox' | 'finance' | 'tracking';
 
 type TransitionMap = Partial<Record<TicketStatus, TicketStatus[]>>;
@@ -65,9 +67,6 @@ const FLOW_TRANSITIONS: Record<AppActorRole, Partial<Record<FlowScreen, Transiti
     finance: FINANCE_TRANSITIONS,
     tracking: TRACKING_TRANSITIONS,
   },
-  // `Diretor` continua no tipo porque o backend valida papel por string e ninguém
-  // está cadastrado assim — tirar do union só criaria ruído. Sem telas, sem fluxo.
-  Diretor: {},
   Usuario: {},
 };
 

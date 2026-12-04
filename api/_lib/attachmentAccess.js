@@ -40,33 +40,20 @@ export function isAttachmentPathInTicketScope(path, ticketId) {
 }
 
 /**
- * Pastas de anexo que um papel NÃO pode LER. A restrição por papel existia só no
- * upload (Diretor limitado a `message`); na leitura qualquer papel com acesso à OS
- * baixava qualquer anexo dela — inclusive financeiro.
+ * QUEM PODE LER UM ANEXO, pelo papel: Admin e Gestor, que operam o fluxo inteiro, sem
+ * restrição de pasta (o escopo territorial continua sendo aplicado à parte, por OS).
  *
- * A matriz é derivada do que cada tela realmente abre: o Diretor opera apenas o
- * Painel da Diretoria, onde precisa do parecer técnico, do PDF da cotação e do
- * contrato (é o que ele aprova — bloquear travaria a aprovação). Financeiro
- * (pagamentos/medições) é do FinanceView, que ele não acessa. Admin e Gestor
- * operam o fluxo inteiro e seguem sem restrição de pasta (o escopo territorial
- * continua sendo aplicado à parte, por OS).
+ * ⚠️ PAPEL FORA DA LISTA NÃO LÊ (04/12/2026, seguranca R6). Até aqui a matriz restringia
+ * só o Diretor (lista de pastas) e liberava por omissão qualquer outro papel — inclusive
+ * um desconhecido. Com o Diretor aposentado, a regra virou o inverso: só os dois papéis
+ * da equipe; o resto recusa. Comparação exata, sem trim.
+ *
+ * A pasta não decide mais nada aqui (o formato já foi validado por
+ * `isAttachmentPathInTicketScope`); os chamadores ainda passam o caminho como 2º
+ * argumento, que é ignorado.
  */
-const ROLE_ALLOWED_ATTACHMENT_FOLDERS = {
-  // Allow-list (não deny-list): uma pasta NOVA nasce negada para o Diretor em vez de
-  // legível por omissão. `pdfs`/`images` entram porque guardam anexos legados e
-  // documentos de encerramento — o parecer técnico antigo pode estar ali.
-  Diretor: new Set(['quotes', 'contracts', 'messages', 'pdfs', 'images', 'inbound']),
-};
-
-export function canRoleReadAttachmentPath(role, path) {
-  const allowed = ROLE_ALLOWED_ATTACHMENT_FOLDERS[String(role || '').trim()];
-  // Papel sem restrição declarada (Admin/Gestor) opera o fluxo inteiro. O gate de
-  // papel do endpoint (requireUserWithRoles) já barrou quem não pode nem chegar aqui.
-  if (!allowed) return true;
-  // attachments/tickets/<pasta>/<ticketId>/... — o formato já foi validado por
-  // isAttachmentPathInTicketScope. Normaliza o caso para não depender da grafia.
-  const folder = String(path || '').split('/')[2]?.toLowerCase() || '';
-  return allowed.has(folder);
+export function canRoleReadAttachmentPath(role) {
+  return role === 'Admin' || role === 'Gestor';
 }
 
 // Campos de um anexo que só o SERVIDOR grava (o job de arquivamento no Drive).
@@ -84,7 +71,7 @@ function isPlainObject(value) {
 // Identidade do anexo = TODAS as chaves de path juntas, não uma delas. Casar por
 // qualquer uma deixava o cliente montar `{ path: <messages>, attachmentPath:
 // <payments> }`: o pin colava o driveFileId do pagamento, a matriz de papel olhava
-// só `messages` e o Diretor baixava o comprovante.
+// só `messages` e o Diretor (papel aposentado em 04/12/2026) baixava o comprovante.
 function attachmentIdentityOf(value) {
   return [...ATTACHMENT_PATH_KEYS]
     .map(key => [key, String(value[key] || '').trim()])

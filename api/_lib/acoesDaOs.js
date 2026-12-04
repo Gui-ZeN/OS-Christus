@@ -19,7 +19,7 @@ export const ACOES_DA_OS = new Map([
   ['trocar-etapa', Object.freeze({ papeis: Object.freeze(['Admin', 'Gestor']) })],
   // F2.2a: o papel da AÇÃO é o mais largo dos modos; o do modo é conferido em
   // `MODOS_DE_ESCRITA`, também antes de ler a OS.
-  ['escrever', Object.freeze({ papeis: Object.freeze(['Admin', 'Gestor', 'Diretor']) })],
+  ['escrever', Object.freeze({ papeis: Object.freeze(['Admin', 'Gestor']) })],
 ]);
 
 /** A ação pelo nome EXATO, ou `null`. Nada de normalizar: apelido é outra ação. */
@@ -44,8 +44,10 @@ export function podeExecutarAcao(nome, papel) {
  * auditoria registra `fora-do-escopo`. Um código próprio na resposta seria o oráculo que
  * o R3 fechou.
  *
- * Sem `codigo`, tratar pelo HTTP: 401 (token — renovar e tentar de novo), corpo ilegível
- * e 5xx. Esses saem antes da ação ou fora dela (`requireAuthenticatedUser`, `sendError`).
+ * Sem `codigo`, tratar pelo HTTP: 401 (token — renovar e tentar de novo), 403 da autenticação
+ * (cadastro ausente, inativo, ou papel fora de Admin/Gestor/Usuario — "Papel sem acesso."),
+ * corpo ilegível e 5xx. Esses saem antes da ação ou fora dela (`requireAuthenticatedUser`,
+ * `sendError`).
  */
 export const CODIGOS_DE_RECUSA_DA_ACAO = Object.freeze({
   'metodo-nao-permitido': 405, // só POST
@@ -73,7 +75,7 @@ export const CODIGOS_DE_RECUSA_DA_ACAO = Object.freeze({
   // fica para a resposta nunca sair sem código se a regra de transição apertar.
   'transicao-nao-permitida': 409,
   // ── escrever (F2.2a) ──
-  'modo-invalido': 400, // fora de interna | solicitante | diretoria, sem normalizar
+  'modo-invalido': 400, // fora de interna | solicitante, sem normalizar
   'texto-invalido': 400, // não é texto, tem caractere proibido ou passa do teto
   'texto-vazio': 400, // sem texto e sem anexo
   'anexo-invalido': 400, // forma, caminho, nome, ou o arquivo não está no bucket
@@ -171,8 +173,10 @@ export function lerMotivo(valor) {
 // ── escrever (F2.2a, 03/12/2026) ─────────────────────────────────────────────────
 
 /**
- * OS TRÊS MODOS DE ESCREVER NA OS, e o que cada um grava. Decisão do dono (03/12): o
- * Diretor NÃO responde ao solicitante — antes o PATCH deixava.
+ * OS DOIS MODOS DE ESCREVER NA OS, e o que cada um grava. O terceiro, a mensagem à
+ * Diretoria (`channel: 'director'`), saiu com o papel Diretor (decisão do dono, 04/12/2026):
+ * pedir esse modo é `modo-invalido`. As entradas antigas dele continuam no histórico, como
+ * internas.
  *
  * `entrada` é decidida AQUI, nunca pelo corpo (seguranca, M8): tipo, visibilidade e
  * canal forjados no pedido não chegam ao banco. `solicitante` é a única que sai no
@@ -183,20 +187,15 @@ export function lerMotivo(valor) {
  *
  * ⚠️ `Map`, como `ACOES_DA_OS`: `MODOS['__proto__']` existe em objeto literal.
  */
-const PAPEIS_DA_EQUIPE = Object.freeze(['Admin', 'Gestor', 'Diretor']);
+const PAPEIS_DA_EQUIPE = Object.freeze(['Admin', 'Gestor']);
 export const MODOS_DE_ESCRITA = new Map([
   ['interna', Object.freeze({
     papeis: PAPEIS_DA_EQUIPE,
     entrada: Object.freeze({ type: 'internal', visibility: 'internal' }),
     textoSoComAnexo: 'Mensagem interna enviada com anexo.',
   })],
-  ['diretoria', Object.freeze({
-    papeis: PAPEIS_DA_EQUIPE,
-    entrada: Object.freeze({ type: 'internal', visibility: 'internal', channel: 'director' }),
-    textoSoComAnexo: 'Mensagem interna enviada com anexo.',
-  })],
   ['solicitante', Object.freeze({
-    papeis: Object.freeze(['Admin', 'Gestor']),
+    papeis: PAPEIS_DA_EQUIPE,
     entrada: Object.freeze({ type: 'tech', visibility: 'public', channel: 'public' }),
     textoSoComAnexo: 'Mensagem enviada com anexo.',
   })],
@@ -255,8 +254,9 @@ const MAX_NOME_DO_ANEXO = 180;
  * (`driveFileId`, `archived`, `url`, `attachmentPath`, `signedFilePath`, `contentType`,
  * `size`…) é ignorado: o servidor remonta o anexo a partir do bucket.
  *
- * O caminho é o EXATO que o upload de mensagem produz, desta OS, num dos três canais (a
- * imagem colada sobe com o canal do modo daquele momento, então qualquer um vale). O nome
+ * O caminho é o EXATO que o upload de mensagem produz, desta OS, num dos dois canais (a
+ * imagem colada sobe com o canal do modo daquele momento, então qualquer um vale). O canal
+ * `director` saiu com a mensagem à Diretoria (04/12/2026): o upload não o aceita mais. O nome
  * do arquivo segue o que `slugFilename` deixa — sem `..`, `%`, `\`, espaço ou barra.
  *
  * Repetido sai (vale o primeiro). Se o arquivo EXISTE no bucket é conferido depois do
@@ -271,7 +271,7 @@ export function lerAnexosDaNota(valor, idDaOs) {
   }
   if (!idDaOsValido(idDaOs)) return { codigo: 'anexo-invalido', erro: 'Anexo inválido para esta OS.' };
   const caminhoValido = new RegExp(
-    `^attachments/tickets/messages/${idDaOs}/(internal|public|director)/[A-Za-z0-9][A-Za-z0-9._-]{0,400}$`
+    `^attachments/tickets/messages/${idDaOs}/(internal|public)/[A-Za-z0-9][A-Za-z0-9._-]{0,400}$`
   );
   const porCaminho = new Map();
   for (const item of valor) {

@@ -7,12 +7,15 @@ import { EmptyState } from '../components/ui/EmptyState';
 import { ModalShell } from '../components/ui/ModalShell';
 import { mensagemDeErro } from '../utils/errorMessage';
 type UserStatus = 'Ativo' | 'Inativo';
-type UserRole = 'Diretor' | 'Admin' | 'Gestor' | 'Usuario';
+type UserRole = 'Admin' | 'Gestor' | 'Usuario';
 
 type UserForm = {
   id?: string;
   name: string;
-  role: UserRole;
+  // '' = o cadastro veio com um papel que não existe mais (ver `papelDesconhecido`).
+  role: UserRole | '';
+  /** O papel gravado que a tela não reconhece (ex.: 'Diretor', aposentado em 04/12/2026). */
+  papelDesconhecido: string | null;
   email: string;
   status: UserStatus;
   regionIds: string[];
@@ -21,7 +24,6 @@ type UserForm = {
 };
 
 const ROLE_OPTIONS: Array<{ value: UserRole; label: string; description: string }> = [
-  { value: 'Diretor', label: 'Diretor', description: 'Acompanha e aprova demandas da sua estrutura.' },
   { value: 'Admin', label: 'Admin', description: 'Acesso administrativo amplo ao sistema.' },
   { value: 'Gestor', label: 'Gestor', description: 'Gerencia OS e catálogo técnico, sem acessos administrativos sensíveis.' },
   { value: 'Usuario', label: 'Usuário', description: 'Acesso operacional restrito às sedes vinculadas.' },
@@ -30,6 +32,7 @@ const ROLE_OPTIONS: Array<{ value: UserRole; label: string; description: string 
 const EMPTY_FORM: UserForm = {
   name: '',
   role: 'Usuario',
+  papelDesconhecido: null,
   email: '',
   status: 'Ativo',
   regionIds: [],
@@ -42,10 +45,15 @@ function isDeliverableEmail(value: string) {
 }
 
 function normalizeUserForm(user: DirectoryUser): UserForm {
+  // ⚠️ Papel desconhecido NÃO vira 'Usuario' calado (R7 do seguranca, 04/12/2026): o
+  // Admin salvaria outra coisa sem perceber. O campo fica vazio, com aviso, e o botão
+  // de salvar só acende quando alguém escolhe um papel de verdade.
+  const conhecido = ROLE_OPTIONS.some(option => option.value === user.role);
   return {
     id: user.id,
     name: user.name,
-    role: (ROLE_OPTIONS.some(option => option.value === user.role) ? user.role : 'Usuario') as UserRole,
+    role: conhecido ? (user.role as UserRole) : '',
+    papelDesconhecido: conhecido ? null : String(user.role ?? ''),
     email: user.email,
     status: user.status === 'Inativo' ? 'Inativo' : 'Ativo',
     regionIds: user.regionIds || [],
@@ -462,12 +470,26 @@ export function UsersView({ embedded = false }: { embedded?: boolean }) {
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-[11px] font-serif uppercase tracking-widest text-roman-text-sub mb-1.5">Papel</label>
-                  <select value={form.role} onChange={event => setForm(current => ({ ...current, role: event.target.value as UserRole }))} className="w-full rounded-xl border border-roman-border bg-roman-bg px-3 py-2 text-sm text-roman-text-main outline-none focus:border-roman-primary">
+                  <select
+                    value={form.role}
+                    onChange={event => setForm(current => ({ ...current, role: event.target.value as UserRole }))}
+                    aria-label="Papel"
+                    aria-invalid={form.role === '' || undefined}
+                    aria-describedby={form.role === '' ? 'papel-desconhecido' : undefined}
+                    className="w-full rounded-xl border border-roman-border bg-roman-bg px-3 py-2 text-sm text-roman-text-main outline-none focus:border-roman-primary"
+                  >
+                    {form.role === '' && <option value="" disabled>Escolha um papel</option>}
                     {ROLE_OPTIONS.map(option => (
                       <option key={option.value} value={option.value}>{option.label}</option>
                     ))}
                   </select>
-                  <p className="mt-2 text-xs text-roman-text-sub font-serif italic">{ROLE_OPTIONS.find(option => option.value === form.role)?.description}</p>
+                  {form.role === '' ? (
+                    <p id="papel-desconhecido" className="mt-2 rounded-lg border border-roman-primary/35 bg-roman-primary/12 px-3 py-2 text-xs text-roman-text-main">
+                      O papel “{form.papelDesconhecido || '(vazio)'}” não existe mais: escolha um papel para salvar.
+                    </p>
+                  ) : (
+                    <p className="mt-2 text-xs text-roman-text-sub font-serif italic">{ROLE_OPTIONS.find(option => option.value === form.role)?.description}</p>
+                  )}
                 </div>
                 <div>
                   <label className="block text-[11px] font-serif uppercase tracking-widest text-roman-text-sub mb-1.5">Status</label>

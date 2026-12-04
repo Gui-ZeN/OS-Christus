@@ -72,6 +72,8 @@ type ApiTicket = Omit<
   } | null;
 };
 
+const CAMPOS_DA_DIRETORIA = ['directorIds', 'directorEmails', 'directorCcEmails'] as const;
+
 export interface TrackingTicketPayload {
   ticket: Ticket;
 }
@@ -95,22 +97,20 @@ export function hydrateTicket(ticket: ApiTicket): Ticket {
     ticket.closureChecklist?.infrastructureApprovedByFernando ??
     false;
 
+  // ⚠️ Os campos da Diretoria (aposentada em 04/12/2026) continuam gravados nas OS
+  // antigas e o servidor ainda os entrega à equipe. Saem AQUI, na entrada: o PATCH
+  // responde 409 `campo-aposentado` à mera presença da chave (até `[]`), e qualquer
+  // tela que espalhe a OS inteira num payload (duplicar, por exemplo) os levaria junto.
+  const semDiretoria: Record<string, unknown> = { ...ticket };
+  for (const chave of CAMPOS_DA_DIRETORIA) delete semDiretoria[chave];
+
   return {
-    ...ticket,
+    ...(semDiretoria as ApiTicket),
     subject: repairMojibake(ticket.subject),
     requester: repairMojibake(ticket.requester),
     requesterEmail: repairMojibake(ticket.requesterEmail || ''),
     requesterCcEmails: Array.isArray(ticket.requesterCcEmails)
       ? ticket.requesterCcEmails.map(email => repairMojibake(email || '')).filter(Boolean)
-      : [],
-    directorCcEmails: Array.isArray(ticket.directorCcEmails)
-      ? ticket.directorCcEmails.map(email => repairMojibake(email || '')).filter(Boolean)
-      : [],
-    directorIds: Array.isArray(ticket.directorIds)
-      ? ticket.directorIds.map(id => repairMojibake(id || '')).filter(Boolean)
-      : [],
-    directorEmails: Array.isArray(ticket.directorEmails)
-      ? ticket.directorEmails.map(email => repairMojibake(email || '')).filter(Boolean)
       : [],
     type: repairMojibake(ticket.type),
     macroServiceName: repairMojibake(ticket.macroServiceName || ''),

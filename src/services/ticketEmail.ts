@@ -1,28 +1,16 @@
-import { TICKET_STATUS } from '../constants/ticketStatus';
 import { Ticket, TicketAttachment } from '../types';
 import { getAuthenticatedActorHeaders } from './actorHeaders';
 import { fetchCatalog } from './catalogApi';
-import { fetchDirectory } from './directoryApi';
 import { getTicketRegionLabel, getTicketSiteLabel } from '../utils/ticketTerritory';
 import { UserFacingError } from '../utils/errorMessage';
 import { avisoChegaAoSolicitante } from '../../api/_lib/avisoAoSolicitante.js';
-import {
-  copiaParaDiretoria,
-  destinoDaDiretoria,
-  diretoresAtivos,
-  emailsDosDiretoresPorId,
-  enderecoDoSolicitante,
-  temDiretorEnvolvido,
-} from './ticketEmail/destinatarios';
+import { enderecoDoSolicitante } from './ticketEmail/destinatarios';
 /**
  * As regras de DESTINATÁRIO moram em `ticketEmail/destinatarios`. Aqui elas só eram
  * alcançáveis disparando um envio de verdade — daí este arquivo, com 870 linhas,
  * ter 3,7% de cobertura justamente na parte que decide quem recebe informação de OS.
  */
 const resolveTicketEmail = enderecoDoSolicitante;
-const resolveDirectorCcEmail = copiaParaDiretoria;
-const resolveDirectorToEmail = destinoDaDiretoria;
-const hasInvolvedDirectors = temDiretorEnvolvido;
 
 function buildTrackingUrl(ticket: Ticket) {
   return `${window.location.origin}/?tracking=${encodeURIComponent(ticket.trackingToken)}`;
@@ -133,106 +121,6 @@ function normalizeEmailAttachments(attachments: TicketAttachment[] = []) {
 export const shouldNotifyRequesterForStatus: (ticket: Ticket, status: string, previousStatus: string) => boolean =
   avisoChegaAoSolicitante;
 
-function resolveDirectorApprovalTab(status: string): 'solutions' | 'budgets' | 'contracts' {
-  if (status === TICKET_STATUS.WAITING_CONTRACT_APPROVAL) return 'contracts';
-  if (status === TICKET_STATUS.WAITING_BUDGET_APPROVAL) return 'budgets';
-  const normalized = String(status || '')
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .trim()
-    .toLowerCase();
-  if (normalized.includes('contrato')) return 'contracts';
-  if (normalized.includes('orcamento') || normalized.includes('aditivo')) return 'budgets';
-  return 'solutions';
-}
-
-async function sendToConfiguredFlowRecipients(payload: Record<string, unknown>) {
-  const trigger = String(payload?.trigger || '').trim().toUpperCase();
-  let enrichedPayload = { ...payload };
-  const skipDirectorFallback = payload?.skipDirectorFallback === true;
-
-  if (!payload?.toEmail && trigger.startsWith('EMAIL-DIRETORIA-') && !skipDirectorFallback) {
-    try {
-      const directory = await fetchDirectory();
-      // A regra saiu para `destinatarios.ts` e ganhou teste: é a decisão de maior
-      // alcance do módulo — sem destinatário explícito, o aviso vai para TODOS os
-      // diretores ativos do cadastro.
-      const directorRecipients = diretoresAtivos(directory.users || []);
-
-      if (directorRecipients.length > 0) {
-        enrichedPayload = {
-          ...payload,
-          toEmail: [...new Set(directorRecipients)].join(', '),
-        };
-      }
-    } catch (error) {
-      console.error('[ticketEmail] failed to resolve director recipients from directory', error);
-    }
-  }
-
-  if (trigger.startsWith('EMAIL-DIRETORIA-') && skipDirectorFallback && !String(enrichedPayload?.toEmail || '').trim()) {
-    /**
-     * ⚠️ AQUI O PEDIDO DE APROVAÇÃO SUMIA.
-     *
-     * `skipDirectorFallback` existe para que um pedido de aprovação de UMA OS não
-     * caia na caixa da diretoria inteira — isso está certo. O errado era o que vinha
-     * depois: sem `toEmail`, o e-mail montado inteiro era descartado com um `return
-     * false` que ninguém lê. Nenhum envio, nenhum log. A OS ficava em "aguardando
-     * aprovação" e o diretor nunca soube que havia algo esperando por ele.
-     *
-     * E a OS chega aqui sem `toEmail` num caso nada raro: diretor designado por id,
-     * sem e-mail no cadastro da própria OS — o formato que a OS antiga usa.
-     *
-     * Agora o id é traduzido pelo diretório antes de desistir.
-     */
-    const directorIds = Array.isArray(payload?.directorIds) ? payload.directorIds : [];
-    if (directorIds.length > 0) {
-      try {
-        const directory = await fetchDirectory();
-        const porId = emailsDosDiretoresPorId(directorIds, directory.users || []);
-        if (porId.length > 0) {
-          enrichedPayload = { ...enrichedPayload, toEmail: porId.join(', ') };
-        }
-      } catch (error) {
-        console.error('[ticketEmail] falha ao resolver diretor pelo id', error);
-      }
-    }
-
-    if (!String(enrichedPayload?.toEmail || '').trim()) {
-      // Desistir é aceitável; desistir CALADO não. Sem esta linha o sintoma é uma
-      // OS parada, e a causa é invisível.
-      console.error(
-        '[ticketEmail] aviso à diretoria DESCARTADO por falta de destinatário',
-        { ticketId: payload?.ticketId, trigger, directorIds }
-      );
-      return false;
-    }
-  }
-
-  const sentToConfiguredRecipients = await postEmail({
-    ...enrichedPayload,
-    allowThreadRecipientFallback: false,
-  });
-  if (sentToConfiguredRecipients) return true;
-
-  if (trigger === 'EMAIL-DIRETORIA-SOLUCAO') {
-    const sentUsingApprovalTrigger = await postEmail({
-      ...enrichedPayload,
-      trigger: 'EMAIL-DIRETORIA-APROVACAO',
-      allowThreadRecipientFallback: false,
-    });
-    if (sentUsingApprovalTrigger) return true;
-  }
-
-  await postEmail({
-    ...enrichedPayload,
-    allowThreadRecipientFallback: false,
-    internalCopy: true,
-    skipThread: true,
-  });
-  return false;
-}
-
 export async function notifyTicketCreated(ticket: Ticket) {
   const requesterEmail = resolveTicketEmail(ticket);
   if (!requesterEmail) return;
@@ -297,7 +185,7 @@ export async function notifyTicketPublicReply(
     overrideConversationCopies: true,
     trigger: 'EMAIL-NOVA-MENSAGEM',
     // As fotos anexadas na mensagem vão como anexo real do e-mail (além do link
-    // no corpo) — antes só seguiam como link. Espelha o fluxo da Diretoria.
+    // no corpo) — antes só seguiam como link.
     attachments: normalizeEmailAttachments(attachments),
     variables: await buildVariables(ticket, {
       message: {
@@ -333,51 +221,6 @@ export async function notifyTicketPublicReply(
   });
   return sent ? ('sent' as const) : ('failed' as const);
 }
-
-export async function notifyTicketDirectorReply(
-  ticket: Ticket,
-  sender: string,
-  message: string,
-  attachments: TicketAttachment[] = []
-) {
-  if (!hasInvolvedDirectors(ticket)) return 'no-directors' as const;
-  const bodyText = appendAttachmentsToBody(message, attachments);
-  if (!bodyText.trim()) return 'empty' as const;
-
-  const directorTab = resolveDirectorApprovalTab(ticket.status);
-  const trigger = directorTab === 'solutions' ? 'EMAIL-DIRETORIA-SOLUCAO' : 'EMAIL-DIRETORIA-APROVACAO';
-  const variables = await buildVariables(ticket, {
-    message: {
-      sender,
-      body: bodyText,
-    },
-  });
-
-  const sent = await sendToConfiguredFlowRecipients({
-    ticketId: ticket.id,
-    trackingToken: ticket.trackingToken,
-    trigger,
-    toEmail: resolveDirectorToEmail(ticket) || undefined,
-    ccEmail: resolveDirectorCcEmail(ticket),
-    skipDirectorFallback: true,
-    attachments: normalizeEmailAttachments(attachments),
-    variables,
-    templateData: {
-      // Mesma armadilha da mensagem pública: este `intro` era código morto — com
-      // corpo presente, a moldura nunca o renderiza, e a Diretoria também recebia
-      // texto sem autor. A frase vai no título, que aparece.
-      title: `${sender} enviou uma atualização para a Diretoria`,
-      ticketSubject: ticket.subject,
-      status: ticket.status,
-      bodyText,
-      skipGreeting: true,
-      ctaUrl: buildTrackingUrl(ticket),
-      ctaLabel: 'Acompanhar a OS',
-    },
-  });
-  return sent ? ('sent' as const) : ('failed' as const);
-}
-
 
 export async function dispatchPaymentOutbox(ticketId: string, outboxKey: string) {
   await postEmail({

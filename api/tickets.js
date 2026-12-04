@@ -152,16 +152,16 @@ export function actorHistoryLabel(user, fallbackActor) {
 // As telas que ainda gravam histórico pelo PATCH — painel, aceite, água, aguardando
 // retorno, responsável, duplicar (src/, conferido em 03/12) — mandam só id, type, sender,
 // time, text e visibility. Anexo não entra mais por aqui (M5: 409, antes deste ponto).
-// ⚠️ `podeTrocarEtapa: false` (F2.0, seguranca item 1): quem não troca etapa — o Diretor —
-// mandava `{type:'system', visibility:'public', text:'OS encerrada.'}` e a entrada saía no
-// acompanhamento público como comunicado do sistema. `customer` é a mesma forja: a página
-// pública mostra esse tipo SEMPRE. As duas viram nota interna.
-// ⚠️ `tech` ENTROU (F2.2a, seguranca M1a; decisão do dono 03/12): o Diretor NÃO responde
-// ao solicitante. A "resposta pública" dele pelo PATCH (`tech` + `public`, o modo público da
-// Caixa) também vira nota interna, e o e-mail ao solicitante ele já não manda (mail.js, M1b).
+// ⚠️ `podeTrocarEtapa: false` (F2.0, seguranca item 1): quem não troca etapa — era o
+// Diretor — mandava `{type:'system', visibility:'public', text:'OS encerrada.'}` e a entrada
+// saía no acompanhamento público como comunicado do sistema. `customer` é a mesma forja: a
+// página pública mostra esse tipo SEMPRE. `tech` + `public` é a resposta ao solicitante
+// (F2.2a, M1a). As três viram nota interna.
+// ⚠️ O PADRÃO É `false` (04/12/2026, seguranca R7): chamada que esquecer a opção trata
+// a entrada como de quem NÃO troca etapa. Fail-closed; quem troca diz que troca.
 const TIPOS_SO_DE_QUEM_TROCA_ETAPA = new Set(['system', 'customer', 'tech']);
 
-export function sanitizeClientHistoryEntry(entry, senderLabel, { podeTrocarEtapa = true } = {}) {
+export function sanitizeClientHistoryEntry(entry, senderLabel, { podeTrocarEtapa = false } = {}) {
   const sanitized = {
     id: typeof entry?.id === 'string' ? entry.id : String(entry?.id ?? ''),
     type: HISTORY_ENTRY_TYPES.has(entry?.type) ? entry.type : 'internal',
@@ -883,7 +883,7 @@ async function podeVerCompromisso(db, user, ticketIds, cache) {
 
 async function handleCommitments(req, res) {
   try {
-    const actor = await requireUserWithRoles(req, ['Admin', 'Gestor', 'Diretor']);
+    const actor = await requireUserWithRoles(req, ['Admin', 'Gestor']);
     const db = getAdminDb();
     const col = db.collection('commitments');
     const agora = new Date();
@@ -1789,6 +1789,14 @@ async function handleRevisaoSemanal(req, res) {
  */
 const OS_NAO_ENCONTRADA = 'OS não encontrada.';
 const MENSAGEM_CAMPO_APOSENTADO = 'Anexo não entra mais pela atualização da OS: use a ação escrever.';
+const MENSAGEM_DIRETOR_DA_OS_APOSENTADO = 'O diretor da OS não existe mais: atualize a página e salve de novo.';
+// [chave do PATCH, mensagem]. Lista, não objeto: a busca é por `hasOwnProperty` no corpo.
+const CAMPOS_APOSENTADOS_DO_PATCH = Object.freeze([
+  ['attachments', MENSAGEM_CAMPO_APOSENTADO],
+  ['directorIds', MENSAGEM_DIRETOR_DA_OS_APOSENTADO],
+  ['directorEmails', MENSAGEM_DIRETOR_DA_OS_APOSENTADO],
+  ['directorCcEmails', MENSAGEM_DIRETOR_DA_OS_APOSENTADO],
+]);
 
 async function handleAcaoDaOs(req, res) {
   try {
@@ -2125,9 +2133,10 @@ async function aplicarTrocaDeEtapa(tx, { db, id, chave, user, actor, rotuloDoAto
 // ── escrever (F2.2a, 03/12/2026) ─────────────────────────────────────────────────
 
 /**
- * ESCREVER NA OS: nota interna, resposta ao solicitante ou mensagem à Diretoria.
+ * ESCREVER NA OS: nota interna ou resposta ao solicitante. (A mensagem à Diretoria saiu em
+ * 04/12/2026, com o papel Diretor; pedir esse modo é `modo-invalido`.)
  *
- * Até aqui as três iam pelo PATCH genérico e levavam junto campos montados quando a tela
+ * Até aqui elas iam pelo PATCH genérico e levavam junto campos montados quando a tela
  * abriu a OS — urgência, equipe, diretores, CC e a lista INTEIRA de anexos (escrita
  * perdida: o anexo que outra pessoa subiu depois sumia da OS). A ação grava só a entrada
  * e acrescenta os anexos sobre o que ela lê na transação.
@@ -2137,7 +2146,7 @@ async function aplicarTrocaDeEtapa(tx, { db, id, chave, user, actor, rotuloDoAto
  * cliente só `path` e `name`); texto conferido com teto; auditoria SEM o texto.
  *
  * ⚠️ O E-MAIL CONTINUA SAINDO DO NAVEGADOR nesta fatia, depois do sucesso da ação (resposta
- * ao solicitante e Diretoria). Levar o envio ao servidor é a F2.2b — até lá, o texto do
+ * ao solicitante). Levar o envio ao servidor é a F2.2b — até lá, o texto do
  * e-mail pode diferir do gravado.
  *
  * ⚠️ ARQUIVO ÓRFÃO (decisão do Chefe, Q2): se a ação recusa, o arquivo que a tela já subiu
@@ -2174,10 +2183,10 @@ function descreverEscrita() {
 }
 
 function lerPedidoDeEscrita(dados, { user, id }) {
-  // M3: o modo pelo nome exato, e o papel DO MODO antes de ler a OS — o Diretor com
-  // `solicitante` recebe 403 sem saber se a OS existe ou é dele.
+  // M3: o modo pelo nome exato, e o papel DO MODO antes de ler a OS — papel sem o modo
+  // recebe 403 sem saber se a OS existe ou é dele.
   if (!modoDeEscrita(dados.modo)) {
-    return { recusa: [400, 'modo-invalido', 'Modo inválido: use interna, solicitante ou diretoria.'] };
+    return { recusa: [400, 'modo-invalido', 'Modo inválido: use interna ou solicitante.'] };
   }
   if (!podeEscreverNoModo(dados.modo, user.role)) {
     return { recusa: [403, 'papel', 'Seu perfil não pode escrever neste modo.'] };
@@ -2497,7 +2506,7 @@ export default async function handler(req, res) {
         const authedUser = await requireAuthenticatedUser(req);
         // Só papéis de gestão usam o caminho autenticado. Usuários comuns seguem
         // pelo fluxo público e continuam sujeitos ao limite por IP.
-        if (authedUser.role === 'Admin' || authedUser.role === 'Gestor' || authedUser.role === 'Diretor') {
+        if (authedUser.role === 'Admin' || authedUser.role === 'Gestor') {
           user = authedUser;
         }
       }
@@ -2917,8 +2926,8 @@ export default async function handler(req, res) {
       const user = await requireAuthenticatedUser(req);
       const actor = resolveActor(user);
 
-      if (user.role !== 'Admin' && user.role !== 'Gestor' && user.role !== 'Diretor') {
-        return sendJson(res, 403, { ok: false, error: 'Somente Admin, Gestor ou Diretor podem atualizar tickets pelo painel.' });
+      if (user.role !== 'Admin' && user.role !== 'Gestor') {
+        return sendJson(res, 403, { ok: false, error: 'Somente Admin ou Gestor podem atualizar tickets pelo painel.' });
       }
 
       if (!body?.id) {
@@ -2931,24 +2940,36 @@ export default async function handler(req, res) {
       // Agora é a ação `escrever`, que acrescenta sobre o que lê. 409 e não descarte calado:
       // a tela velha diria "salvo" para um anexo que não gravou. `history[]` com anexo é
       // conferido na transação, só nas entradas NOVAS (a tela reenvia as antigas, com anexo).
-      if (Object.prototype.hasOwnProperty.call(rawUpdates, 'attachments')) {
+      //
+      // ⚠️ OS CAMPOS DO DIRETOR DA OS TAMBÉM (04/12/2026, papel Diretor e mensagem à
+      // Diretoria aposentados; seguranca D4). Qualquer valor, inclusive `[]`: a chave basta.
+      // Mesmo 409 `campo-aposentado`, com mensagem própria, e nada desta requisição é
+      // gravado — nem os outros campos que vieram junto. Estar fora da allow-list
+      // (`ticketPatchScope.js`) é a 2ª camada.
+      const campoAposentado = CAMPOS_APOSENTADOS_DO_PATCH.find(([campo]) =>
+        Object.prototype.hasOwnProperty.call(rawUpdates, campo)
+      );
+      if (campoAposentado) {
+        const [detalhe, mensagem] = campoAposentado;
         await writeAuditLog({
           actor: buildActorLabel(user, actor),
           action: 'tickets.update.rejected',
           entity: 'ticket',
           entityId: body.id,
-          before: { motivo: 'campo-aposentado', detalhe: 'attachments', campos: Object.keys(rawUpdates) },
+          before: { motivo: 'campo-aposentado', detalhe, campos: Object.keys(rawUpdates) },
           after: null,
         }).catch(erro => console.error('[tickets] falha ao registrar recusa', erro));
-        return sendJson(res, 409, { ok: false, codigo: 'campo-aposentado', error: MENSAGEM_CAMPO_APOSENTADO });
+        return sendJson(res, 409, { ok: false, codigo: 'campo-aposentado', error: mensagem });
       }
       // ⚠️ QUEM NÃO TROCA ETAPA: O `status` É DESCARTADO E O RESTO SEGUE (correção da F2.0).
+      // Hoje nenhum papel que chega aqui deixa de trocar etapa (Admin e Gestor; o Diretor
+      // saiu em 04/12/2026) — a trava fica para o dia em que um papel assim voltar.
       // Primeiro foi 403 na requisição inteira, e a nota do Diretor se perdia: a nota interna
       // da Caixa manda `status` SEMPRE, e com a tela desatualizada ele vem diferente do
       // gravado. Descartar é seguro porque a fachada ("OS encerrada." pública) foi fechada
       // onde ela nasce — `sanitizeClientHistoryEntry` torna interna a entrada de sistema de
       // quem não troca etapa. O status nunca chega à transição: `filterTicketPatchFields`
-      // o tira de `updates` (allow-list do Diretor: viewingBy e history). A tentativa de
+      // o tira de `updates` (era a allow-list do Diretor: viewingBy e history). A tentativa de
       // trocar (status diferente do gravado) vira registro, conferido na transação.
       const statusForaDoPapel =
         Object.prototype.hasOwnProperty.call(rawUpdates, 'status') && !patchFieldsForRole(user.role).has('status');
@@ -2960,7 +2981,7 @@ export default async function handler(req, res) {
       // abertura da OS. Identidade (id/trackingToken/createdAt), campos do servidor
       // (updatedAt) e sensíveis (requesterEmail/requester/subject) ficam fora da lista.
       // Escopo POR PAPEL (ver _lib/ticketPatchScope.js): Admin tudo, Gestor os
-      // operacionais, Diretor só viewingBy + entradas novas de history.
+      // operacionais.
       const updates = filterTicketPatchFields(
         user.role,
         normalizedUpdates,
@@ -2979,7 +3000,7 @@ export default async function handler(req, res) {
         destinatariosDoAviso = validacao.lista;
       }
 
-      // Catálogo territorial para checar escopo (Gestor/Diretor/Usuario são
+      // Catálogo territorial para checar escopo (Gestor e Usuario são
       // escopados por região/sede). Admin ignora o escopo, então não carrega.
       const territory = user.role === 'Admin'
         ? { regions: [], sites: [] }

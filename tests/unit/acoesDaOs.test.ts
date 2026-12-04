@@ -7,9 +7,13 @@ import {
   etapaDeDestinoValida,
   etapaSeguinte,
   idDaOsValido,
+  lerAnexosDaNota,
   lerMotivo,
   MAX_MOTIVO,
+  MODOS_DE_ESCRITA,
+  modoDeEscrita,
   motivoExigido,
+  podeEscreverNoModo,
   podeExecutarAcao,
 } from '../../api/_lib/acoesDaOs.js';
 
@@ -28,6 +32,14 @@ describe('a tabela de ações', () => {
     }
     for (const nome of [['trocar-etapa'], null, undefined, 42, { toString: () => 'trocar-etapa' }]) {
       expect(acaoDaOs(nome as unknown as string)).toBeNull();
+    }
+  });
+
+  it('escrever é de Admin e Gestor; o Diretor saiu (04/12/2026)', () => {
+    expect(podeExecutarAcao('escrever', 'Admin')).toBe(true);
+    expect(podeExecutarAcao('escrever', 'Gestor')).toBe(true);
+    for (const papel of ['Diretor', 'Usuario', 'diretor', '', undefined]) {
+      expect(podeExecutarAcao('escrever', papel as string)).toBe(false);
     }
   });
 
@@ -145,5 +157,30 @@ describe('o motivo digitado', () => {
 
   it('URL no motivo é aceita (o e-mail é que não a transforma em link)', () => {
     expect(lerMotivo('ver https://exemplo.example/x')).toEqual({ motivo: 'ver https://exemplo.example/x' });
+  });
+});
+
+describe('os modos de escrever (a mensagem à Diretoria saiu em 04/12/2026)', () => {
+  it('só interna e solicitante existem', () => {
+    expect([...MODOS_DE_ESCRITA.keys()].sort()).toEqual(['interna', 'solicitante']);
+  });
+
+  it.each(['diretoria', 'Diretoria', ' diretoria', 'director', '__proto__', 'constructor'])('%j não é modo', nome => {
+    expect(modoDeEscrita(nome)).toBeNull();
+    expect(podeEscreverNoModo(nome, 'Admin')).toBe(false);
+  });
+
+  it('os dois modos são de Admin e Gestor, e de mais ninguém', () => {
+    for (const modo of ['interna', 'solicitante']) {
+      expect(podeEscreverNoModo(modo, 'Admin')).toBe(true);
+      expect(podeEscreverNoModo(modo, 'Gestor')).toBe(true);
+      for (const papel of ['Diretor', 'Usuario', '']) expect(podeEscreverNoModo(modo, papel)).toBe(false);
+    }
+  });
+
+  it('o anexo do canal antigo da Diretoria não entra numa nota nova', () => {
+    const caminho = (canal: string) => `attachments/tickets/messages/OS-0100/${canal}/foto.jpg`;
+    expect(lerAnexosDaNota([{ path: caminho('internal') }], 'OS-0100')).toEqual({ anexos: [{ path: caminho('internal'), name: 'foto.jpg' }] });
+    expect(lerAnexosDaNota([{ path: caminho('director') }], 'OS-0100')).toMatchObject({ codigo: 'anexo-invalido' });
   });
 });

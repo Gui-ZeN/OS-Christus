@@ -31,7 +31,7 @@ import { getFirestore, Timestamp } from 'firebase-admin/firestore';
 import { randomUUID } from 'node:crypto';
 
 // Quantas verificações esta suíte faz. Mudou o número de casos? Mude aqui, de propósito.
-const ESPERADO = 43;
+const ESPERADO = 43; // 04/12/2026: o #26 do Diretor virou "papel aposentado → 403"; o #19 é check depois desta conta
 
 const results = [];
 function check(name, pass, detail = '') {
@@ -245,12 +245,13 @@ async function main() {
       `chaves: ${chavesNoTexto(l.texto).join(', ') || 'nenhuma'}`);
   }
 
-  // #25 papel desconhecido.
+  // #25 papel desconhecido. ⚠️ MUDOU em 04/12/2026 (papel Diretor aposentado): papel fora
+  // de Admin/Gestor/Usuario — 'usuario' minúsculo incluído — para em `resolveAuthenticatedUser`
+  // com 403, sem OS e sem chave nenhuma. Antes ele entrava como Usuario e via a própria OS.
   const lUz = await lista(uz);
-  const z = daLista(lUz.json, ID.Z);
-  check("#25 papel 'usuario': OS-Z (dele) com a chave e `minha: true`; nenhuma outra chave",
-    z?.trackingToken === trk('Z') && z?.minha === true && JSON.stringify(chavesNoTexto(lUz.texto)) === JSON.stringify([trk('Z')]),
-    chavesNoTexto(lUz.texto).join(', '));
+  check("#25 papel 'usuario' (desconhecido): 403 'Papel sem acesso.', sem OS nem chave",
+    lUz.status === 403 && lUz.json?.error === 'Papel sem acesso.' && !Array.isArray(lUz.json?.tickets) && chavesNoTexto(lUz.texto).length === 0,
+    `HTTP ${lUz.status} ${chavesNoTexto(lUz.texto).join(', ')}`);
 
   // ── #9–#18: A LEITURA SÓ LEITURA ────────────────────────────────────────────────
   const anon = await acompanhar(null, ID.A2);
@@ -368,15 +369,15 @@ async function main() {
     check(`#26 ${nome}: toda OS da suíte na lista com a sua chave, e OS-A2 inteira`,
       Boolean(os) && faltam.length === 0 && semChave.length === 0, `faltam: ${faltam.join(', ')}; sem chave: ${semChave.join(', ')}`);
   }
-  // O Diretor S1 não vê OS-A2: ela tem diretor designado (U1), e aí só os designados veem.
-  const dE = daLista(lD.json, ID.E);
-  const dA1 = daLista(lD.json, ID.A1);
-  check('#26 Diretor S1: OS-A1 e OS-E inteiras, com a chave e o e-mail de quem abriu',
-    dA1?.trackingToken === trk('A1') && dA1?.requesterEmail === U1 && dE?.trackingToken === trk('E') && dE?.requesterEmail === U2);
-  const deltas = [await delta(admin, since), await delta(gestor, since), await delta(diretor, since)];
-  check('#26 deltas da equipe: OS-E com a chave (e OS-A2 com a chave e a nota nova, para Admin e Gestor)',
+  // O Diretor foi aposentado em 04/12/2026: o cadastro do seed não é mais equipe, nem nada.
+  const dD = await delta(diretor, since);
+  check('#26 papel aposentado (Diretor): lista e delta 403, sem chave nenhuma',
+    lD.status === 403 && dD.status === 403 && lD.json?.error === 'Papel sem acesso.' && chavesNoTexto(lD.texto + dD.texto).length === 0,
+    `HTTP ${lD.status}/${dD.status}`);
+  const deltas = [await delta(admin, since), await delta(gestor, since)];
+  check('#26 deltas da equipe: OS-E com a chave, e OS-A2 com a chave e a nota nova',
     deltas.every(r => daLista(r.json, ID.E)?.trackingToken === trk('E'))
-      && deltas.slice(0, 2).every(r => daLista(r.json, ID.A2)?.trackingToken === trk('A2') && r.texto.includes('SENT-A5-DELTA')),
+      && deltas.every(r => daLista(r.json, ID.A2)?.trackingToken === trk('A2') && r.texto.includes('SENT-A5-DELTA')),
     deltas.map(r => `${r.json?.mode}`).join(','));
 
   const resposta = await acao(gestor, { id: ID.A2, acao: 'escrever', chave: chave('nota'), dados: { modo: 'interna', texto: 'SENT-A5-RESPOSTA' } });
@@ -442,20 +443,21 @@ async function main() {
       && a2Trocado?.minha === true && a2Trocado?.trackingToken === trk('A2'),
     chavesNoTexto(lTrocado.texto).join(', '));
 
-  // ── #19 (F1, FORA DESTA FATIA): Diretor por e-mail trocado ──────────────────────
-  // Registrado, não verificado como PASS — quando F1 entrar, vira `check` invertido.
-  const dz = await conta('diretor-z', 'Diretor', ['pql3']);
-  await postAuth('update', { idToken: dz.token, email: DALVO, returnSecureToken: true });
-  const dzTrocado = await login(DALVO).catch(() => null);
-  const lDz = dzTrocado ? await lista(dzTrocado) : { json: {} };
-  const viu = Boolean(daLista(lDz.json, ID.CD));
-  console.log(`LIMITAÇÃO  #19 (F1, fora desta fatia): Diretor que troca o e-mail do Auth para o de outro diretor designado ${viu ? 'VÊ' : 'NÃO vê'} a OS dele${viu ? ' — conhecido' : ' — F1 parece corrigido: transforme em check'}`);
-
-  await limpar();
-
   // #30 A CONTAGEM: emulador órfão ou caso que deixou de rodar não sai verde vazio.
   const feitas = results.length;
   check(`#30 a suíte fez as ${ESPERADO} verificações esperadas antes desta`, feitas === ESPERADO, `fez ${feitas}`);
+
+  // ── #19 (F1): Diretor por e-mail trocado — FECHADO PELA REMOÇÃO (04/12/2026) ──────
+  // Era LIMITAÇÃO registrada: o Diretor que trocava o e-mail do Auth para o de outro
+  // diretor designado via a OS dele. Sem o papel, nem a designação nem a conta valem.
+  const dz = await conta('diretor-z', 'Diretor', ['pql3']);
+  await postAuth('update', { idToken: dz.token, email: DALVO, returnSecureToken: true });
+  const dzTrocado = await login(DALVO).catch(() => null);
+  const lDz = dzTrocado ? await lista(dzTrocado) : { status: null, json: {} };
+  check('#19 Diretor com o e-mail do token trocado para o de outro designado → 403, sem a OS',
+    Boolean(dzTrocado) && lDz.status === 403 && !daLista(lDz.json, ID.CD), `HTTP ${lDz.status}`);
+
+  await limpar();
   const falhas = results.filter(r => !r.pass).length;
   console.log(`\n=== ${results.length - falhas}/${results.length} OK ===`);
   return falhas > 0 ? 1 : 0;

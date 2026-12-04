@@ -50,7 +50,7 @@ export function ConversaModal({ ticketId, onClose }: { ticketId: string; onClose
   const [aviso, setAviso] = useState('');
   const [erro, setErro] = useState('');
   const escrever = useEscrever();
-  // O Diretor não responde ao solicitante (decisão do dono, 03/12/2026); o servidor recusa.
+  // Só a equipe (Admin/Gestor) responde ao solicitante; o servidor recusa o resto.
   const podeResponderAoSolicitante = currentUser?.role === 'Admin' || currentUser?.role === 'Gestor';
   const modos = podeResponderAoSolicitante ? (['interna', 'publica'] as const) : (['interna'] as const);
 

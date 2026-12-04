@@ -2,8 +2,8 @@
 // ESPELHO de src/constants/statusFlow.ts: manter os dois em sincronia.
 //
 // Por design (igual ao front): Admin/Gestor têm transição livre na Inbox.
-// Decisões do Diretor passam exclusivamente pelos comandos transacionais
-// de api/approvals.js.
+// Nenhum outro papel troca etapa (o Diretor, que decidia por api/approvals.js,
+// saiu em 04/12/2026).
 
 export const TICKET_STATUS = {
   NEW: 'Nova OS',

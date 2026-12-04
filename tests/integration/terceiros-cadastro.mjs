@@ -16,8 +16,8 @@
  *     inclusive de terceiro antigo sem contact/tags/active.
  *   - tetos (R2): nome ≤ 120, e-mail ≤ 254 válido e sem CR/LF, contato ≤ 200, até 20
  *     tags de até 40, tag nova só da lista compartilhada (sem caixa e sem acento) → 400.
- *   - GET (R1): `vendors` vazio para o Usuario (e para papel desconhecido ou ausente);
- *     completo para Admin, Gestor e Diretor.
+ *   - GET (R1): `vendors` vazio para o Usuario; completo para Admin e Gestor. Papel
+ *     desconhecido, ausente ou o Diretor (aposentado em 04/12/2026) → 403 na autenticação.
  *   - "já era" (o que o doc guarda passa) só para tag IDÊNTICA à gravada: variante com
  *     marcas de acento não herda a exceção e cai no teto de 40. Repetidas (sem acento e
  *     sem caixa) são gravadas uma vez só, antes de contar as 20. E-mail com NEL/U+2028
@@ -293,8 +293,7 @@ check('12 cadastro de nome com 120 caracteres → id de até 120, e a edição p
 
 // ── 13. GET do diretório: `vendors` projetado por papel (R1, LGPD) ───────────────
 // O Usuario não tem tela que use terceiros (App.tsx: Hoje, Caixa e Terceiros fechadas a
-// ele): recebe `[]`. O Diretor abre Hoje (botão Cobrar usa `contact`) e a Caixa (chips
-// com `contact`, vínculo da OS antiga pelo `email`): recebe tudo, como o Gestor.
+// ele): recebe `[]`. O Diretor, que recebia tudo, foi aposentado em 04/12/2026: 403.
 const ler = token => chamar({ method: 'GET', token });
 const [gUsuario, gGestor, gDiretor] = [await ler(usuario), await ler(gestor), await ler(diretor)];
 const gessoNo = r => (r.json?.vendors || []).find(v => v.id === ID);
@@ -306,16 +305,11 @@ check('13 Gestor no GET → o terceiro com email, contact e tags',
   gGestor.status === 200 && gessoNo(gGestor)?.email === EMAIL_B && gessoNo(gGestor)?.contact === 'Seu Zé' &&
     gessoNo(gGestor)?.tags?.[0] === 'gesso',
   JSON.stringify(gessoNo(gGestor)));
-check('13 Diretor no GET → o terceiro com email, contact e tags (Cobrar e Caixa usam)',
-  gDiretor.status === 200 && gessoNo(gDiretor)?.email === EMAIL_B && gessoNo(gDiretor)?.contact === 'Seu Zé' &&
-    gessoNo(gDiretor)?.tags?.[0] === 'gesso',
-  JSON.stringify(gessoNo(gDiretor)));
-// Papel fora da lista ou sem papel: a regra é "só quem usa", então o padrão é vazio.
-for (const [rotulo, token] of [['papel desconhecido ("Fantasma")', fantasma], ['sem papel no cadastro', semPapel]]) {
-  const g = await ler(token);
-  check(`13 ${rotulo} no GET → 200 e vendors vazio`,
-    g.status === 200 && Array.isArray(g.json?.vendors) && g.json.vendors.length === 0 && !/gessosilva|Seu Zé/.test(g.raw),
-    `${g.status} vendors=${JSON.stringify(g.json?.vendors)?.slice(0, 120)}`);
+// Papel fora da lista, sem papel ou o aposentado: nem chega à regra — 403 na autenticação.
+for (const [rotulo, g] of [['Diretor (papel aposentado)', gDiretor], ['papel desconhecido ("Fantasma")', await ler(fantasma)], ['sem papel no cadastro', await ler(semPapel)]]) {
+  check(`13 ${rotulo} no GET → 403 "Papel sem acesso.", sem terceiro nenhum`,
+    g.status === 403 && g.json?.error === 'Papel sem acesso.' && !/gessosilva|Seu Zé/.test(g.raw),
+    `${g.status} ${g.raw?.slice(0, 120)}`);
 }
 
 // ── 14. Tetos no servidor (R2): 400 com mensagem e NADA gravado ───────────────────

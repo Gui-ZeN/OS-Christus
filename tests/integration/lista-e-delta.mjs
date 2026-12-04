@@ -20,6 +20,11 @@
  *   c) no banco inteiro do emulador, toda OS do delta está na lista, e toda OS da
  *      lista alterada depois de `since` está no delta.
  *
+ * 04/12/2026: o papel Diretor foi aposentado. Os perfis de Diretor (territorial e
+ * designado) e os de papel fora da lista ('Visitante', 'admin' minúsculo) deixaram de
+ * ter "teto": recebem 403 nas duas leituras, sem OS nenhuma. As OS com os campos antigos
+ * de designação ficam como dado morto, e o Gestor do território continua vendo-as.
+ *
  * Pré-requisitos: emulador (auth 9099 + firestore 8080) e `npm run dev:seed`.
  */
 process.env.FIRESTORE_EMULATOR_HOST ||= '127.0.0.1:8080';
@@ -180,30 +185,19 @@ const PERFIS = [
     email: 'gestor.e2e@test.local',
     espera: os('LXD01', 'LXD02', 'LXD03', 'LXD07', 'LXD09', 'LXD11', 'LXD13', 'LXD14'),
   },
-  {
-    nome: 'Diretor territorial (PQL3)',
-    email: 'diretor.e2e@test.local',
-    espera: os('LXD01', 'LXD02', 'LXD03', 'LXD09', 'LXD11', 'LXD13', 'LXD14'),
-  },
-  { nome: 'Diretor designado (sem território)', email: DESIGNADO_EMAIL, espera: os('LXD06', 'LXD10') },
   { nome: 'Usuario (PE)', email: 'usuario.pe@test.local', espera: os('LXD08') },
   // Sede que não existe no catálogo não vira a região inteira.
   { nome: 'Gestor com sede fantasma + região', email: 'gestor.fantasma.lxd@test.local', espera: [] },
   { nome: 'Gestor sem escopo', email: 'gestor.semescopo.lxd@test.local', espera: [] },
   { nome: 'Usuario sem escopo', email: 'usuario.semescopo.lxd@test.local', espera: [] },
-  // Papel fora da lista. Hoje ele cai no bloco territorial da regra (achado R2 do
-  // `seguranca`, no backlog) — por isso aqui só se afirma o TETO: nada fora do
-  // território, e 'admin' minúsculo nunca vira Admin.
-  {
-    nome: 'papel desconhecido (Visitante, PQL3)',
-    email: 'visitante.lxd@test.local',
-    dentroDe: os('LXD01', 'LXD02', 'LXD03', 'LXD07', 'LXD09', 'LXD11', 'LXD13', 'LXD14'),
-  },
-  {
-    nome: "papel 'admin' minúsculo (PQL3)",
-    email: 'admin.minusculo.lxd@test.local',
-    dentroDe: os('LXD01', 'LXD02', 'LXD03', 'LXD07', 'LXD09', 'LXD11', 'LXD13', 'LXD14'),
-  },
+];
+// Papel fora de Admin/Gestor/Usuario: 403 nas duas leituras (guarda de
+// `resolveAuthenticatedUser`, 04/12/2026). Antes caía no bloco territorial da regra.
+const RECUSADOS = [
+  { nome: 'Diretor territorial (PQL3, papel aposentado)', email: 'diretor.e2e@test.local' },
+  { nome: 'Diretor designado (sem território, papel aposentado)', email: DESIGNADO_EMAIL },
+  { nome: 'papel desconhecido (Visitante, PQL3)', email: 'visitante.lxd@test.local' },
+  { nome: "papel 'admin' minúsculo (PQL3)", email: 'admin.minusculo.lxd@test.local' },
 ];
 
 const SINCE = new Date('2000-01-01T00:00:00Z');
@@ -275,6 +269,18 @@ try {
       `${perfil.nome}: no banco inteiro, nenhuma OS só no delta nem só na lista`,
       soNoDelta.length === 0 && soNaLista.length === 0,
       `só no delta ${fmt(soNoDelta)}, só na lista ${fmt(soNaLista)}`
+    );
+  }
+
+  for (const perfil of RECUSADOS) {
+    const token = await login(perfil.email);
+    const lista = await chamar({}, token);
+    const delta = await chamar({ since: SINCE.toISOString() }, token);
+    check(
+      `${perfil.nome}: 403 "Papel sem acesso." na lista e no delta, sem OS`,
+      lista.status === 403 && delta.status === 403 && lista.json?.error === 'Papel sem acesso.'
+        && delta.json?.error === 'Papel sem acesso.' && !lista.json?.tickets && !delta.json?.tickets,
+      `lista ${lista.status} ${lista.json?.error}, delta ${delta.status}`
     );
   }
 

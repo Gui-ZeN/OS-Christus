@@ -364,14 +364,15 @@ describe('o que sai para quem não é da equipe', () => {
 });
 
 describe('a equipe recebe a OS inteira', () => {
-  it.each(['Admin', 'Gestor', 'Diretor'])('%s recebe o mesmo objeto, sentinelas e tudo', role => {
+  it.each(['Admin', 'Gestor'])('%s recebe o mesmo objeto, sentinelas e tudo', role => {
     for (const t of serializadas()) {
       expect(projetarOsParaPapel(t, { role, emailDoCadastro: 'dono@x.local' })).toBe(t);
     }
   });
 
   it('ehDaEquipe é exato: sem caixa trocada, sem espaço', () => {
-    expect(['Admin', 'Gestor', 'Diretor'].every(ehDaEquipe)).toBe(true);
-    expect(['admin', 'GESTOR', 'Diretor ', 'Usuario', 'Gestor de OS', '', null, undefined].some(ehDaEquipe)).toBe(false);
+    expect(['Admin', 'Gestor'].every(ehDaEquipe)).toBe(true);
+    // 'Diretor' foi aposentado em 04/12/2026: não é mais equipe.
+    expect(['Diretor', 'admin', 'GESTOR', 'Diretor ', 'Usuario', 'Gestor de OS', '', null, undefined].some(ehDaEquipe)).toBe(false);
   });
 });

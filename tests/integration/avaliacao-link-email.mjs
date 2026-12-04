@@ -150,7 +150,8 @@ check('o segundo envio usa o MESMO link', r.status === 200 && enviados.join('').
 // ── Diretor não gera o link
 enviados = [];
 r = await enviar(diretor, corpoMalicioso(OS.DIRETOR[0], OS.DIRETOR[1]));
-check('Diretor: o link não nasce', !(await ler(OS.DIRETOR[0])).avaliacaoToken, `HTTP ${r.status}`);
+// 04/12/2026: o papel foi aposentado — a recusa agora é na autenticação.
+check('Diretor (papel aposentado): 403 e o link não nasce', r.status === 403 && !(await ler(OS.DIRETOR[0])).avaliacaoToken, `HTTP ${r.status}`);
 check('Diretor: o e-mail (se sair) não leva link de avaliação nem de acompanhamento', !enviados.join('').includes('?avaliar=') && !enviados.join('').includes('?tracking='));
 
 // ── Gestor de outra região não envia

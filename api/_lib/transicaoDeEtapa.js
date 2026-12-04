@@ -59,7 +59,7 @@ export function aplicarTransicaoDeEtapa({
   outboxKey,
 }) {
   // Integridade do fluxo: rejeita status inexistente e transições fora
-  // do que o papel pode acionar (Admin/Gestor livres; Diretor restrito).
+  // do que o papel pode acionar (Admin/Gestor livres; nenhum outro papel troca).
   if (!isValidStatus(status)) {
     return { recusa: { invalidStatus: status } };
   }

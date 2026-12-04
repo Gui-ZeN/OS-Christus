@@ -65,41 +65,15 @@ function resolveTicketRegionIds(ticket, regions, sites) {
   return matches;
 }
 
-function isDirectorAssignedToTicket(user, ticket) {
-  if (user?.role !== 'Diretor') return false;
-  const directorIds = Array.isArray(ticket?.directorIds)
-    ? ticket.directorIds.map(value => String(value || '').trim()).filter(Boolean)
-    : [];
-  const directorEmails = Array.isArray(ticket?.directorEmails)
-    ? ticket.directorEmails.map(value => String(value || '').trim().toLowerCase()).filter(Boolean)
-    : [];
-  const userId = String(user?.id || '').trim();
-  const userEmail = String(user?.email || '').trim().toLowerCase();
-
-  return Boolean(
-    (userId && directorIds.includes(userId)) ||
-    (userEmail && directorEmails.includes(userEmail))
-  );
-}
-
 function canUserAccessTicket(user, ticket, regions, sites) {
   if (!user) return false;
   if (user.role === 'Admin') return true;
   // Gestor é escopado por território (regionIds/siteIds), igual ao perfil Usuario:
   // cai no bloco genérico abaixo. Fail-closed se não tiver escopo vinculado.
-  if (user.role === 'Diretor') {
-    const directorIds = Array.isArray(ticket?.directorIds) ? ticket.directorIds.map(value => String(value || '').trim()).filter(Boolean) : [];
-    const directorEmails = Array.isArray(ticket?.directorEmails)
-      ? ticket.directorEmails.map(value => String(value || '').trim().toLowerCase()).filter(Boolean)
-      : [];
-    // OS com diretores designados: somente eles têm acesso (mesmo fora do território).
-    if (directorIds.length > 0 || directorEmails.length > 0) {
-      if (isDirectorAssignedToTicket(user, ticket)) return true;
-      return false;
-    }
-    // OS sem diretor designado: cai no escopo territorial (regionIds/siteIds),
-    // tratada pelo bloco genérico abaixo. Fail-closed se o diretor não tiver escopo.
-  }
+  // ⚠️ Papel fora de Gestor/Usuario não cai no território (04/12/2026): antes, papel
+  // desconhecido era tratado como Usuario aqui. A guarda de `resolveAuthenticatedUser`
+  // já recusa; esta é a 2ª camada, para quem chamar a regra com um usuário de outra fonte.
+  if (user.role !== 'Gestor' && user.role !== 'Usuario') return false;
 
   const hasExplicitSiteScope = Array.isArray(user?.siteIds) && user.siteIds.some(value => String(value || '').trim());
   const siteIds = resolveUserSiteIds(user, sites);
@@ -167,12 +141,13 @@ function buildAllowedScope(user, regions, sites) {
  * que filtra o delta (`readTicketsChangedSince`).
  *
  * ⚠️ NÃO VOLTE A BUSCAR POR ESCOPO NO FIRESTORE (04/12/2026). Até aqui a lista
- * consultava `sede in [...]`, `region in [...]` e `directorEmails array-contains`
+ * consultava `sede in [...]`, `region in [...]` e o e-mail do diretor (array-contains)
  * com valores NORMALIZADOS do catálogo ('pql3'), e o Firestore compara exato: a OS
  * que guarda 'PQL3' — o código que `api/mail.js` grava — nunca casava. A regra
  * normaliza e libera, então o delta trazia a OS e a lista não: aparecia no painel
  * depois de mexida e sumia na reconciliação. Medido no emulador: Gestor, Diretor
- * territorial e Diretor designado perdiam OS (`tests/integration/lista-e-delta.mjs`).
+ * territorial e Diretor designado (papel aposentado em 04/12/2026) perdiam OS
+ * (`tests/integration/lista-e-delta.mjs`).
  * Uma busca por campo exato só concorda com uma regra que normaliza se toda grafia
  * possível estiver na busca, e isso não se garante.
  *
@@ -211,7 +186,6 @@ export {
   normalizeKey,
   resolveTicketSiteIds,
   resolveTicketRegionIds,
-  isDirectorAssignedToTicket,
   canUserAccessTicket,
   // Usado pela fila de triagem (api/mail.js) e testado contra `canUserAccessTicket`.
   buildAllowedScope,

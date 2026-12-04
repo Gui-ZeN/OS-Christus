@@ -47,10 +47,9 @@ function formatDate(value: unknown) {
 
 export function EmailHealthView({ embedded = false }: { embedded?: boolean }) {
   const { currentUser, refreshTickets } = useApp();
-  const canAccess = currentUser?.role === 'Admin' || currentUser?.role === 'Diretor';
+  const canAccess = currentUser?.role === 'Admin';
   // Reprocessar reescreve sede, thread e histórico de várias OS numa janela de até
-  // 60 dias: é operação administrativa. O Diretor continua vendo o diagnóstico da
-  // caixa, só não dispara a reescrita (o backend também recusa).
+  // 60 dias: é operação administrativa (o backend também recusa a quem não é Admin).
   const canReprocess = currentUser?.role === 'Admin';
   const [loading, setLoading] = useState(true);
   const [syncLoading, setSyncLoading] = useState(false);
@@ -138,7 +137,7 @@ export function EmailHealthView({ embedded = false }: { embedded?: boolean }) {
           <EmptyState
             icon={Mail}
             title="Acesso restrito"
-            description="O monitoramento de e-mail está disponível apenas para Diretor e Admin."
+            description="O monitoramento de e-mail está disponível apenas para Admin."
           />
         </div>
       </div>

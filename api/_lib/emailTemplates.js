@@ -104,12 +104,6 @@ export function getStageMeta(trigger, status) {
   if (token.includes('orcamento') || token.includes('cotacao')) {
     return { eyebrow: 'Comercial', label: 'Orçamentação' };
   }
-  if (token.includes('diretoria-solucao') || token.includes('diretoria solucao')) {
-    return { eyebrow: 'Diretoria', label: 'Avaliação da solução' };
-  }
-  if (token.includes('diretoria-aprovacao') || token.includes('diretoria aprovacao')) {
-    return { eyebrow: 'Diretoria', label: 'Aprovação da diretoria' };
-  }
   if (token.includes('aprovacao')) return { eyebrow: 'Governança', label: 'Em aprovação' };
   if (token.includes('preliminar')) return { eyebrow: 'Planejamento', label: 'Ações preliminares' };
   if (token.includes('execucao') || token.includes('andamento')) {

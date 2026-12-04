@@ -63,6 +63,10 @@ export function remetenteReconhecido({ fromEmail, ticket, threads = [], emailsDa
  * ativo: um funcionário do Colégio respondendo numa OS da Universidade trocaria a
  * cópia inteira, e as atualizações daquela OS passariam a ir para outro território —
  * por cima do escopo que o RBAC aplica em todo o resto. Quem não é dono só acrescenta.
+ *
+ * O e-mail do diretor da OS SAIU da lista de donos (04/12/2026, seguranca R3): era um
+ * campo que o Gestor gravava livre, e o recurso de Diretoria foi aposentado. O dado
+ * antigo na OS não dá mais dono a ninguém.
  */
 export function remetenteDonoDaOs({ fromEmail, ticket }) {
   const email = firstEmail(fromEmail);
@@ -71,7 +75,6 @@ export function remetenteDonoDaOs({ fromEmail, ticket }) {
     ...lista(ticket.requesterEmail),
     ...lista(ticket.requesterCcEmails),
     ...lista(ticket.ccEmail),
-    ...lista(ticket.directorEmails),
   ]);
   return donos.has(email);
 }

@@ -15,7 +15,8 @@ import { pendentesDeDesfecho } from './desfechoPendente.js';
  *   07h    -> gestora: o que está marcado hoje na operação dela, e o que já venceu
  *   11h30  -> gestora: o que ficou SEM CONFIRMAÇÃO (nunca um e-mail por item)
  *   16h30  -> gestora: idem, segunda passada
- *   fim    -> diretoria: faltas do dia e OS sem próxima ação
+ *   fim    -> Admin: faltas do dia e OS sem próxima ação (era a diretoria; o papel
+ *             Diretor saiu em 04/12/2026)
  *
  * ⚠️ "sem confirmação" NÃO é falta. Falta entra no histórico do fornecedor e
  * decide quem continua atendendo; sem confirmação é a sede que não respondeu. Os
@@ -104,7 +105,7 @@ export function resumoSemConfirmacao({ commitments = [], now = new Date() }) {
 }
 
 /**
- * Fim do dia — o que a diretoria precisa ver.
+ * Fim do dia — o que a diretoria precisa ver (quem recebe é o Admin; ver `mail.js`).
  *
  * "Cobranças feitas" conta só o que tem DESFECHO. Abrir o WhatsApp não é cobrar —
  * a tentativa sem desfecho ficaria contabilizando atuação que não houve, que é o

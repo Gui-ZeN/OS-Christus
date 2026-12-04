@@ -11,7 +11,7 @@ import {
  *
  * O teste de mutação apontou este módulo: 20,4% de score, 76 mutantes vivos. O
  * arquivo tem 281 linhas e o único teste unitário existente importava UMA função
- * (`isDirectorAssignedToTicket`). `canUserAccessTicket` — 47 linhas que decidem se
+ * (`isDirectorAssignedToTicket`, que saiu com o papel Diretor). `canUserAccessTicket` — 47 linhas que decidem se
  * uma pessoa enxerga uma OS — não tinha nenhum.
  *
  * É a regra que separa as ~16 sedes do Grupo Christus. Frouxa demais, a gestora de
@@ -123,47 +123,35 @@ describe('fail-closed: escopo que não resolve não vira acesso', () => {
   });
 });
 
-describe('Diretor', () => {
-  const diretor = { role: 'Diretor', id: 'dir-1', email: 'dir@px.example', regionIds: ['reg-aldeota'] };
+describe('papel aposentado ou desconhecido (Diretor saiu em 04/12/2026)', () => {
+  /**
+   * Até 04/12 o Diretor tinha ramo próprio (designação por `directorIds`/`directorEmails`)
+   * e papel desconhecido caía no território como se fosse Usuario. Agora só Admin, Gestor
+   * e Usuario chegam aqui (`resolveAuthenticatedUser` recusa o resto); esta é a 2ª camada.
+   */
+  it.each(['Diretor', 'diretor', 'Diretor ', 'Supervisor', 'admin', 'Gestor ', '', '__proto__', 'constructor'])(
+    '%j não vê nem OS do território dele',
+    role => {
+      expect(pode({ role, id: 'dir-1', email: 'dir@px.example', regionIds: ['reg-aldeota'] }, { siteId: 'sede-dl' })).toBe(false);
+    }
+  );
 
-  it('designado na OS, vê — mesmo fora do território dele', () => {
-    // A designação é mais forte que o território: foi pedido a ELE.
-    expect(pode(diretor, { siteId: 'sede-eq', directorIds: ['dir-1'] })).toBe(true);
+  it('nem a OS em que ainda está designado pelo campo antigo', () => {
+    const diretor = { role: 'Diretor', id: 'dir-1', email: 'dir@px.example', regionIds: [] };
+    expect(pode(diretor, { siteId: 'sede-eq', directorIds: ['dir-1'], directorEmails: ['dir@px.example'] })).toBe(false);
   });
 
-  it('designado por e-mail também vale', () => {
-    expect(pode(diretor, { siteId: 'sede-eq', directorEmails: ['dir@px.example'] })).toBe(true);
+  it('papel ausente ou fora de texto não vê', () => {
+    for (const role of [undefined, null, 1, ['Gestor'], {}]) {
+      expect(pode({ role, regionIds: ['reg-aldeota'] }, { siteId: 'sede-dl' })).toBe(false);
+    }
   });
 
-  it('e o e-mail casa sem depender de caixa', () => {
-    expect(pode(diretor, { siteId: 'sede-eq', directorEmails: ['DIR@PX.EXAMPLE'] })).toBe(true);
-  });
-
-  it('⚠️ OS COM outro diretor designado é FECHADA — mesmo no território dele', () => {
-    /**
-     * A regra menos óbvia do módulo, e a mais fácil de quebrar sem perceber: quando
-     * a OS tem diretores designados, só eles entram. O `return false` não cai no
-     * escopo territorial de propósito.
-     *
-     * Trocar esse `return false` por um `break` devolveria a OS ao diretor da
-     * região — e assuntos de diretoria são endereçados a uma pessoa.
-     */
-    expect(pode(diretor, { siteId: 'sede-dl', directorIds: ['outro-diretor'] })).toBe(false);
-  });
-
-  it('OS SEM diretor designado cai no território, como qualquer um', () => {
-    expect(pode(diretor, { siteId: 'sede-dl' })).toBe(true);
-    expect(pode(diretor, { siteId: 'sede-eq' })).toBe(false);
-  });
-
-  it('lista de diretores só com valores vazios conta como SEM diretor', () => {
-    // `['']` não designa ninguém; a OS não pode ficar invisível para todo mundo.
-    expect(pode(diretor, { siteId: 'sede-dl', directorIds: [''], directorEmails: ['  '] })).toBe(true);
-  });
-
-  it('diretor sem território e sem designação não vê', () => {
-    const semEscopo = { role: 'Diretor', id: 'dir-2', regionIds: [], siteIds: [] };
-    expect(pode(semEscopo, { siteId: 'sede-dl' })).toBe(false);
+  it('o campo antigo de designação não abre OS para Gestor nem Usuario', () => {
+    const gestora = { role: 'Gestor', id: 'g-1', email: 'g@px.example', siteIds: ['sede-dl'], regionIds: [] };
+    expect(pode(gestora, { siteId: 'sede-eq', directorIds: ['g-1'], directorEmails: ['g@px.example'] })).toBe(false);
+    const usuario = { ...gestora, role: 'Usuario' };
+    expect(pode(usuario, { siteId: 'sede-eq', directorIds: ['g-1'], directorEmails: ['g@px.example'] })).toBe(false);
   });
 });
 

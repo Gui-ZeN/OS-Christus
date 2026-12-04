@@ -284,90 +284,15 @@ function resolveConfiguredEmailProvider() {
   return 'gmail';
 }
 
-async function resolveFlowFallbackRecipients(db, trigger) {
-  const normalizedTrigger = String(trigger || '').trim().toUpperCase();
-  if (!normalizedTrigger.startsWith('EMAIL-DIRETORIA-')) return [];
-
-  const normalizeLabel = value =>
-    String(value || '')
-      .trim()
-      .toLowerCase()
-      .normalize('NFD')
-      .replace(/[\u0300-\u036f]/g, '');
-
-  const users = await getCachedUsers(db);
-  const userRecipients = users
-    .filter(user => {
-      const role = normalizeLabel(user.role);
-      const status = normalizeLabel(user.status || 'ativo');
-      const isDirectorRole = role === 'diretor' || role === 'director';
-      const isActive = user.active !== false && (status === '' || status === 'ativo' || status === 'active');
-      return isDirectorRole && isActive;
-    })
-    .map(user => firstEmail(user.email))
-    .filter(Boolean);
-
-  const templateKeys = ['EMAIL-DIRETORIA-SOLUCAO', 'EMAIL-DIRETORIA-APROVACAO'];
-  const templateRecipientBuckets = await Promise.all(
-    templateKeys.map(async key => {
-      const template = await resolveEmailTemplate(db, key);
-      return parseEmailList(template?.recipients || '');
-    })
-  );
-  const templateRecipients = templateRecipientBuckets.flat();
-
-  return [...new Set([...templateRecipients, ...userRecipients])];
-}
-
-// Os dois gatilhos que a tela do Diretor usa (ressalva B do seguranca).
-const GATILHOS_DO_DIRETOR = new Set(['EMAIL-DIRETORIA-SOLUCAO', 'EMAIL-DIRETORIA-APROVACAO']);
-
 /**
- * OS DIRETORES DA OS, lidos do SERVIDOR (F2.2a, seguranca M1b).
- *
- * Quando quem envia é o Diretor, o `toEmail`/`ccEmail` do corpo não valem: era por eles que
- * a mensagem "à Diretoria" podia ir para qualquer endereço. A mesma regra da tela
- * (`src/services/ticketEmail/destinatarios.ts`): e-mails designados na OS e diretores
- * designados por id, ativos pelas DUAS marcas (`active` e `status`).
+ * ⚠️ A MENSAGEM À DIRETORIA SAIU (04/12/2026, decisão do dono; seguranca R1). Os gatilhos
+ * `EMAIL-DIRETORIA-*` são recusados em `handleSend` antes de ler o modelo (há modelos
+ * gravados em produção, com destinatários). Saíram junto a rede "todos os diretores
+ * ativos", os diretores da OS, o resumo do diretor, a saudação própria e a thread
+ * `__director`. Teste: o prefixo depois de trim e maiúsculas.
  */
-async function diretoresDaOs(db, ticket) {
-  const porEmail = parseEmailList(Array.isArray(ticket?.directorEmails) ? ticket.directorEmails : []);
-  const ids = new Set(
-    (Array.isArray(ticket?.directorIds) ? ticket.directorIds : []).map(valor => String(valor || '').trim()).filter(Boolean)
-  );
-  if (ids.size === 0) return porEmail;
-  const semAcento = valor => String(valor || '').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-  const porId = (await getCachedUsers(db))
-    .filter(pessoa => ids.has(String(pessoa?.id || '').trim()))
-    .filter(pessoa => pessoa?.active !== false && ['ativo', 'active'].includes(semAcento(pessoa?.status || 'Ativo')))
-    .map(pessoa => firstEmail(pessoa?.email))
-    .filter(Boolean);
-  return [...new Set([...porEmail, ...porId])];
-}
-
-function normalizeDirectorGreeting(body) {
-  const text = String(body || '');
-  if (!text.trim()) return 'Olá,';
-
-  const lines = text.replace(/\r\n/g, '\n').split('\n');
-  const normalized = [];
-  let greetingFound = false;
-
-  for (const line of lines) {
-    const trimmed = String(line || '').trim();
-    if (/^Ol[áa]\b/i.test(trimmed)) {
-      if (greetingFound) continue;
-      normalized.push('Olá,');
-      greetingFound = true;
-      continue;
-    }
-    normalized.push(line);
-  }
-
-  const compacted = normalized.join('\n').replace(/\n{3,}/g, '\n\n').trim();
-  const withoutRepeatedGreeting = compacted.replace(/^(?:Ol[áa],?\s*){2,}/i, 'Olá,\n\n');
-  if (greetingFound) return withoutRepeatedGreeting;
-  return `Olá,\n\n${withoutRepeatedGreeting}`;
+function gatilhoAposentado(trigger) {
+  return String(trigger || '').trim().toUpperCase().startsWith('EMAIL-DIRETORIA');
 }
 
 
@@ -619,7 +544,7 @@ async function appendInboundMessageToTicketHistory(db, ticketId, message) {
         const user = userSnap.docs[0].data() || {};
         sender = String(user.name || sender);
         const role = String(user.role || '').trim();
-        if (role !== 'Admin' && role !== 'Diretor') {
+        if (role !== 'Admin') {
           sender = String(user.name || displayNameFromEmail(message.from) || 'Colaborador');
         }
       }
@@ -905,8 +830,8 @@ async function handleBounceNotice(db, message) {
 
 /**
  * O remetente já faz parte da OS? Ver `api/_lib/remetenteDaOs.js` — o número no
- * assunto deixou de ser credencial em 14/10/2026. `dono` (solicitante, cópias,
- * diretores) pode trocar a cópia da conversa; `reconhecido` só acrescenta.
+ * assunto deixou de ser credencial em 14/10/2026. `dono` (solicitante e cópias) pode
+ * trocar a cópia da conversa; `reconhecido` só acrescenta.
  */
 async function remetenteConheceAOs(db, ticketId, fromEmail) {
   const [ticketSnap, threadsSnap, usuarios] = await Promise.all([
@@ -1803,6 +1728,29 @@ async function handleSend(req, res) {
     const allowThreadRecipientFallback = body.allowThreadRecipientFallback !== false;
     const internalEmail = getInternalNotificationEmail();
 
+    // ⚠️ GATILHO DA DIRETORIA: RECUSADO ANTES DE TUDO (04/12/2026, seguranca R1). Antes da
+    // cópia interna (que responde 200 sem destinatário), da OS e do modelo — há modelos
+    // `EMAIL-DIRETORIA-*` gravados em produção com destinatários. Quem pede é conferido
+    // antes da recusa: o registro diz quem foi, e sem login é 401, não um registro anônimo.
+    if (gatilhoAposentado(trigger)) {
+      const quemPediu = automatedOutboxDelivery ? null : preauthenticatedUser || await requireAuthenticatedUser(req);
+      // Quem não envia por esta rota (Usuario) recebe o mesmo 403 do ramo de baixo, SEM
+      // registro: senão qualquer conta enchia a auditoria em loop (seguranca, revisão pós).
+      if (quemPediu && !['Admin', 'Gestor'].includes(quemPediu.role)) {
+        return sendJson(res, 403, { ok: false, error: 'Permissão insuficiente.' });
+      }
+      await writeAuditLog({
+        // O autor vem do CADASTRO: o e-mail do token a conta de senha troca sozinha (F1).
+        actor: quemPediu ? quemPediu.name || quemPediu.emailDoCadastro || 'painel' : 'sistema',
+        action: 'email.send.rejected',
+        entity: 'ticket',
+        entityId: String(body.ticketId || '').slice(0, 80) || null,
+        before: { motivo: 'gatilho-aposentado', trigger: String(trigger).slice(0, 80), papel: quemPediu?.role || null },
+        after: null,
+      }).catch(erro => console.error('[mail] falha ao registrar recusa', erro));
+      return sendJson(res, 400, { ok: false, codigo: 'gatilho-aposentado', error: 'Este tipo de e-mail não existe mais.' });
+    }
+
     if (internalCopy && !internalEmail) {
       return sendJson(res, 200, { ok: true, skipped: 'internal-copy-without-recipient' });
     }
@@ -1829,20 +1777,9 @@ async function handleSend(req, res) {
       // html do chamador e sai assinada pela caixa corporativa; exigia só login +
       // território, então um Usuario mandava qualquer e-mail para qualquer endereço em
       // nome da OS da sede dele (seguranca). Nenhuma tela do Usuario envia — a criação
-      // pelo formulário vai pelo caminho público acima. O Diretor envia (Diretoria).
-      if (user && !['Admin', 'Gestor', 'Diretor'].includes(user.role)) {
+      // pelo formulário vai pelo caminho público acima.
+      if (user && !['Admin', 'Gestor'].includes(user.role)) {
         return sendJson(res, 403, { ok: false, error: 'Permissão insuficiente.' });
-      }
-      // ⚠️ O DIRETOR SÓ ESCREVE PARA A DIRETORIA (F2.2a, seguranca M1b; decisão do dono 03/12).
-      // Esta rota aceita gatilho, corpo e destinatário do chamador, e o Diretor mandava
-      // EMAIL-NOVA-MENSAGEM ao solicitante — ou a qualquer endereço — pela caixa corporativa.
-      // A tela dele usa só EMAIL-DIRETORIA-SOLUCAO/-APROVACAO (e a cópia interna deles, o
-      // plano B de `sendToConfiguredFlowRecipients`). Outro gatilho, ou nenhum, é 403. Os
-      // destinatários dele vêm da OS (`diretoresDaOs`), não do corpo.
-      // Ressalva B do seguranca: os DOIS gatilhos que a tela usa, não o prefixo — um
-      // `EMAIL-DIRETORIA-QUALQUER` cairia no modelo padrão com o corpo do chamador.
-      if (user?.role === 'Diretor' && !GATILHOS_DO_DIRETOR.has(String(trigger || '').trim())) {
-        return sendJson(res, 403, { ok: false, error: 'Seu perfil só envia mensagem à Diretoria.' });
       }
       // Perfis não-Admin só disparam e-mail de OS dentro do seu escopo
       // territorial — evita usar o remetente corporativo como relay para OS de
@@ -1994,29 +1931,18 @@ async function handleSend(req, res) {
       storedTemplate?.subject ? renderTemplateString(storedTemplate.subject, variables) : subject
     );
     const triggerKey = String(trigger || '').trim();
-    const isDirectorTrigger = triggerKey.startsWith('EMAIL-DIRETORIA-');
     const templateBodyText = String(templateData.bodyText || '').trim();
     const forceBodyFromTemplateData =
-      isDirectorTrigger ||
       triggerKey === 'EMAIL-FINANCEIRO-PAGAMENTO' ||
       templateData.useBodyOnly === true;
     const isFinanceTrigger = triggerKey === 'EMAIL-FINANCEIRO-PAGAMENTO';
-    const shouldUseRequesterThread = !internalCopy && !isDirectorTrigger && !isFinanceTrigger;
+    const shouldUseRequesterThread = !internalCopy && !isFinanceTrigger;
     const shouldUseFinanceThread = !internalCopy && isFinanceTrigger;
-    const shouldUseManagedThread = shouldUseRequesterThread || isDirectorTrigger || shouldUseFinanceThread;
+    const shouldUseManagedThread = shouldUseRequesterThread || shouldUseFinanceThread;
     const requestedBodyOverride = forceBodyFromTemplateData ? templateBodyText : '';
-    const baseResolvedBody = requestedBodyOverride || repairMojibake(
+    const resolvedBody = requestedBodyOverride || repairMojibake(
       storedTemplate?.body ? renderTemplateString(storedTemplate.body, variables) : text
     );
-    const directorSummary = repairMojibake(String(templateData.directorSummary || '').trim());
-    const resolvedBody =
-      isDirectorTrigger && !requestedBodyOverride && directorSummary
-        ? (baseResolvedBody
-            ? baseResolvedBody.includes(directorSummary)
-              ? baseResolvedBody
-              : `${baseResolvedBody}\n\n${directorSummary}`
-            : directorSummary)
-        : baseResolvedBody;
     const resolvedTicket = variables.ticket && typeof variables.ticket === 'object' ? variables.ticket : {};
     const resolvedGuarantee = variables.guarantee && typeof variables.guarantee === 'object' ? variables.guarantee : {};
     const resolvedSubject = ticketId
@@ -2024,32 +1950,10 @@ async function handleSend(req, res) {
       : templateSubject;
 
 
-    const threadDocId = isDirectorTrigger ? `${ticketId}__director` : shouldUseFinanceThread ? `${ticketId}__finance` : ticketId;
+    const threadDocId = shouldUseFinanceThread ? `${ticketId}__finance` : ticketId;
     const threadRef = db.collection('emailThreads').doc(threadDocId);
     const threadSnap = await threadRef.get();
-    const baseThread = threadSnap.exists ? threadSnap.data() : null;
-    // Diretoria entra na MESMA conversa da OS: o e-mail ao diretor herda assunto, raiz
-    // (rootMessageId), References e gmailThreadId da thread do solicitante (doc
-    // `${ticketId}`) quando a thread do diretor ainda não tem contexto próprio. Assim
-    // o aviso cai na conversa da OS em vez de uma thread isolada.
-    // IMPORTANTE: CC e participantes continuam isolados neste doc `__director` (não
-    // herdamos `ccEmail`/`participants` da OS), e o envio ao solicitante lê o doc da OS
-    // — nunca este — então as cópias das duas audiências nunca se misturam (sem vazamento).
-    let thread = baseThread;
-    if (isDirectorTrigger && !baseThread?.rootMessageId && !baseThread?.lastMessageId) {
-      const osThreadSnap = await db.collection('emailThreads').doc(ticketId).get();
-      const osThread = osThreadSnap.exists ? osThreadSnap.data() : null;
-      if (osThread && (osThread.rootMessageId || osThread.lastMessageId)) {
-        thread = {
-          ...(baseThread || {}),
-          subject: baseThread?.subject || osThread.subject || null,
-          rootMessageId: osThread.rootMessageId || osThread.lastMessageId || null,
-          lastMessageId: osThread.lastMessageId || osThread.rootMessageId || null,
-          references: Array.isArray(osThread.references) ? osThread.references : [],
-          gmailThreadId: osThread.gmailThreadId || null,
-        };
-      }
-    }
+    const thread = threadSnap.exists ? threadSnap.data() : null;
     const ticketSnapForCopies = await db.collection('tickets').doc(ticketId).get();
     const ticketForCopies = ticketSnapForCopies.exists ? ticketSnapForCopies.data() || {} : {};
     const requesterThreadSubject = shouldUseRequesterThread
@@ -2057,48 +1961,30 @@ async function handleSend(req, res) {
       : '';
     const canonicalSubject =
       requesterThreadSubject ||
-      (isDirectorTrigger && String(thread?.subject || '').trim() ? repairMojibake(String(thread.subject)) : '') ||
       (shouldUseFinanceThread && String(thread?.subject || '').trim() ? repairMojibake(String(thread.subject)) : '') ||
       resolvedSubject;
 
-    // M1b: para o Diretor, os diretores da OS no lugar do `toEmail` do corpo.
-    const diretorEnvia = quemEnvia?.role === 'Diretor';
     const explicitRecipients = publicRecipientOverride !== null
       ? (publicRecipientOverride ? [publicRecipientOverride] : [])
-      : diretorEnvia
-        ? await diretoresDaOs(db, ticketForCopies)
-        : parseEmailList(toEmailInput);
+      : parseEmailList(toEmailInput);
     const templateRecipients = parseEmailList(storedTemplate?.recipients || '');
-    const flowFallbackRecipients = await resolveFlowFallbackRecipients(db, trigger);
     const threadRecipients = parseEmailList(thread?.toEmail || '');
-    const directorRecipientsMerged = [...new Set([...templateRecipients, ...flowFallbackRecipients])];
     const recipients = internalCopy
       ? (internalEmail ? [internalEmail] : [])
-      : diretorEnvia
-        // Diretores da OS + modelo. Nunca a rede "todos os diretores ativos" do fallback:
-        // a tela do Diretor também não a usa (`skipDirectorFallback`).
-        ? [...new Set([...explicitRecipients, ...templateRecipients])]
-        : explicitRecipients.length > 0
+      : explicitRecipients.length > 0
         ? explicitRecipients
-        : isDirectorTrigger
-          ? directorRecipientsMerged
-          : templateRecipients.length > 0
-            ? templateRecipients
-            : flowFallbackRecipients.length > 0
-              ? flowFallbackRecipients
-              : allowThreadRecipientFallback
-                ? threadRecipients
-                : [];
+        : templateRecipients.length > 0
+          ? templateRecipients
+          : allowThreadRecipientFallback
+            ? threadRecipients
+            : [];
     const toEmail = recipients.join(', ');
     const ticketCopyRecipients = Array.isArray(ticketForCopies.requesterCcEmails)
       ? ticketForCopies.requesterCcEmails
       : parseEmailList(ticketForCopies.requesterCcEmails || ticketForCopies.requesterCcEmail || '');
     const shouldUseConversationCopies =
       !internalCopy &&
-      !isDirectorTrigger &&
-      triggerKey !== 'EMAIL-FINANCEIRO-PAGAMENTO' &&
-      triggerKey !== 'EMAIL-DIRETORIA-SOLUCAO' &&
-      triggerKey !== 'EMAIL-DIRETORIA-APROVACAO';
+      triggerKey !== 'EMAIL-FINANCEIRO-PAGAMENTO';
     const overrideConversationCopies = body.overrideConversationCopies === true;
     const baseCcRecipients = shouldUseConversationCopies
       ? filterCopyRecipients(
@@ -2107,7 +1993,7 @@ async function handleSend(req, res) {
             : mergeEmailLists(body.ccEmail || body.cc || '', thread?.ccEmail || '', ticketCopyRecipients),
           recipients
         )
-      : filterCopyRecipients(diretorEnvia ? ticketForCopies.directorCcEmails : body.ccEmail || body.cc || '', recipients);
+      : filterCopyRecipients(body.ccEmail || body.cc || '', recipients);
     // CC fixo da caixa de recebimento: garante que a resposta do cliente (mesmo
     // "responder a todos") também chegue à caixa que o sistema vigia — cinto e
     // suspensório com o Reply-To. Só na conversa com o solicitante; adicionado
@@ -2160,11 +2046,7 @@ async function handleSend(req, res) {
     };
 
     const provider = providerForLog;
-    const skipDirectorGreeting = Boolean(templateData?.skipGreeting);
-    let personalizedBody = resolvedBody;
-    if (isDirectorTrigger && !internalCopy && !skipDirectorGreeting) {
-      personalizedBody = normalizeDirectorGreeting(resolvedBody);
-    }
+    const personalizedBody = resolvedBody;
     // `useBodyOnly` continua mandando de onde vem o TEXTO (acima, em
     // forceBodyFromTemplateData). O que saiu daqui foi o segundo efeito, que
     // ninguém tinha pedido: o HTML da nova mensagem escapava do template e ia sem
@@ -2294,7 +2176,7 @@ async function handleSend(req, res) {
       await threadRef.set(
         {
           ticketId,
-          threadScope: isDirectorTrigger ? 'director' : shouldUseFinanceThread ? 'finance' : 'requester',
+          threadScope: shouldUseFinanceThread ? 'finance' : 'requester',
           subject: canonicalSubject,
           toEmail,
           ...(ccEmail ? { ccEmail } : {}),
@@ -2374,6 +2256,13 @@ async function handleSend(req, res) {
       await markEmailOutboxFailed(outboxRefForDelivery, outboxLeaseToken, error).catch(markError => {
         console.error('[mail] falha ao registrar erro da outbox', markError);
       });
+    }
+    // ⚠️ RECUSA DE LOGIN OU DE PAPEL SAI COM O STATUS DELA (04/12/2026). Este catch
+    // transformava tudo em 400 e gravava um evento de "falha de envio" na OS: com a guarda
+    // de papel em `resolveAuthenticatedUser`, o Diretor (papel aposentado) recebia 400 em
+    // vez do 403 "Papel sem acesso." que a tela lê, e deixava rastro de envio que não houve.
+    if (error instanceof HttpError && (error.statusCode === 401 || error.statusCode === 403)) {
+      return sendError(res, error);
     }
     await logEmailEvent({
       type: 'outbound',
@@ -2793,7 +2682,7 @@ async function handleHealth(req, res) {
       return sendJson(res, 405, { ok: false, error: 'Método não permitido.' });
     }
 
-    await requireUserWithRoles(req, ['Admin', 'Diretor']);
+    await requireUserWithRoles(req, ['Admin']);
 
     const db = getAdminDb();
     const since = new Date(Date.now() - 24 * 60 * 60 * 1000);
@@ -3690,9 +3579,10 @@ async function handleResumoDaOperacao(req, res) {
       ...d.data(),
     }));
 
-    // O fim do dia é da diretoria; os outros dois são de quem toca a operação.
+    // O fim do dia vai só ao Admin (era Diretor + Admin; o Diretor saiu em 04/12/2026);
+    // os outros dois são de quem toca a operação.
     const destinatarios = todos.filter(u =>
-      tipo === 'fim-do-dia' ? u.role === 'Diretor' || u.role === 'Admin' : u.role === 'Gestor' || u.role === 'Admin'
+      tipo === 'fim-do-dia' ? u.role === 'Admin' : u.role === 'Gestor' || u.role === 'Admin'
     );
 
     const modoAtual = lerConfiguracao(process.env);
@@ -4369,8 +4259,7 @@ async function handleReprocessInbound(req, res) {
 
     // SÓ Admin: reprocessar reescreve sede, thread e histórico de VÁRIOS tickets
     // numa janela de até 60 dias. Gestor e Diretor tinham acesso, o que contraria
-    // a segregação adotada no resto do sistema (a tela continua visível para o
-    // Diretor; o botão é que sai — ver EmailHealthView).
+    // a segregação adotada no resto do sistema.
     const actingUser = await requireUserWithRoles(req, ['Admin']);
     const body = await readJsonBody(req);
     const daysRaw = Number(body?.days || 30);
@@ -4428,8 +4317,9 @@ async function handleReprocessInbound(req, res) {
 //
 // ⚠️ E MAIS DUAS TRAVAS (F2.2a, seguranca M2). Estar na pasta da OS não bastava:
 //  - o PAPEL de quem envia tem de ler aquela pasta (`canRoleReadAttachmentPath`, a mesma
-//    matriz do download) — senão o Diretor recebia por e-mail o comprovante de pagamento
-//    que o download recusa;
+//    matriz do download) — senão o Diretor (papel aposentado em 04/12/2026) recebia por
+//    e-mail o comprovante de pagamento que o download recusa. Sem quem envie (o cron, o
+//    formulário público) não há papel a conferir: o caminho e a referência seguram;
 //  - o arquivo tem de estar GRAVADO na OS (documento, compras ou histórico — a mesma busca
 //    do download). Um arquivo subido e nunca registrado não sai anexado.
 // O que falhar sai do e-mail, e fica registrado (`email.anexo.descartado`).
@@ -4462,7 +4352,7 @@ async function resolveOutboundAttachments(attachments, ticketId, { papel = null,
       console.error('[mail] anexo de saída recusado: path fora do escopo da OS', { ticketId, path });
       continue;
     }
-    if (!canRoleReadAttachmentPath(papel, path)) {
+    if (papel !== null && !canRoleReadAttachmentPath(papel, path)) {
       await descartar(path, 'papel');
       continue;
     }

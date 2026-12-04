@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { getApps, initializeApp } from 'firebase-admin/app';
+import { getAuth } from 'firebase-admin/auth';
 import { getFirestore } from 'firebase-admin/firestore';
 import { loginWithPassword } from './e2e/login';
 
@@ -16,6 +17,8 @@ import { loginWithPassword } from './e2e/login';
  * o que importa é a tela desta pessoa estar com a OS de ANTES. O teste confere o DOCUMENTO.
  */
 const adminEmail = process.env.E2E_LOGIN_EMAIL || 'admin@test.local';
+// O cadastro do seed com papel 'Diretor', que foi aposentado em 04/12/2026: serve para
+// provar que o papel antigo não entra e recebe uma mensagem legível.
 const directorEmail = process.env.E2E_DIRECTOR_EMAIL || 'diretor.e2e@test.local';
 const password = process.env.E2E_LOGIN_PASSWORD || 'Test@123456';
 
@@ -35,9 +38,12 @@ function db() {
   if (!process.env.FIRESTORE_EMULATOR_HOST) {
     throw new Error('FIRESTORE_EMULATOR_HOST é obrigatório: o teste confere o documento da OS.');
   }
+  return getFirestore(appDoTeste());
+}
+
+function appDoTeste() {
   const nome = 'serv3-e2e-escrever';
-  const app = getApps().find(a => a.name === nome) || initializeApp({ projectId: process.env.GCLOUD_PROJECT || 'os-christus' }, nome);
-  return getFirestore(app);
+  return getApps().find(a => a.name === nome) || initializeApp({ projectId: process.env.GCLOUD_PROJECT || 'os-christus' }, nome);
 }
 
 const lerOs = async () => (await db().collection('tickets').doc(OS_ID).get()).data() || {};
@@ -84,8 +90,12 @@ test.describe('escrever na OS pela ação do servidor', () => {
       macroServiceName: null,
       serviceCatalogId: null,
       serviceCatalogName: null,
+      // ⚠️ Dado MORTO de propósito: OS antigas guardam os campos da Diretoria, o servidor
+      // ainda os entrega, e o PATCH responde 409 à mera presença da chave. A tela não pode
+      // devolvê-los em nenhum payload.
       directorIds: ['user-director-e2e'],
-      directorEmails: [directorEmail],
+      directorEmails: ['diretor.antigo@test.local'],
+      directorCcEmails: ['cc.diretoria@test.local'],
       attachments: [],
       waterIssue: false,
       time: agora,
@@ -194,17 +204,90 @@ test.describe('escrever na OS pela ação do servidor', () => {
     expect((await lerOs()).priority).toBe('Urgente');
   });
 
-  test('o Diretor escreve nota e à Diretoria, mas não responde ao solicitante', async ({ page }) => {
-    await abrirOs(page, directorEmail);
+  const CHAVES_DA_DIRETORIA = ['directorIds', 'directorEmails', 'directorCcEmails'];
 
-    await expect(page.getByRole('button', { name: 'Mensagem à Diretoria' })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Mensagem aos Interessados' })).toHaveCount(0);
+  test('OS antiga com campos da Diretoria: a Caixa não oferece o modo nem o seletor, e o painel salva sem as chaves', async ({ page }) => {
+    const { patches } = gravarPedidos(page);
+    await abrirOs(page, adminEmail);
 
-    // A nota interna continua dele.
-    const nota = `nota do diretor ${Date.now()}`;
-    await campoDaNota(page).fill(nota);
-    await page.getByRole('button', { name: 'Salvar Nota' }).click();
-    await expect.poll(async () => JSON.stringify((await lerOs()).history || []), { timeout: 15000 }).toContain(nota);
+    await expect(page.getByRole('button', { name: 'Mensagem à Diretoria' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Mensagem aos Interessados' })).toBeVisible();
+
+    await page.getByRole('button', { name: 'Atualizar OS' }).click();
+    await expect(page.getByText('Diretores envolvidos')).toHaveCount(0);
+    await page.locator('select:has(option:text("Selecione a urgência..."))').selectOption('Urgente');
+    await page.getByRole('button', { name: 'Salvar painel' }).first().click();
+
+    await expect(page.getByText('Painel da OS atualizado.')).toBeVisible({ timeout: 10000 });
+    expect((await lerOs()).priority).toBe('Urgente');
+    expect(patches.length).toBeGreaterThan(0);
+    for (const pedido of patches) {
+      for (const chave of CHAVES_DA_DIRETORIA) expect(pedido.updates || {}).not.toHaveProperty(chave);
+    }
+  });
+
+  /**
+   * ⚠️ O "Aceitar OS" mandava `directorIds`/`directorEmails` SEMPRE, mesmo vazios. Com o
+   * servidor recusando a chave (409 `campo-aposentado`), aceitar qualquer OS falharia.
+   */
+  test('aceitar uma OS antiga com campos da Diretoria não manda as chaves', async ({ page }) => {
+    await db().collection('tickets').doc(OS_ID).update({ status: 'Nova OS', priority: '', assignedTeam: 'Terceiro' });
+    const { patches } = gravarPedidos(page);
+    await abrirOs(page, adminEmail);
+
+    const aceitar = page.getByRole('button', { name: 'Aceitar OS' });
+    // Painel recolhido: o Aceitar fica à vista, mas a urgência só aparece depois de expandir.
+    const definir = page.getByRole('button', { name: 'Definir equipe, urgência e classificação' });
+    if (await definir.isVisible()) await definir.click();
+    await page.locator('select:has(option:text("Selecione a urgência..."))').selectOption('Urgente');
+    await aceitar.click();
+
+    await expect.poll(async () => (await lerOs()).status, { timeout: 15000 }).toBe('Aguardando Parecer Técnico');
+    expect(patches.length).toBeGreaterThan(0);
+    for (const pedido of patches) {
+      for (const chave of CHAVES_DA_DIRETORIA) expect(pedido.updates || {}).not.toHaveProperty(chave);
+    }
+  });
+
+  /**
+   * ⚠️ A mensagem dependia da ORDEM de chegada de duas chamadas concorrentes a /api/users
+   * (a do `login()` e a do efeito do e-mail): numa ordem ela sumia e a pessoa via só o
+   * formulário vazio (auditor, 04/12: 0 de 12). Por isso o Diretor tenta várias vezes.
+   */
+  test('login recusado (papel Diretor, sem cadastro, inativo): a mensagem aparece e ninguém entra', async ({ page }) => {
+    const auth = getAuth(appDoTeste());
+    const sufixo = Date.now();
+    const semCadastro = `sem.cadastro.${sufixo}@test.local`;
+    const inativo = `inativo.${sufixo}@test.local`;
+    const contas = [
+      await auth.createUser({ email: semCadastro, password, emailVerified: true }),
+      await auth.createUser({ email: inativo, password, emailVerified: true }),
+    ];
+    const docInativo = db().collection('users').doc(`user-inativo-${sufixo}`);
+    await docInativo.set({ name: 'Inativo E2E', email: inativo, authUid: contas[1].uid, role: 'Usuario', status: 'Inativo', active: false, regionIds: [], siteIds: [] });
+
+    const tentar = async (email: string, esperado: RegExp) => {
+      await page.goto('/');
+      await page.getByLabel('E-mail institucional').fill(email);
+      await page.getByLabel('Senha').fill(password);
+      await page.getByRole('button', { name: /acessar o sistema/i }).click();
+      await expect(page.getByText(esperado), email).toBeVisible({ timeout: 20000 });
+      await expect(page.getByTitle('Sair', { exact: true })).toHaveCount(0);
+      // A sessão do Firebase morreu de fato: viva, o reload voltaria ao carregador e à recusa.
+      await page.reload();
+      await expect(page.getByLabel('E-mail institucional')).toBeVisible({ timeout: 20000 });
+      await expect(page.getByText(esperado)).toHaveCount(0);
+      await expect(page.getByTitle('Sair', { exact: true })).toHaveCount(0);
+    };
+
+    try {
+      for (let i = 0; i < 4; i += 1) await tentar(directorEmail, /papel do seu cadastro não existe mais/i);
+      await tentar(semCadastro, /sem cadastro no diretório/i);
+      await tentar(inativo, /inativo/i);
+    } finally {
+      await docInativo.delete();
+      await Promise.all(contas.map(c => auth.deleteUser(c.uid)));
+    }
   });
 
   /**

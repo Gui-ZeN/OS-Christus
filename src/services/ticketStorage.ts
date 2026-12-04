@@ -31,7 +31,7 @@ interface AttachmentUploadOptions {
   measurementId?: string;
   roundKey?: string;
   quoteId?: string;
-  channel?: 'internal' | 'public' | 'director';
+  channel?: 'internal' | 'public';
 }
 
 type ApiAttachment = Omit<TicketAttachment, 'uploadedAt'> & { uploadedAt?: string | null };
@@ -97,7 +97,7 @@ export async function uploadContractAttachment(ticketId: string, file: File): Pr
 
 export async function uploadMessageAttachment(
   ticketId: string,
-  channel: 'internal' | 'public' | 'director',
+  channel: 'internal' | 'public',
   file: File
 ): Promise<TicketAttachment> {
   // Foto da conversa é reduzida antes de subir (`reduzirFoto`); o resto vai como está.

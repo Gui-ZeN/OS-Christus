@@ -255,9 +255,13 @@ async function ensureStoragePlaceholders(storage, bucketName) {
   }
 }
 
+// ⚠️ A MESMA REGRA DE `api/users.js` (04/12/2026, seguranca R5). Aqui o Diretor e o
+// "Supervisor" ganhavam o claim `gestor` e o Gestor de verdade ficava com `user`: o
+// cadastro dizia uma coisa e o token outra. Medir as contas já criadas:
+// `scripts/infra/medir-papeis-e-claims.mjs`.
 function mapRoleToClaim(role) {
   if (role === 'Admin') return 'admin';
-  if (role === 'Diretor' || role === 'Supervisor') return 'gestor';
+  if (role === 'Gestor') return 'gestor';
   return 'user';
 }
 

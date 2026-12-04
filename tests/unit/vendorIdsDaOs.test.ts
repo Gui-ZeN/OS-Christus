@@ -100,7 +100,6 @@ describe('vendorIds NÃO é campo de acesso', () => {
 
   it.each([
     { id: 'usuario-1', email: 'u@x.teste', role: 'Usuario', siteIds: ['sede-dl'], regionIds: [] },
-    { id: 'diretor-1', email: 'd@x.teste', role: 'Diretor', siteIds: ['sede-dl'], regionIds: [] },
     { id: 'gestor-1', email: 'g@x.teste', role: 'Gestor', siteIds: [], regionIds: ['reg-aldeota'] },
     // Sem escopo nenhum: fail-closed continua fail-closed com o id dele na OS.
     { id: 'usuario-2', email: 'u2@x.teste', role: 'Usuario', siteIds: [], regionIds: [] },
@@ -116,7 +115,7 @@ describe('vendorIds NÃO é campo de acesso', () => {
 });
 
 describe('projeção por papel — mesmo critério de assignedEmail', () => {
-  it.each(['Admin', 'Gestor', 'Diretor'])('%s recebe vendorIds e assignedEmail', role => {
+  it.each(['Admin', 'Gestor'])('%s recebe vendorIds e assignedEmail', role => {
     const os = projetarOsParaPapel({ id: 'OS-1', assignedEmail: 'a@x.teste', vendorIds: ['gesso-silva'] }, { role });
     expect(os.vendorIds).toEqual(['gesso-silva']);
     expect(os.assignedEmail).toBe('a@x.teste');
