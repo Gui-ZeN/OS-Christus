@@ -12,6 +12,7 @@ const SITES = [
   { id: 'psul', code: 'PSUL', name: 'PSUL' },
   { id: 'sul1', code: 'SUL1', name: 'SUL1' },
   { id: 'sul2', code: 'SUL2', name: 'SUL2' },
+  { id: 'sul3', code: 'SUL3', name: 'SUL3' },
   { id: 'dt', code: 'DT', name: 'DT' },
   { id: 'dt2', code: 'DT2', name: 'DT2' },
   { id: 'pjf', code: 'PJF', name: 'PJF' },
@@ -31,6 +32,37 @@ describe('matchSiteCode — casamento exato / apertado', () => {
     expect(code('PQL 3')).toBe('PQL3');
     expect(code('PQL03')).toBe('PQL3');
     expect(code('D.L')).toBe('DL');
+  });
+});
+
+// Dez/2026: o pessoal passou a escrever as sedes em romano e esses e-mails caíam na fila
+// "sem sede" (antes: null para todos os romanos abaixo).
+describe('matchSiteCode — número romano no fim', () => {
+  it.each([
+    ['SUL I', 'SUL1'],
+    ['SUL II', 'SUL2'],
+    ['SUL III', 'SUL3'],
+    ['Sul-II', 'SUL2'],
+    ['sul  iii', 'SUL3'],
+    ['PQL II', 'PQL2'],
+    ['PQL III', 'PQL3'],
+    ['DT II', 'DT2'],
+    ['DT I', 'DT'],
+  ])('%s → %s', (input, expected) => {
+    expect(code(input)).toBe(expected);
+  });
+  it('romano sem sede correspondente não inventa sede', () => {
+    expect(code('SUL IV')).toBeNull();
+  });
+  it('código feito de letras romanas não vira número', () => {
+    expect(code('DL')).toBe('DL');
+    expect(code('CVU')).toBe('ALD');
+    expect(tightKey('DL')).toBe('dl');
+    expect(tightKey('D L')).toBe('dl');
+    expect(tightKey('CIV')).toBe('civ');
+  });
+  it('colado não é convertido (SULII seria ambíguo)', () => {
+    expect(tightKey('SULII')).toBe('sulii');
   });
 });
 

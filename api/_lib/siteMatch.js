@@ -20,11 +20,19 @@ export const SITE_ALIASES = {
   pql23: 'PQL3',
 };
 
+// Número romano de I a X como ÚLTIMA palavra, separada das letras ("SUL II", "PQL-III").
+// ⚠️ Só separado: colado ("SULII") ficaria ambíguo, e um código inteiro como "DL" ou
+// "CVU" é feito de letras que também são romanas (D, L, C, V) e não pode virar número.
+const ROMANO_FINAL = /^(.*[a-z])[^a-z0-9]+(i{1,3}|iv|vi{0,3}|ix|x)$/;
+const VALOR_ROMANO = { i: 1, ii: 2, iii: 3, iv: 4, v: 5, vi: 6, vii: 7, viii: 8, ix: 9, x: 10 };
+
 // Casamento "apertado": remove tudo que não é letra/dígito e zera leading zeros
 // nos grupos numéricos, para que "PQL 3", "PQL03", "PQL 03" e "D.L" casem com os
-// códigos canônicos "PQL3" e "DL" do catálogo.
+// códigos canônicos "PQL3" e "DL" do catálogo. "SUL II" vira "sul2" (dez/2026: o
+// pessoal passou a numerar as sedes em romano e os e-mails caíam na fila sem sede).
 export function tightKey(value) {
   return normalizeKey(value)
+    .replace(ROMANO_FINAL, (_, antes, romano) => `${antes}${VALOR_ROMANO[romano]}`)
     .replace(/[^a-z0-9]/g, '')
     .replace(/\d+/g, match => String(Number(match)));
 }

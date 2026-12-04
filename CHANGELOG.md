@@ -3,6 +3,19 @@
 Registro consolidado das mudanças. O histórico granular (com o "porquê") está
 nas mensagens de commit; este arquivo agrupa por tema para leitura rápida.
 
+## 2026-12-04 (sede em número romano no assunto do e-mail)
+
+- O pessoal passou a escrever `[SUL I]`, `[SUL II]`, `[SUL III]` no assunto. O casamento
+  da sede (`api/_lib/siteMatch.js`) entendia "SUL 2" mas não "SUL II": esses e-mails não
+  viravam OS e caíam na fila "sem sede". Agora `tightKey` converte um romano de I a X que
+  seja a ÚLTIMA palavra, separada das letras ("SUL II", "Sul-II", "PQL III" → sul2, pql3).
+  ⚠️ Colado ("SULII") não converte, e códigos feitos de letras romanas (DL, CVU) não viram
+  número. Assunto sem colchete/parêntese continua sem sede, como antes.
+- Testes: 12 casos novos em `tests/unit/siteMatch.test.ts`; sem a correção, 8 deles falham.
+- Verificado: vitest 1790. Até o deploy, o Admin pode pôr "SUL I", "SUL II", "SUL III" como
+  apelidos das sedes em Configurações › Território (já funciona sem código novo). Os e-mails
+  que já caíram na fila precisam ser resolvidos por lá.
+
 ## 2026-12-04 (o papel Diretor e a mensagem à Diretoria saem)
 
 - Medido em produção (04/12, `medir-uso-do-diretor`, rodado pelo dono): 33 cadastros,
