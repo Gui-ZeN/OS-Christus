@@ -1,6 +1,7 @@
 import { requireAuthenticatedUser, requireOperationalManager, requireUserWithRoles , resolveActor } from './_lib/authz.js';
 import { slugify, repairMojibake, normalizeKey } from './_lib/text.js';
 import { matchSiteCode, tightKey } from './_lib/siteMatch.js';
+import { buildAllowedScope } from './_lib/ticketAccess.js';
 import { writeAuditLog } from './_lib/auditLogs.js';
 import { getAdminDb } from './_lib/firebaseAdmin.js';
 import { HttpError, readJsonBody, sendJson } from './_lib/http.js';
@@ -809,7 +810,14 @@ export default async function handler(req, res) {
         });
       }
 
-      return sendJson(res, 200, { ok: true, ...catalog });
+      // As sedes do território de quem pede (04/12/2026): a Caixa lista no filtro também
+      // as sedes do escopo que ainda não têm OS — antes, sede recém-criada não aparecia
+      // para o Gestor. Calculado pela MESMA função que decide quais OS ele lê, para o
+      // filtro nunca oferecer sede de fora. O Admin vê tudo e não precisa.
+      const sedesDoEscopo = user.role === 'Admin'
+        ? undefined
+        : buildAllowedScope(user, catalog.regions, catalog.sites).allowedSiteIds;
+      return sendJson(res, 200, { ok: true, ...catalog, ...(sedesDoEscopo ? { sedesDoEscopo } : {}) });
     }
 
     if (req.method === 'POST') {

@@ -38,6 +38,10 @@ import { DirectoryVendor, fetchDirectory, upsertVendor } from '../services/direc
 import { mensagemDeErro } from '../utils/errorMessage';
 type SettingsSection = 'access' | 'territory' | 'catalog' | 'templates' | 'priorities' | 'integrations';
 
+// O Gestor vê o catálogo técnico e, desde 04/12/2026, o território (cria sede e região;
+// editar e excluir seguem só do Admin — o servidor recusa).
+const SECOES_DO_GESTOR: SettingsSection[] = ['catalog', 'territory'];
+
 const DEFAULT_TEMPLATE: EmailTemplateSettings = {
   trigger: 'EMAIL-NOVA-OS',
   subject: '{{ticket.id}} - {{ticket.subject}}',
@@ -417,7 +421,7 @@ export function SettingsView() {
   } | null>(null);
 
   useEffect(() => {
-    if (isGestor && section !== 'catalog') {
+    if (isGestor && !SECOES_DO_GESTOR.includes(section)) {
       setSection('catalog');
     }
   }, [isGestor, section]);
@@ -978,7 +982,7 @@ export function SettingsView() {
       ]
     : [];
   const visibleSections = (Object.entries(SECTION_META) as Array<[SettingsSection, (typeof SECTION_META)[SettingsSection]]>)
-    .filter(([key]) => !isGestor || key === 'catalog');
+    .filter(([key]) => !isGestor || SECOES_DO_GESTOR.includes(key as SettingsSection));
   const sectionMeta = SECTION_META[section];
 
   return (

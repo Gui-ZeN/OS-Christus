@@ -182,6 +182,8 @@ export function InboxView() {
   const [quickPanelExpanded, setQuickPanelExpanded] = useState(true);
   const [catalogRegions, setCatalogRegions] = useState<CatalogRegion[]>([]);
   const [catalogSites, setCatalogSites] = useState<CatalogSite[]>([]);
+  // Ids das sedes do território de quem está logado (o servidor calcula; null = Admin).
+  const [sedesDoEscopo, setSedesDoEscopo] = useState<string[] | null>(null);
   const [catalogMacroServices, setCatalogMacroServices] = useState<CatalogMacroService[]>([]);
   const [serviceCatalog, setServiceCatalog] = useState<CatalogServiceItem[]>([]);
   const [newMacroServiceName, setNewMacroServiceName] = useState('');
@@ -555,6 +557,7 @@ export function InboxView() {
         if (!cancelled) {
           setCatalogRegions(catalog.regions);
           setCatalogSites(catalog.sites);
+          setSedesDoEscopo(catalog.sedesDoEscopo);
           setCatalogMacroServices(catalog.macroServices);
           setServiceCatalog(catalog.serviceCatalog);
         }
@@ -1555,14 +1558,15 @@ export function InboxView() {
 
   const siteFilterOptions = useMemo(() => {
     const ticketOptions = tickets.map(ticket => getTicketSiteLabel(ticket, catalogSites));
-    // Admin vê todas as sedes do catálogo. Demais perfis (ex.: Gestor de uma
-    // região) só veem as sedes que aparecem nos seus tickets — já escopados pelo
-    // backend —, então o dropdown não lista sedes de outras regiões.
+    // Admin vê todas as sedes do catálogo. Demais perfis (ex.: Gestor de uma região)
+    // veem as sedes do SEU território, com ou sem OS (04/12/2026): antes só as que
+    // apareciam nos tickets, e a sede recém-criada não entrava no filtro. O território
+    // vem do servidor (`sedesDoEscopo`), pela mesma regra que decide quais OS ele lê.
     const catalogOptions = currentUser?.role === 'Admin'
       ? catalogSites.map(site => site.code || site.name)
-      : [];
+      : catalogSites.filter(site => sedesDoEscopo?.includes(site.id)).map(site => site.code || site.name);
     return [...new Set([...catalogOptions, ...ticketOptions].filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
-  }, [catalogSites, tickets, currentUser?.role]);
+  }, [catalogSites, sedesDoEscopo, tickets, currentUser?.role]);
 
   // budgetHistory (cálculo O(n×m) sobre TODOS os tickets) só é exibido no modal
   // de cotações. Fora dele, passa lista vazia para não recalcular a cada

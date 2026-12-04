@@ -3,6 +3,18 @@
 Registro consolidado das mudanças. O histórico granular (com o "porquê") está
 nas mensagens de commit; este arquivo agrupa por tema para leitura rápida.
 
+## 2026-12-04 (Gestor vê a aba de território e as sedes do escopo no filtro)
+
+- A aba "Sedes e Regiões" de Configurações passa a aparecer para o Gestor — o commit
+  anterior liberou o servidor, mas a tela só mostrava "Catálogo Técnico" para ele.
+- Caixa de Entrada e Gestão: o filtro "Sede" do Gestor (e demais perfis fora do Admin) lista as
+  sedes do território dele mesmo sem OS — antes só as que já tinham OS, e sede recém-criada
+  não aparecia. O servidor manda `sedesDoEscopo` no GET do catálogo, calculado pela mesma
+  `buildAllowedScope` que decide quais OS a pessoa lê. Admin não recebe (vê todas).
+  Na Gestão, o Admin passa a ver todas as sedes do cadastro (antes, só as que tinham OS).
+- Atenção: Gestor com sede fixa no cadastro (`siteIds`) só tem aquelas sedes no escopo;
+  sede nova da região dele só entra se o escopo dele for por região.
+
 ## 2026-12-04 (Gestor cadastra sedes e regiões)
 
 - Decisão do dono: o Gestor CRIA sede e região novas em Configurações, além do catálogo

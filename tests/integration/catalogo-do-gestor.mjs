@@ -89,6 +89,24 @@ const geradaId = r.json?.record?.id;
 check('Gestor cria sede sem mandar id (o servidor gera)', r.status === 200 && Boolean(geradaId), `HTTP ${r.status} ${r.json?.error || ''}`);
 if (geradaId) await db.collection('sites').doc(geradaId).delete();
 
+// ── o filtro da Caixa: sedes do território vêm do servidor (04/12/2026)
+r = await chamar('GET', admin);
+check('Admin não recebe sedesDoEscopo (vê todas)', r.status === 200 && r.json?.sedesDoEscopo === undefined, JSON.stringify(r.json?.sedesDoEscopo));
+r = await chamar('GET', gestor);
+check('Gestor recebe só as sedes do território dele', r.status === 200 && JSON.stringify(r.json?.sedesDoEscopo) === '["pql3"]', JSON.stringify(r.json?.sedesDoEscopo));
+r = await chamar('GET', usuario);
+check('Usuario recebe só a sede dele', r.status === 200 && JSON.stringify(r.json?.sedesDoEscopo) === '["pe"]', JSON.stringify(r.json?.sedesDoEscopo));
+r = await chamar('GET', null);
+check('sem login não recebe sedesDoEscopo', r.status === 200 && r.json?.sedesDoEscopo === undefined);
+// Gestor escopado por REGIÃO (sem sede fixa): a sede nova da região dele entra na lista
+// mesmo sem nenhuma OS — o caso "criei a sede e ela não aparece".
+const refGestor = (await db.collection('users').where('email', '==', 'gestor.e2e@test.local').limit(1).get()).docs[0].ref;
+const escopoOriginal = (await refGestor.get()).data();
+await refGestor.update({ regionIds: [REGIAO], siteIds: [] });
+r = await chamar('GET', gestor);
+check('Gestor por região: a sede recém-criada (sem OS) aparece na lista', r.status === 200 && (r.json?.sedesDoEscopo || []).includes(SEDE) && !(r.json?.sedesDoEscopo || []).includes('pql3'), JSON.stringify(r.json?.sedesDoEscopo));
+await refGestor.update({ regionIds: escopoOriginal.regionIds || [], siteIds: escopoOriginal.siteIds || [] });
+
 // ── existente: nada, nem o nome — fecha a escalada em dois passos
 const sul = await ler('regions', 'regiao-sul');
 r = await chamar('POST', gestor, { entity: 'regions', record: { id: 'regiao-sul', code: sul?.code || '', name: 'Sul (antiga)' } });
