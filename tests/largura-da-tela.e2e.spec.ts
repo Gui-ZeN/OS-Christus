@@ -79,6 +79,22 @@ async function aguardarAnimacoes(page: Page) {
     .catch(() => {});
 }
 
+/**
+ * ⚠️ `networkidle` NÃO ESPERA A TELA NOVA — e por isso este teste ficou intermitente.
+ *
+ * `waitForLoadState('networkidle')` responde na hora se a página JÁ passou por esse
+ * estado desde o carregamento — e passou, no login. Trocar de tela pela barra lateral
+ * não é carregamento de página. Resultado: a Caixa de Entrada era medida ainda em
+ * "Carregando..." (o módulo dela é carregado sob demanda) e passava; só quando a suíte
+ * anterior tinha deixado o módulo em cache a Caixa aparecia a tempo e o estouro real
+ * de +6px no tablet surgia — 1 rodada em 3, sem mudança nenhuma no código.
+ *
+ * Medir a tela de carregamento é verde falso. Aqui a tela precisa estar montada.
+ */
+async function aguardarTelaMontada(page: Page) {
+  await expect(page.locator('main')).not.toContainText(/Carregando/, { timeout: 20000 });
+}
+
 async function medirUmaVez(page: Page) {
   return page.evaluate(() => {
     const limite = document.documentElement.clientWidth;
@@ -194,6 +210,7 @@ test('nada fica inalcançável fora da borda, em nenhuma largura', async ({ page
       await page.setViewportSize({ width: largura, height: altura });
       await page.getByTitle(tela, { exact: true }).click();
       await page.waitForLoadState('networkidle').catch(() => {});
+      await aguardarTelaMontada(page);
       await aguardarAnimacoes(page);
 
       const { sobra, culpado } = await medirEstouro(page);
@@ -218,6 +235,40 @@ test('nada fica inalcançável fora da borda, em nenhuma largura', async ({ page
       .map(e => `${e.tela} em ${e.largura} (+${e.sobra}px, ${e.culpado})`)
       .join(' | ')}`
   ).toEqual([]);
+});
+
+/**
+ * O CABEÇALHO DA CAIXA DEPENDE DA OS ABERTA — então mede com cada uma delas.
+ *
+ * A varredura acima só vê a OS que abre por padrão, e qual é ela depende do que os
+ * specs anteriores mexeram. Foi assim que o estouro de +6px no tablet aparecia e
+ * sumia: com `#OS-99501 Fixture E2E - pagame…` na aba, o bloco da direita ("Painel da
+ * OS" + quem está logado) era empurrado para fora da borda; com `#OS-0001 Lâmpada…`,
+ * cabia. O conteúdo do cabeçalho é dado, não layout — então o teste percorre a lista.
+ */
+test('o cabeçalho da Caixa cabe no tablet com qualquer OS aberta', async ({ page }) => {
+  test.setTimeout(120000);
+  await loginWithPassword(page, loginEmail, loginPassword);
+  await page.setViewportSize({ width: 768, height: 1024 });
+  await page.getByTitle('Caixa de Entrada', { exact: true }).click();
+  await aguardarTelaMontada(page);
+
+  const itens = page.locator('#ticket-list-drawer button[class*="border-l-4"]');
+  const total = await itens.count();
+  expect(total, 'a lista da Caixa precisa ter OS para abrir').toBeGreaterThan(3);
+
+  const estouros: string[] = [];
+  for (let i = 0; i < total; i++) {
+    const item = itens.nth(i);
+    const rotulo = ((await item.innerText()).match(/OS-\d+/) || ['?'])[0];
+    await item.click();
+    await expect(item).toHaveAttribute('aria-current', 'true');
+    await aguardarAnimacoes(page);
+    const { sobra, culpado } = await medirEstouro(page);
+    if (sobra > 0) estouros.push(`${rotulo} (+${sobra}px, ${culpado})`);
+  }
+
+  expect(estouros, `cabeçalho fora da borda no tablet com: ${estouros.join(' | ')}`).toEqual([]);
 });
 
 test('a porta pública cabe no celular', async ({ page }) => {
