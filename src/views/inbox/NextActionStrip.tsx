@@ -141,7 +141,7 @@ function BotaoEditar({ aberto, onClick, rotulo }: { aberto: boolean; onClick: ()
     <button
       type="button"
       onClick={onClick}
-      className="ml-auto shrink-0 rounded-sm border border-roman-border px-2 py-0.5 text-[11px] font-medium text-roman-text-sub hover:border-roman-primary hover:text-roman-primary"
+      className="ml-auto min-h-6 shrink-0 rounded-sm border border-roman-border px-2 py-0.5 text-[11px] font-medium text-roman-text-sub hover:border-roman-primary hover:text-roman-primary"
     >
       {aberto ? 'Fechar' : rotulo}
     </button>
