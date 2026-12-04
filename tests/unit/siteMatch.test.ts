@@ -79,6 +79,11 @@ describe('matchSiteCode — apelidos (os que quebraram no inbound)', () => {
     ['JV', 'PJF'],
     ['PRÉ-JOVITA', 'PJF'],
     ['PQL 2/3', 'PQL3'],
+    // Medidos na fila sem sede (04/12/2026).
+    ['UNICHRISTUS', 'ALD'],
+    ['Unichristus', 'ALD'],
+    ['PRE JF', 'PJF'],
+    ['PRÉ-JF', 'PJF'],
   ])('%s → %s', (input, expected) => {
     expect(code(input)).toBe(expected);
   });
@@ -128,6 +133,7 @@ describe('SITE_ALIASES', () => {
     expect(SITE_ALIASES).toMatchObject({
       cesiu: 'ALD', cvu: 'ALD', presul: 'PSUL', prenunes: 'PNV',
       dt1: 'DT', sul: 'SUL1', jv: 'PJF', prejovita: 'PJF', pql23: 'PQL3',
+      unichristus: 'ALD', prejf: 'PJF',
     });
   });
 });

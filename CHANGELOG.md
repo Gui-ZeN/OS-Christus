@@ -3,6 +3,18 @@
 Registro consolidado das mudanças. O histórico granular (com o "porquê") está
 nas mensagens de commit; este arquivo agrupa por tema para leitura rápida.
 
+## 2026-12-04 (o que cai na fila "sem sede", medido; dois apelidos novos)
+
+- Script novo `scripts/infra/medir-fila-sem-sede.mjs` (só leitura; sem e-mail, nome,
+  assunto nem corpo na saída). Rodado em produção, 120 dias: 175 e-mails sem OS, nenhum
+  pendente; 132 "sem sede", dos quais 108 (82%) sem colchete nenhum e só 5 começando com
+  código de sede; 97 de remetentes que abrem OS em várias sedes. Conclusão: capturar o
+  código sem colchete ou sugerir a sede pelo histórico de quem escreveu NÃO vale o código.
+  A correção do romano pegaria 11.
+- Apelidos `[UNICHRISTUS]` → ALD (confirmado pelo dono: sempre ALD) e `[PRE JF]` → PJF
+  em `SITE_ALIASES`: a triagem tinha posto as 3 de cada exatamente nessas sedes.
+- Testes: 4 casos novos em `siteMatch.test.ts` (5 falham sem a mudança). vitest 1794.
+
 ## 2026-12-04 (sede em número romano no assunto do e-mail)
 
 - O pessoal passou a escrever `[SUL I]`, `[SUL II]`, `[SUL III]` no assunto. O casamento

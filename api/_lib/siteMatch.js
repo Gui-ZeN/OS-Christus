@@ -11,12 +11,16 @@ import { normalizeKey } from './text.js';
 export const SITE_ALIASES = {
   cesiu: 'ALD',
   cvu: 'ALD',
+  // Medido na fila "sem sede" (04/12/2026, 120 dias): a triagem pôs as 3 em ALD, e o
+  // dono confirmou que [UNICHRISTUS] é sempre ALD; [PRE JF] foi as 3 vezes para PJF.
+  unichristus: 'ALD',
   presul: 'PSUL',
   prenunes: 'PNV',
   dt1: 'DT',
   sul: 'SUL1',
   jv: 'PJF',
   prejovita: 'PJF',
+  prejf: 'PJF',
   pql23: 'PQL3',
 };
 
