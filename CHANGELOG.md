@@ -28,6 +28,35 @@ nas mensagens de commit; este arquivo agrupa por tema para leitura rápida.
   territoriais contraditórios liberam nos dois territórios (R1); papel desconhecido cai no
   bloco territorial (R2); `directorIds`/`directorEmails` sem validação de formato (R3).
 
+## 2026-12-04 (o Usuario age só nas OS que abriu; linha do tempo só leitura nas outras)
+
+- Quem não é da equipe recebe a chave de acompanhamento (`trackingToken`) e `minha: true`
+  só nas OS que abriu: `requesterEmail` igual ao e-mail do CADASTRO (`users.email`). ⚠️ Nunca
+  o e-mail do token: numa conta de senha a própria pessoa troca o e-mail do Auth e o servidor
+  passava a acreditar nele (seguranca demonstrou no emulador). Antes, a chave de TODA OS da
+  sede chegava ao Usuario — e com ela dava para validar a entrega (a OS ia para pagamento),
+  reprovar, mandar mensagem como solicitante e avaliar a OS de um colega.
+- Nas OS da sede que ele não abriu, o Início abre `?acompanhar=<ID>`: leitura autenticada,
+  escopo por `canUserAccessTicket`, o mesmo payload público do acompanhamento sem chave nem
+  `avaliacaoToken`, e a página sem validar/responder/avaliar. Fora do escopo = 404 igual ao de
+  OS inexistente; ID fora do formato → 400 antes de ler o banco.
+- As ações pelo link são auditadas como `link-de-acompanhamento`, não mais em nome do
+  solicitante. O PATCH pelo link confere a chave DENTRO da transação (a troca de links podia
+  acontecer entre a busca e a gravação).
+- `scripts/infra/girar-links-da-validacao.mjs` (o dono roda; simula por padrão, `--aplicar`
+  grava): troca a chave das OS em "Aguardando validação" e avisa só quem abriu com o link novo;
+  OS sem e-mail troca sem aviso e sai listada para reenviar pela Caixa. Idempotente por rodada.
+- Verificado: integração do CI completa 1215/0 (`acompanhar-so-leitura` 44, vermelho 17/44 no
+  código anterior; `girar-links-da-validacao` 20; `chave-velha-na-corrida` 9, vermelho 6/9 sem
+  a checagem na transação), vitest 1766, tsc, E2E do CI com o spec novo (1366 e 390 px). JSON
+  da equipe byte a byte igual. seguranca LIBERA COM RESSALVAS; auditor APROVADO COM RESSALVAS.
+- Antes de rodar o script: o deploy desta versão TEM que estar em produção (senão o e-mail sai
+  com o modelo errado e o Início entrega as chaves novas aos colegas); rodar primeiro sem
+  `--aplicar` e conferir o projeto impresso.
+- Fica para depois: trocar o link sozinho ao entrar em validação (próxima etapa); quem põe
+  cópia na conversa da OS por e-mail (F2); escopo do Diretor pelo e-mail do token (F1); lista de
+  permitidos no `closureChecklist`/`executionProgress` do acompanhamento.
+
 ## 2026-12-03 (o Usuario vê só o público; vazamentos do acompanhamento fechados)
 
 - Quem não é da equipe (papel fora de Admin, Gestor e Diretor, inclusive papel desconhecido

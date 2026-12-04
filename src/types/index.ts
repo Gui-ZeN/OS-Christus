@@ -17,7 +17,7 @@ export type {
   SuspensionReason,
 };
 
-export type ViewState = 'avaliar' | 'revisao-semanal' | 'confirmar-visita' | 'landing' | 'login' | 'home' | 'today' | 'inbox' | 'os-board' | 'users' | 'kpi' | 'settings' | 'terceiros' | 'tracking' | 'public-form' | 'finance' | 'email-health' | 'audit-logs';
+export type ViewState = 'avaliar' | 'revisao-semanal' | 'confirmar-visita' | 'acompanhar' | 'landing' | 'login' | 'home' | 'today' | 'inbox' | 'os-board' | 'users' | 'kpi' | 'settings' | 'terceiros' | 'tracking' | 'public-form' | 'finance' | 'email-health' | 'audit-logs';
 
 /**
  * Filtros do quadro de Gestão. Vivem no contexto (e não em `useState` da view)
@@ -311,7 +311,19 @@ export interface OrcamentoDaOs {
 
 export interface Ticket {
   id: string;
+  /**
+   * ⚠️ Para quem não é da equipe, só vem nas OS que a pessoa abriu (`minha`). Nas
+   * outras da sede a chave NÃO sai do servidor — o tipo segue `string` porque a
+   * equipe sempre a recebe; quem lê do lado do solicitante confere antes de usar.
+   */
   trackingToken: string;
+  /**
+   * Calculado no servidor só para quem não é da equipe: `true` = foi ele quem abriu a
+   * OS (e-mail do cadastro = solicitante). Decide se o Início abre o acompanhamento
+   * com a chave (pode agir) ou a leitura autenticada (só leitura). É conforto de tela:
+   * quem nega a ação é o servidor, que não aceita `minha` vindo do cliente.
+   */
+  minha?: boolean;
   subject: string;
   requester: string;
   requesterEmail?: string;

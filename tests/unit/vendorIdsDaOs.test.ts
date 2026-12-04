@@ -117,7 +117,7 @@ describe('vendorIds NÃO é campo de acesso', () => {
 
 describe('projeção por papel — mesmo critério de assignedEmail', () => {
   it.each(['Admin', 'Gestor', 'Diretor'])('%s recebe vendorIds e assignedEmail', role => {
-    const os = projetarOsParaPapel({ id: 'OS-1', assignedEmail: 'a@x.teste', vendorIds: ['gesso-silva'] }, role);
+    const os = projetarOsParaPapel({ id: 'OS-1', assignedEmail: 'a@x.teste', vendorIds: ['gesso-silva'] }, { role });
     expect(os.vendorIds).toEqual(['gesso-silva']);
     expect(os.assignedEmail).toBe('a@x.teste');
   });
@@ -125,7 +125,7 @@ describe('projeção por papel — mesmo critério de assignedEmail', () => {
   // 03/12/2026: quem não é da equipe recebe a OS por lista de permitidos
   // (`projecaoDaOs.js`), e terceiro/pessoa interna não está nela (parecer do `seguranca`).
   it('Usuario não recebe nenhum dos dois — o mesmo critério, agora do lado de fora', () => {
-    const os = projetarOsParaPapel({ id: 'OS-1', assignedEmail: 'a@x.teste', vendorIds: ['gesso-silva'] }, 'Usuario');
+    const os = projetarOsParaPapel({ id: 'OS-1', assignedEmail: 'a@x.teste', vendorIds: ['gesso-silva'] }, { role: 'Usuario' });
     expect(os).not.toHaveProperty('vendorIds');
     expect(os).not.toHaveProperty('assignedEmail');
   });

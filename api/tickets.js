@@ -1911,7 +1911,7 @@ async function executarAcaoDaOs(res, db, user, corpo, acao) {
 
   // R12: a OS como ficou, pelo mesmo serializador e projeção da listagem.
   const depois = await docRef.get();
-  const ticket = projetarOsParaPapel(serializeTicketForApi({ id, ...(depois.data() || {}) }), user.role);
+  const ticket = projetarOsParaPapel(serializeTicketForApi({ id, ...(depois.data() || {}) }), user);
   return sendJson(res, 200, {
     ok: true,
     ...(r.repetida ? { repetida: true } : {}),
@@ -2343,6 +2343,45 @@ export default async function handler(req, res) {
       // acompanhamento, as páginas do histórico, a lista e o delta. Nenhum cache guarda.
       res.setHeader('Cache-Control', 'private, no-store');
 
+      /**
+       * ⚠️ A LEITURA SÓ LEITURA DA OS (A5, 04/12/2026 — decisão do dono + seguranca M4).
+       * Quem não abriu a OS não recebe mais a chave dela (`projecaoDaOs.js`); para ler a
+       * linha do tempo das OS da sede, é esta rota: login + escopo, e o MESMO payload
+       * público do `?tracking=`, sem chave nenhuma.
+       *  - SOZINHA: junto com `tracking` ou `historyTicketId`, a ordem dos `if` decidiria.
+       *  - id em formato fechado ANTES de ler: `OS-0001/contracts/contract-1` é um caminho
+       *    válido no Firestore e leria o contrato como se fosse uma OS.
+       *  - inexistente e fora do escopo: a MESMA resposta (ids são sequenciais). Ser quem
+       *    abriu não amplia o escopo. Sem atalho "equipe recebe a OS inteira" aqui (Q2).
+       *  - NÃO chama `garantirTokenDeAvaliacao`: ela GRAVA um token novo na OS, e a leitura
+       *    de um colega criaria e devolveria o link de avaliação.
+       *  - sem o prazo de 30 dias do link: quem lê está logado e com escopo (M4).
+       *  - F5 (decisão do dono): as mensagens públicas do solicitante passam a ser lidas
+       *    pela sede inteira — "mensagens públicas e etapas".
+       */
+      if (req.query?.acompanhar !== undefined) {
+        const user = await requireAuthenticatedUser(req);
+        if (req.query?.tracking !== undefined || req.query?.historyTicketId !== undefined) {
+          return sendJson(res, 400, { ok: false, error: 'Peça o acompanhamento sozinho.' });
+        }
+        const pedido = typeof req.query.acompanhar === 'string' ? req.query.acompanhar.trim().toUpperCase() : '';
+        if (!/^OS-\d{4,9}$/.test(pedido)) {
+          return sendJson(res, 400, { ok: false, error: 'Número de OS inválido.' });
+        }
+        const snapDaOs = await col.doc(pedido).get();
+        const territory = user.role === 'Admin' ? { regions: [], sites: [] } : await readTerritoryCatalog(db);
+        if (!snapDaOs.exists
+          || !canUserAccessTicket(user, { id: snapDaOs.id, ...(snapDaOs.data() || {}) }, territory.regions, territory.sites)) {
+          return sendJson(res, 404, { ok: false, error: OS_NAO_ENCONTRADA });
+        }
+        const hidratada = await hydrateTicketHistoryForRead({ id: snapDaOs.id, ...snapDaOs.data() }, snapDaOs.ref);
+        const ticket = sanitizeTicketForPublicTracking(serializeTicketForApi(hidratada));
+        // O sanitizador põe a chave (é o payload de quem já a tem na URL); aqui ela não sai.
+        delete ticket.trackingToken;
+        const procurement = await readPublicTrackingProcurement(snapDaOs.ref);
+        return sendJson(res, 200, { ok: true, ticket, procurement, somenteLeitura: true });
+      }
+
       const trackingToken = String(req.query?.tracking || '').trim();
       if (trackingToken) {
         // Rate-limit por IP no acompanhamento público. O token tem 64 bits (brute
@@ -2445,7 +2484,7 @@ export default async function handler(req, res) {
           mode: useDelta ? 'delta' : 'full',
           serverTime: serverTime.toISOString(),
           tickets: tickets
-            .map(ticket => projetarOsParaPapel(serializeTicketForApi(ticket), user.role))
+            .map(ticket => projetarOsParaPapel(serializeTicketForApi(ticket), user))
             .sort((a, b) => sortTimeValue(b.time) - sortTimeValue(a.time)),
         }
       );
@@ -2761,6 +2800,10 @@ export default async function handler(req, res) {
           const msgResult = await db.runTransaction(async tx => {
             const snap = await tx.get(trackingDoc.ref);
             const data = snap.data() || {};
+            // ⚠️ A chave é conferida DE NOVO aqui (seguranca, R-B, A5): a busca por ela foi
+            // feita fora da transação, e a rotação dos links (`girar-links-da-validacao`) pode
+            // trocá-la nesse meio-tempo — a chave velha não pode agir na OS.
+            if (data.trackingToken !== trackingToken) return { chaveTrocada: true };
             const status = String(data.status || '');
             if (!isTicketOpen(status)) {
               return { blocked: true };
@@ -2771,6 +2814,9 @@ export default async function handler(req, res) {
             return { before: data, payload };
           });
 
+          if (msgResult.chaveTrocada) {
+            return sendJson(res, 404, { ok: false, error: 'Ticket não encontrado.' });
+          }
           if (msgResult.blocked) {
             return sendJson(res, 409, { ok: false, error: 'Esta OS nao aceita novas mensagens pelo link.' });
           }
@@ -2787,7 +2833,9 @@ export default async function handler(req, res) {
             ttlAt: notificationTtlAt(),
           });
           await writeAuditLog({
-            actor: String(beforeData.requester || 'Solicitante'),
+            // R2 (seguranca, A5): quem usou o link, não o solicitante — a chave vai a quem
+            // está em cópia e já saiu para colegas da sede. Como na avaliação pelo link.
+            actor: 'link-de-acompanhamento',
             action: 'tickets.tracking.message',
             entity: 'ticket',
             entityId: trackingDoc.id,
@@ -2813,6 +2861,10 @@ export default async function handler(req, res) {
         const approvalResult = await db.runTransaction(async tx => {
           const snap = await tx.get(trackingDoc.ref);
           const data = snap.data() || {};
+          // ⚠️ A chave é conferida DE NOVO aqui (seguranca, R-B, A5): a busca por ela foi
+          // feita fora da transação, e a rotação dos links (`girar-links-da-validacao`) pode
+          // trocá-la nesse meio-tempo — a chave velha não pode agir na OS.
+          if (data.trackingToken !== trackingToken) return { chaveTrocada: true };
           // Idempotência: reenvio do link após a aprovação já registrada não repete.
           if (approved && data?.closureChecklist?.requesterApproved === true) {
             return { alreadyApproved: true };
@@ -2836,6 +2888,9 @@ export default async function handler(req, res) {
           return { before: data, payload };
         });
 
+        if (approvalResult.chaveTrocada) {
+          return sendJson(res, 404, { ok: false, error: 'Ticket não encontrado.' });
+        }
         if (approvalResult.notAllowed) {
           return sendJson(res, 409, { ok: false, error: 'Status atual não permite validação pública.' });
         }
@@ -2845,7 +2900,7 @@ export default async function handler(req, res) {
         const payload = approvalResult.payload;
 
         await writeAuditLog({
-          actor: String(beforeData.requester || 'Solicitante'),
+          actor: 'link-de-acompanhamento', // R2: ver a mensagem pelo link, acima.
           action: approved ? 'tickets.tracking.approve' : 'tickets.tracking.reject',
           entity: 'ticket',
           entityId: trackingDoc.id,

@@ -15,7 +15,7 @@ import { fetchCatalog, type CatalogRegion, type CatalogSite } from '../services/
 import { formatDateTimeSafe } from '../utils/date';
 import { getTicketRegionLabel, getTicketSiteLabel } from '../utils/ticketTerritory';
 import { bloqueioParaAvancar } from '../utils/statusChangeGuard';
-import type { OsBoardFilter } from '../types';
+import type { OsBoardFilter, Ticket } from '../types';
 
 function buildGreetingName(name: string | null | undefined, email: string) {
   if (name) return name;
@@ -26,6 +26,26 @@ function buildGreetingName(name: string | null | undefined, email: string) {
       ?.replace(/\b\w/g, char => char.toUpperCase()) || 'Usuário'
   );
 }
+
+/**
+ * ⚠️ SÓ A OS QUE A PESSOA ABRIU VAI COM A CHAVE (A5, 04/12/2026).
+ *
+ * O link `?tracking=<chave>` deixa validar a entrega, mandar mensagem como solicitante
+ * e avaliar. Antes, o Início abria esse link em TODA OS da sede — e a chave ficava no
+ * histórico do navegador de quem clicou na OS do colega. Agora o servidor só manda a
+ * chave nas OS em que `minha` é true; nas outras a página abre pela leitura com login
+ * (`?acompanhar=<ID>`), só leitura. Sem chave não há o que abrir, mesmo com `minha`.
+ */
+const podeAgirNaOs = (ticket: Ticket) => Boolean(ticket.minha && ticket.trackingToken);
+
+function abrirTimeline(ticket: Ticket) {
+  const url = podeAgirNaOs(ticket)
+    ? `/?tracking=${encodeURIComponent(ticket.trackingToken)}`
+    : `/?acompanhar=${encodeURIComponent(ticket.id)}`;
+  window.open(url, '_blank', 'noopener,noreferrer');
+}
+
+const AJUDA_SO_LEITURA = 'Só quem abriu a OS pode validar a entrega, responder ou avaliar.';
 
 export function HomeView() {
   const { navigateTo, setInboxFilter, setOsBoardFilter, tickets, currentUser, currentUserEmail } = useApp();
@@ -395,10 +415,11 @@ export function HomeView() {
                           </div>
                           <button
                             type="button"
-                            onClick={() => window.open(`/?tracking=${encodeURIComponent(ticket.trackingToken)}`, '_blank', 'noopener,noreferrer')}
+                            onClick={() => abrirTimeline(ticket)}
+                            title={podeAgirNaOs(ticket) ? undefined : AJUDA_SO_LEITURA}
                             className="shrink-0 text-xs font-medium text-roman-primary hover:underline"
                           >
-                            Timeline
+                            {podeAgirNaOs(ticket) ? 'Timeline' : 'Ver (só leitura)'}
                           </button>
                         </div>
                         <div className="mt-3 grid grid-cols-2 gap-2 text-xs">
@@ -440,10 +461,11 @@ export function HomeView() {
                             <td className="px-3 py-2">
                               <button
                                 type="button"
-                                onClick={() => window.open(`/?tracking=${encodeURIComponent(ticket.trackingToken)}`, '_blank', 'noopener,noreferrer')}
-                                className="text-sm font-medium text-roman-primary hover:underline"
+                                onClick={() => abrirTimeline(ticket)}
+                                title={podeAgirNaOs(ticket) ? undefined : AJUDA_SO_LEITURA}
+                                className="whitespace-nowrap text-sm font-medium text-roman-primary hover:underline"
                               >
-                                Ver timeline
+                                {podeAgirNaOs(ticket) ? 'Ver timeline' : 'Ver (só leitura)'}
                               </button>
                             </td>
                           </tr>
@@ -467,10 +489,11 @@ export function HomeView() {
                         </div>
                         <button
                           type="button"
-                          onClick={() => window.open(`/?tracking=${encodeURIComponent(ticket.trackingToken)}`, '_blank', 'noopener,noreferrer')}
+                          onClick={() => abrirTimeline(ticket)}
+                          title={podeAgirNaOs(ticket) ? undefined : AJUDA_SO_LEITURA}
                           className="shrink-0 text-xs font-medium text-roman-primary hover:underline"
                         >
-                          Timeline
+                          {podeAgirNaOs(ticket) ? 'Timeline' : 'Ver (só leitura)'}
                         </button>
                       </div>
                       <div className="mt-3 grid grid-cols-2 gap-2 text-xs">
@@ -510,10 +533,11 @@ export function HomeView() {
                           <td className="px-3 py-2">
                             <button
                               type="button"
-                              onClick={() => window.open(`/?tracking=${encodeURIComponent(ticket.trackingToken)}`, '_blank', 'noopener,noreferrer')}
-                              className="text-sm font-medium text-roman-primary hover:underline"
+                              onClick={() => abrirTimeline(ticket)}
+                              title={podeAgirNaOs(ticket) ? undefined : AJUDA_SO_LEITURA}
+                              className="whitespace-nowrap text-sm font-medium text-roman-primary hover:underline"
                             >
-                              Ver timeline
+                              {podeAgirNaOs(ticket) ? 'Ver timeline' : 'Ver (só leitura)'}
                             </button>
                           </td>
                         </tr>

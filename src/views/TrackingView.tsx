@@ -16,7 +16,9 @@ import { TICKET_STATUS, type TicketStatus } from '../constants/ticketStatus';
 import { isTicketOpen } from '../constants/ticketLifecycle';
 import { useApp } from '../context/AppContext';
 import { fetchCatalog, type CatalogSite } from '../services/catalogApi';
+import { ApiError } from '../services/apiClient';
 import {
+  fetchAcompanhamentoSomenteLeitura,
   fetchTrackingDetailsFromApi,
   patchTrackingTicketInApi,
   postTrackingMessageInApi,
@@ -28,6 +30,11 @@ import { getTicketSiteLabel } from '../utils/ticketTerritory';
 
 interface TrackingViewProps {
   ticketToken: string | null;
+  /**
+   * Presente = modo SÓ LEITURA (`?acompanhar=<ID>`, A5): a OS da sede que a pessoa
+   * logada não abriu. `null` = o ID da URL não passou no formato.
+   */
+  osSomenteLeitura?: string | null;
   onBack: () => void;
 }
 
@@ -456,12 +463,17 @@ function buildTimelineEntries(ticket: Ticket): TimelineEntry[] {
   });
 }
 
-export function TrackingView({ ticketToken, onBack }: TrackingViewProps) {
+export function TrackingView({ ticketToken, osSomenteLeitura, onBack }: TrackingViewProps) {
   const { tickets } = useApp();
   const latestTicketsRef = useRef(tickets);
+  const somenteLeitura = osSomenteLeitura !== undefined;
+  const chave = somenteLeitura ? osSomenteLeitura : ticketToken;
   const [ticket, setTicket] = useState<Ticket | null>(null);
   const [sites, setSites] = useState<CatalogSite[]>([]);
   const [loading, setLoading] = useState(true);
+  // Só no modo só leitura: falha de rede/servidor não é "OS não encontrada".
+  const [falhaNaLeitura, setFalhaNaLeitura] = useState(false);
+  const [tentativa, setTentativa] = useState(0);
   const [isSubmittingValidation, setIsSubmittingValidation] = useState(false);
   const [publicMessage, setPublicMessage] = useState('');
   const [isSubmittingMessage, setIsSubmittingMessage] = useState(false);
@@ -495,22 +507,33 @@ export function TrackingView({ ticketToken, onBack }: TrackingViewProps) {
   useEffect(() => {
     let cancelled = false;
 
-    if (!ticketToken) {
+    if (!chave) {
       setTicket(null);
       setLoading(false);
       return undefined;
     }
 
     setLoading(true);
+    setFalhaNaLeitura(false);
     (async () => {
       try {
-        const remote = await fetchTrackingDetailsFromApi(ticketToken);
+        const remote = somenteLeitura
+          ? await fetchAcompanhamentoSomenteLeitura(chave)
+          : await fetchTrackingDetailsFromApi(chave);
         if (!cancelled) {
           setTicket(remote.ticket);
         }
-      } catch {
-        if (!cancelled) {
-          setTicket(latestTicketsRef.current.find(item => item.trackingToken === ticketToken) || null);
+      } catch (error) {
+        if (cancelled) return;
+        if (somenteLeitura) {
+          // ⚠️ SEM O PLANO B DA LISTA (M5, A5). No modo só leitura a resposta do servidor
+          // é a única fonte: cair na OS da memória da aba mostraria o que o servidor
+          // acabou de negar (404 = inexistente OU fora do escopo, de propósito iguais).
+          setTicket(null);
+          const naoEncontrada = error instanceof ApiError && (error.status === 404 || error.status === 400);
+          setFalhaNaLeitura(!naoEncontrada);
+        } else {
+          setTicket(latestTicketsRef.current.find(item => item.trackingToken === chave) || null);
         }
       } finally {
         if (!cancelled) {
@@ -522,7 +545,7 @@ export function TrackingView({ ticketToken, onBack }: TrackingViewProps) {
     return () => {
       cancelled = true;
     };
-  }, [ticketToken]);
+  }, [chave, somenteLeitura, tentativa]);
 
   const canRequesterApprove =
     Boolean(ticket) &&
@@ -619,22 +642,44 @@ export function TrackingView({ ticketToken, onBack }: TrackingViewProps) {
   if (loading) {
     return (
       <PaginaPublica largura="media">
-        <EstadoCarregando titulo="Carregando acompanhamento" detalhe="Estamos buscando sua OS no sistema." />
+        <EstadoCarregando
+          titulo="Carregando acompanhamento"
+          detalhe={somenteLeitura ? 'Estamos buscando a OS no sistema.' : 'Estamos buscando sua OS no sistema.'}
+        />
       </PaginaPublica>
     );
   }
 
-  if (!ticket || !ticketToken) {
+  if (falhaNaLeitura) {
+    return (
+      <PaginaPublica largura="media" lado={voltar('Voltar')}>
+        <h1 className="text-[28px] font-semibold leading-tight">Não foi possível abrir a OS</h1>
+        <p role="alert" className="mt-2 text-[16px] text-sv-tinta-2">A conexão com o sistema falhou. Tente de novo em instantes.</p>
+        <button type="button" onClick={() => setTentativa(n => n + 1)} className={`${botaoApoio} mt-5`}>
+          Tentar novamente
+        </button>
+      </PaginaPublica>
+    );
+  }
+
+  if (!ticket || !chave) {
     return (
       <PaginaPublica largura="media" lado={voltar('Voltar')}>
         <h1 className="text-[28px] font-semibold leading-tight">OS não encontrada</h1>
-        <p className="mt-2 text-[16px] text-sv-tinta-2">O link de acompanhamento é inválido ou expirou.</p>
+        <p className="mt-2 text-[16px] text-sv-tinta-2">
+          {somenteLeitura
+            ? 'Ela não existe ou não está entre as OS que você pode acompanhar.'
+            : 'O link de acompanhamento é inválido ou expirou.'}
+        </p>
       </PaginaPublica>
     );
   }
 
   const siteLabel = getTicketSiteLabel(ticket, sites);
-  const validacaoVisivel = canRequesterApprove || Boolean(ticket.closureChecklist?.requesterApproved);
+  // Agir (validar, mandar mensagem, avaliar) exige a chave do link e não estar no modo
+  // só leitura (M5). É conforto de tela: sem a chave o servidor recusa de qualquer jeito.
+  const podeAgir = !somenteLeitura && Boolean(ticket.trackingToken);
+  const validacaoVisivel = (podeAgir && canRequesterApprove) || Boolean(ticket.closureChecklist?.requesterApproved);
   // Um aviso só, perto da ação que o gerou: na validação quando ela está na tela;
   // senão, junto da mensagem. Antes ele abria a caixa "Validação da entrega" mesmo
   // depois de enviar só uma mensagem, com o texto pedindo para confirmar a obra.
@@ -672,6 +717,12 @@ export function TrackingView({ ticketToken, onBack }: TrackingViewProps) {
         <dt className="font-semibold text-sv-tinta-2">Sede</dt>
         <dd className="min-w-0 break-words">{siteLabel}</dd>
       </dl>
+
+      {somenteLeitura && (
+        <p className="mt-5 border-l-2 border-sv-regua-forte pl-3 text-[15px] text-sv-tinta-2">
+          Só leitura: apenas quem abriu a OS pode validar a entrega, responder ou avaliar.
+        </p>
+      )}
 
       {executionProgressCard && (
         <section aria-labelledby="titulo-andamento" className="mt-8 border-t border-sv-regua pt-6">
@@ -714,7 +765,7 @@ export function TrackingView({ ticketToken, onBack }: TrackingViewProps) {
             </p>
           )}
           {avisoNaTela}
-          {canRequesterApprove && (
+          {podeAgir && canRequesterApprove && (
             <button
               type="button"
               onClick={() => void handleRequesterApproval()}
@@ -732,7 +783,7 @@ export function TrackingView({ ticketToken, onBack }: TrackingViewProps) {
         </section>
       )}
 
-      {(ticket.avaliacaoToken || ticket.avaliacao) && (
+      {podeAgir && (ticket.avaliacaoToken || ticket.avaliacao) && (
         <section aria-labelledby="titulo-avaliacao" className="mt-8 border-t border-sv-regua pt-6">
           <h2 id="titulo-avaliacao" className="text-[17px] font-semibold">Avaliação do serviço</h2>
           {ticket.avaliacao ? (
@@ -756,7 +807,7 @@ export function TrackingView({ ticketToken, onBack }: TrackingViewProps) {
         </section>
       )}
 
-      {isTicketOpen(ticket.status) && (
+      {podeAgir && isTicketOpen(ticket.status) && (
         <section aria-labelledby="titulo-mensagem" className="mt-8 border-t border-sv-regua pt-6">
           <h2 id="titulo-mensagem" className="text-[17px] font-semibold">
             <label htmlFor="tracking-mensagem">Mensagem para a equipe</label>

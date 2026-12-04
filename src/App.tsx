@@ -28,6 +28,7 @@ import { useApp } from './context/AppContext';
 import { useAttachmentPreview } from './context/AttachmentPreviewContext';
 import type { AttachmentPreviewItem } from './context/AttachmentPreviewContext';
 import { resolveAttachmentUrl } from './services/attachmentAccess';
+import { normalizarIdDaOs } from './services/ticketsApi';
 import { mensagemDeErro } from './utils/errorMessage';
 import { ViewState } from './types';
 
@@ -96,6 +97,7 @@ export const VIEWS = {
   SETTINGS: 'settings',
   TERCEIROS: 'terceiros',
   TRACKING: 'tracking',
+  ACOMPANHAR: 'acompanhar',
   CONFIRMAR_VISITA: 'confirmar-visita',
   REVISAO_SEMANAL: 'revisao-semanal',
   AVALIAR: 'avaliar',
@@ -183,6 +185,8 @@ export default function App() {
     tokenDeConfirmacaoDaVisita,
     tokenDaRevisaoSemanal,
     tokenDeAvaliacao,
+    osParaAcompanhar,
+    setOsParaAcompanhar,
     setActiveTicketId,
     tickets,
     ticketsError,
@@ -438,11 +442,16 @@ export default function App() {
           setActiveTicketId(requestedTicketId);
         }
         navigateTo(redirectView as ViewState);
+      } else if (redirectView === VIEWS.ACOMPANHAR && normalizarIdDaOs(params.get('acompanhar'))) {
+        // A volta da leitura só leitura (A5): a tela é fixa e o ID só passa se tiver o
+        // formato de OS. Nada da URL vira destino livre (M5).
+        setOsParaAcompanhar(normalizarIdDaOs(params.get('acompanhar')));
+        navigateTo(VIEWS.ACOMPANHAR);
       } else {
         navigateTo(telaDeEntrada);
       }
     }
-  }, [authEnabled, authResolved, authorizationResolved, currentUser, currentUserEmail, currentView, navigateTo, setActiveTicketId, telaDeEntrada]);
+  }, [authEnabled, authResolved, authorizationResolved, currentUser, currentUserEmail, currentView, navigateTo, setActiveTicketId, setOsParaAcompanhar, telaDeEntrada]);
 
   /**
    * A LANDING VIROU O PRÓPRIO LOGIN (13/08).
@@ -516,6 +525,19 @@ export default function App() {
     return (
       <Suspense fallback={<ViewLoader fullScreen />}>
         <TrackingView ticketToken={trackingTicketToken} onBack={() => navigateTo(canAccessInbox ? VIEWS.INBOX : VIEWS.HOME)} />
+      </Suspense>
+    );
+  }
+
+  // A OS da sede que a pessoa não abriu: mesma página do acompanhamento, SÓ LEITURA, e
+  // com login (fora de `publicViews`: sem login, o efeito acima manda para a entrada).
+  if (currentView === VIEWS.ACOMPANHAR) {
+    if (!currentUser || (authEnabled && (!authResolved || (currentUserEmail && !authorizationResolved)))) {
+      return <ViewLoader fullScreen />;
+    }
+    return (
+      <Suspense fallback={<ViewLoader fullScreen />}>
+        <TrackingView ticketToken={null} osSomenteLeitura={osParaAcompanhar} onBack={() => navigateTo(canAccessInbox ? VIEWS.INBOX : VIEWS.HOME)} />
       </Suspense>
     );
   }

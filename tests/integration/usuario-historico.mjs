@@ -262,7 +262,8 @@ async function main() {
   // #22 USO LEGÍTIMO: o que o Usuario precisa chega igual ao gravado.
   const gravadaA = serializeTicketForApi({ id: A, ...(await db.collection('tickets').doc(A).get()).data() });
   const osA = daLista(lU.json, A) || {};
-  const iguais = ['id', 'trackingToken', 'subject', 'requester', 'status', 'priority', 'type', 'sector', 'time', 'updatedAt',
+  // `trackingToken` saiu daqui na A5 (04/12/2026): só vai na OS que ele abriu — ver abaixo.
+  const iguais = ['id', 'subject', 'requester', 'status', 'priority', 'type', 'sector', 'time', 'updatedAt',
     'createdAt', 'stageEnteredAt', 'region', 'regionId', 'sede', 'siteId', 'macroServiceId', 'serviceCatalogId']
     .filter(k => JSON.stringify(osA[k]) !== JSON.stringify(gravadaA[k]));
   check('#22 o Usuario recebe OS-A e OS-B (escopo dele)', Boolean(daLista(lU.json, A)) && Boolean(daLista(lU.json, B)));
@@ -273,7 +274,10 @@ async function main() {
     JSON.stringify([osA.nextAction, osA.attention]));
   check('#22 history é [] em toda OS da lista do Usuario',
     (lU.json.tickets || []).length > 0 && (lU.json.tickets || []).every(t => Array.isArray(t.history) && t.history.length === 0));
-  check('#22 trackingToken presente (o botão "Timeline" do Início)', osA.trackingToken === trk(A));
+  // A5: OS-A não foi aberta por ele (`requesterEmail` é outro) — sem a chave, `minha: false`.
+  // O lado "quem abriu recebe" é `acompanhar-so-leitura.mjs` (#20, #21).
+  check('#22 OS que ele não abriu: sem trackingToken e `minha: false` (A5)',
+    !('trackingToken' in osA) && osA.minha === false && !tU.includes(trk(A)), JSON.stringify({ t: osA.trackingToken, minha: osA.minha }));
   check('#28 a lista do Usuario sai com Cache-Control: private, no-store', semCache(lU), lU.headers['cache-control']);
 
   // #23 (parte de integração; o teste completo é tests/unit/projecaoDaOs.test.ts): as

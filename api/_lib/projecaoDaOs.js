@@ -33,7 +33,33 @@
  *
  * O Diretor vê tudo, inclusive `orcamento` (decisão de 02/12/2026): custo é o que a
  * diretoria quer do sistema.
+ *
+ * ⚠️ A CHAVE DE ACOMPANHAMENTO SÓ NAS OS QUE ELE ABRIU (A5, 04/12/2026, decisão do dono +
+ * parecer do `seguranca`, M3). O `trackingToken` é a capacidade pública da OS: com ele se
+ * valida, reprova, manda mensagem como solicitante e avalia. Antes daqui ele saía em toda
+ * OS da sede, e o botão "Timeline" do Início abria a OS do colega com poder de agir.
+ * Agora a chave NÃO está em `CAMPOS_PERMITIDOS`: quem decide é esta função, sobre a OS
+ * INTEIRA (antes de cortar `requesterEmail`), por `ehQuemAbriu` (`quemAbriuAOs.js`). Nas
+ * OS dele: `trackingToken` + `minha: true`. Nas outras: `minha: false` e a chave AUSENTE
+ * (nem `null`, nem `''`). A leitura das alheias é `GET ?acompanhar=<id>`, só leitura.
+ * `minha` é calculado aqui; nada do cliente entra nessa conta.
+ *
+ * O QUE ESTE FILTRO NÃO COBRE (M7) — o invariante é "o Início não entrega a chave das OS
+ * alheias", NÃO "o Usuario só age nas suas":
+ *  - chaves já entregues antes desta versão: memória da aba, devtools, HISTÓRICO DO
+ *    NAVEGADOR de quem clicou "Timeline" (abria `/?tracking=<chave>`), capturas;
+ *  - quem está em CC da conversa recebe o link por e-mail e pode agir — inclusive quem se
+ *    põe em CC mandando e-mail à caixa da OS (seguranca F2, fatia própria) — e quem recebe
+ *    o e-mail encaminhado;
+ *  - quem abriu a OS com o e-mail de outra pessoa fica com a chave (resposta do POST);
+ *  - destinatários escolhidos pela equipe: aviso de etapa, encerramento, gestores
+ *    configurados, financeiro e Diretoria (cabeçalho e `{{tracking.url}}` no modelo);
+ *  - conta compartilhada: todos que usam o login são "quem abriu";
+ *  - e-mail trocado no cadastro só reflete na próxima lista completa: o delta não reenvia
+ *    OS que não mudaram.
  */
+import { ehQuemAbriu } from './quemAbriuAOs.js';
+
 const PAPEIS_DA_EQUIPE = new Set(['Admin', 'Gestor', 'Diretor']);
 
 export function ehDaEquipe(role) {
@@ -41,8 +67,9 @@ export function ehDaEquipe(role) {
 }
 
 // Quem lê cada chave está anotado em `tests/unit/projecaoDaOs.test.ts`.
+// `trackingToken` NÃO entra: sai só na OS que ele abriu (ver `projetarOsParaPapel`).
 const CAMPOS_PERMITIDOS = [
-  'id', 'trackingToken', 'subject', 'requester', 'status', 'priority', 'type',
+  'id', 'subject', 'requester', 'status', 'priority', 'type',
   'time', 'updatedAt', 'createdAt', 'stageEnteredAt', 'stalledSince', 'closedAt',
   'marcos', 'marcosSemData', 'excludedFromMetrics',
   'sector', 'location', 'waterIssue',
@@ -74,9 +101,17 @@ function escolher(origem, chaves) {
   return saida;
 }
 
-export function projetarOsParaPapel(ticket, role) {
-  if (ehDaEquipe(role)) return ticket;
+/**
+ * `user` é o do `requireAuthenticatedUser` (papel + `emailDoCadastro`). A equipe recebe a
+ * OS inteira, sem `minha`. Sem usuário, ou com papel fora da equipe: projeção restrita.
+ */
+export function projetarOsParaPapel(ticket, user) {
+  if (ehDaEquipe(user?.role)) return ticket;
+  // Sobre a OS INTEIRA: `requesterEmail` não sobrevive ao corte abaixo.
+  const minha = ehQuemAbriu(user, ticket);
   const projetada = escolher(ticket, CAMPOS_PERMITIDOS);
+  if (minha && Object.hasOwn(ticket, 'trackingToken')) projetada.trackingToken = ticket.trackingToken;
+  projetada.minha = minha;
   for (const [campo, subcampos] of Object.entries(SUBCAMPOS_PERMITIDOS)) {
     if (!Object.hasOwn(ticket, campo)) continue;
     const valor = ticket[campo];

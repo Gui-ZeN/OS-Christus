@@ -296,6 +296,33 @@ export async function fetchTrackingDetailsFromApi(trackingToken: string): Promis
   };
 }
 
+/**
+ * `' os-0123 '` → `'OS-0123'`; fora do formato → `null`. O servidor confere igual (M4);
+ * aqui é o que impede a volta do login de levar a qualquer coisa que veio na URL (M5).
+ */
+export function normalizarIdDaOs(valor: unknown): string | null {
+  const id = String(valor ?? '').trim().toUpperCase();
+  return /^OS-\d{4,9}$/.test(id) ? id : null;
+}
+
+/**
+ * A OS de outra pessoa da sede, SÓ LEITURA (A5, 04/12/2026).
+ *
+ * Exige login: quem não abriu a OS não recebe a chave do acompanhamento, então lê pelo
+ * próprio token. O servidor devolve o mesmo payload público do `?tracking=`, sem
+ * `trackingToken` nem `avaliacaoToken`. 404 é igual para OS inexistente e fora do
+ * escopo — a tela não tem como (nem deve) distinguir.
+ */
+export async function fetchAcompanhamentoSomenteLeitura(osId: string): Promise<TrackingTicketPayload> {
+  const response = await fetch(`/api/tickets?acompanhar=${encodeURIComponent(osId)}`, {
+    cache: 'no-store',
+    headers: await getAuthenticatedActorHeaders(),
+  });
+  const json = await expectApiJson<{ ok: boolean; ticket?: ApiTicket }>(response, 'Falha ao carregar o acompanhamento da OS.');
+  if (!json.ok || !json.ticket) throw new ApiError('OS não encontrada.', 404);
+  return { ticket: hydrateTicket(json.ticket) };
+}
+
 export interface TicketHistoryPage {
   history: HistoryItem[];
   nextCursor: string | null;

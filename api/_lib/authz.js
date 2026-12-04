@@ -1,6 +1,7 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { getAuth } from 'firebase-admin/auth';
 import { getAdminDb } from './firebaseAdmin.js';
+import { firstEmail } from './email.js';
 import { HttpError } from './http.js';
 
 function readBearerToken(req) {
@@ -76,6 +77,9 @@ async function resolveAuthenticatedUser(req) {
     id: userDocId,
     uid: decoded.uid,
     email: decoded.email || null,
+    // ⚠️ O e-mail do TOKEN (acima) a conta de senha troca sem verificação (seguranca, F1).
+    // Quem decide "é dele" lê este, o do cadastro, que só o Admin grava (A5, M1).
+    emailDoCadastro: firstEmail(userDoc.email),
     name: userDoc.name || decoded.name || null,
     role: userDoc.role,
     regionIds: Array.isArray(userDoc.regionIds) ? userDoc.regionIds : [],

@@ -43,7 +43,9 @@ import type { Ticket } from '../../src/types';
  * QUEM LÊ CADA CHAVE LIBERADA (levantado no código em 03/12/2026):
  *  - id ............... HomeView (lista do solicitante), KpiView (`idsDoRecorte`,
  *                       `esperaMaisLonga`), AppContext (assinatura da OS)
- *  - trackingToken .... HomeView (botão "Timeline" → `?tracking=`)
+ *  - trackingToken .... HomeView (botão "Timeline" → `?tracking=`) — SÓ na OS que ele
+ *                       abriu (A5, 04/12/2026); `minha` diz qual. Não entra em conta
+ *                       nenhuma: fica fora de `oQueAsTelasMostram` e tem teste próprio.
  *  - subject .......... HomeView, `esperaMaisLonga`
  *  - requester ........ HomeView (coluna Solicitante)
  *  - status ........... todas as contas (fila, fluxo, placar, suspensa, travada)
@@ -156,13 +158,15 @@ function os(id: string, extra: Bruta): Bruta {
 
 /** Uma amostra que exercita cada ramo das contas. */
 const BRUTAS: Bruta[] = [
-  os('OS-1', {}),
+  // OS-1 e OS-7 foram abertas por DONO (A5): a amostra tem OS própria e alheia.
+  os('OS-1', { requesterEmail: 'Dono da OS <DONO@x.local>' }),
   os('OS-2', { status: TICKET_STATUS.WAITING_TECH_OPINION, serviceCatalogId: '', priority: 'Urgente', assignedTeam: 'Infra' }),
   os('OS-3', { nextAction: { what: 'SENT-x', dueAt: iso(-3) }, time: iso(-70) }),
   os('OS-4', { nextAction: null, time: iso(-10) }),
   os('OS-5', { attention: { state: 'suspensa', reason: 'sem-verba', note: 'SENT-attention-note', reviewAt: iso(9), setBy: 'SENT-setBy' } }),
   os('OS-6', { attention: { state: 'suspensa', reason: 'material', note: 'SENT-attention-note2', reviewAt: iso(-2) } }),
   os('OS-7', {
+    requesterEmail: 'dono@x.local',
     status: TICKET_STATUS.CLOSED,
     closedAt: iso(-3),
     guarantee: { startAt: iso(-3), endAt: iso(80), months: 3, status: 'active' },
@@ -194,8 +198,9 @@ const BRUTAS: Bruta[] = [
 
 const serializadas = () => BRUTAS.map(bruta => serializeTicketForApi(bruta));
 const inteiras = (): Ticket[] => serializadas().map(t => hydrateTicket(t as never));
-const projetadas = (role: unknown): Ticket[] =>
-  serializadas().map(t => hydrateTicket(projetarOsParaPapel(t, role) as never));
+const DONO = { role: 'Usuario', emailDoCadastro: 'dono@x.local' };
+const projetadas = (user: unknown): Ticket[] =>
+  serializadas().map(t => hydrateTicket(projetarOsParaPapel(t, user) as never));
 
 /** Tudo o que o Início do solicitante e os Indicadores mostram, num objeto só. */
 function oQueAsTelasMostram(tickets: Ticket[]) {
@@ -207,8 +212,9 @@ function oQueAsTelasMostram(tickets: Ticket[]) {
   const serie = serieDeFluxo(tickets, { inicio, fim });
   return {
     // Início (ramo do solicitante)
-    abertas: tickets.filter(t => isTicketOpen(t.status)).map(t => [t.id, t.subject, t.requester, t.priority, t.status, t.time.getTime(), t.trackingToken]),
-    encerradas: tickets.filter(t => !isTicketOpen(t.status)).map(t => [t.id, t.subject, t.requester, t.status, t.time.getTime(), t.trackingToken]),
+    // Sem `trackingToken`: desde A5 ele difere DE PROPÓSITO (só nas OS dele) — teste próprio abaixo.
+    abertas: tickets.filter(t => isTicketOpen(t.status)).map(t => [t.id, t.subject, t.requester, t.priority, t.status, t.time.getTime()]),
+    encerradas: tickets.filter(t => !isTicketOpen(t.status)).map(t => [t.id, t.subject, t.requester, t.status, t.time.getTime()]),
     rotulos: tickets.map(t => [getTicketSiteLabel(t, SEDES), getTicketRegionLabel(t, REGIOES, SEDES), getTicketGroupLabel(t, REGIOES, SEDES)]),
     suspensasDoInicio: tickets.filter(t => suspensaVigente(t, AGORA)).length,
     travadasDoInicio: base.filter(t => isTicketOpen(t.status) && bloqueioParaAvancar(t)).length,
@@ -258,7 +264,55 @@ describe('os indicadores do Usuario não mudam com a projeção', () => {
   });
 
   it('OS inteira e OS projetada dão os MESMOS números em todas as contas', () => {
-    expect(oQueAsTelasMostram(projetadas('Usuario'))).toEqual(oQueAsTelasMostram(inteiras()));
+    expect(oQueAsTelasMostram(projetadas(DONO))).toEqual(oQueAsTelasMostram(inteiras()));
+  });
+
+  it('… para quem abriu parte das OS e para quem não abriu nenhuma (a chave não entra em KPI)', () => {
+    const outro = { role: 'Usuario', emailDoCadastro: 'outro@x.local' };
+    expect(oQueAsTelasMostram(projetadas(outro))).toEqual(oQueAsTelasMostram(inteiras()));
+    expect(oQueAsTelasMostram(projetadas(outro))).toEqual(oQueAsTelasMostram(projetadas(DONO)));
+  });
+});
+
+describe('a chave de acompanhamento só na OS que ele abriu (A5)', () => {
+  const doDono = ['OS-1', 'OS-7'];
+
+  it('quem abriu: `trackingToken` igual ao gravado e `minha: true`; nas outras, chave AUSENTE e `minha: false`', () => {
+    for (const t of serializadas()) {
+      const p = projetarOsParaPapel(t, DONO);
+      if (doDono.includes(String(t.id))) {
+        expect(p.trackingToken).toBe(`trk_${t.id}`);
+        expect(p.minha).toBe(true);
+      } else {
+        expect(p).not.toHaveProperty('trackingToken');
+        expect(p.minha).toBe(false);
+      }
+    }
+  });
+
+  it.each([
+    ['sem e-mail no cadastro', { role: 'Usuario' }],
+    ['e-mail vazio no cadastro', { role: 'Usuario', emailDoCadastro: '' }],
+    ['só espaços no cadastro', { role: 'Usuario', emailDoCadastro: '   ' }],
+    ['e-mail do TOKEN igual ao do dono, cadastro de outro', { role: 'Usuario', email: 'dono@x.local', emailDoCadastro: 'outro@x.local' }],
+    ['sem usuário', null],
+  ])('%s: nenhuma chave em OS nenhuma', (_nome, user) => {
+    for (const t of serializadas()) {
+      const p = projetarOsParaPapel(t, user);
+      expect(p).not.toHaveProperty('trackingToken');
+      expect(p.minha).toBe(false);
+    }
+  });
+
+  it('`minha` gravado na OS não conta: é calculado aqui', () => {
+    const p = projetarOsParaPapel({ id: 'X', trackingToken: 'trk_X', requesterEmail: 'a@x.local', minha: true }, DONO);
+    expect(p).toEqual({ id: 'X', minha: false, history: [] });
+  });
+
+  it('papel desconhecido também é dono da OS que abriu', () => {
+    const p = projetarOsParaPapel(serializeTicketForApi(BRUTAS[0]), { role: 'usuario', emailDoCadastro: 'dono@x.local' });
+    expect(p.trackingToken).toBe('trk_OS-1');
+    expect(p.minha).toBe(true);
   });
 });
 
@@ -269,7 +323,7 @@ describe('o que sai para quem não é da equipe', () => {
     'papel %s: nenhuma sentinela de campo interno, `history: []`',
     role => {
       for (const t of serializadas()) {
-        const p = projetarOsParaPapel(t, role);
+        const p = projetarOsParaPapel(t, { role, emailDoCadastro: 'dono@x.local' });
         expect(sentinelas(p)).toEqual([]);
         expect(p.history).toEqual([]);
       }
@@ -277,39 +331,42 @@ describe('o que sai para quem não é da equipe', () => {
   );
 
   it('as chaves de cima e de dentro são exatamente as liberadas', () => {
-    const p = projetarOsParaPapel(serializeTicketForApi(BRUTAS[6]), 'Usuario');
-    expect(Object.keys(p).sort()).toEqual([
+    const p = projetarOsParaPapel(serializeTicketForApi(BRUTAS[6]), DONO);
+    const liberadas = [
       'assignedTeam', 'attention', 'avaliacao', 'closedAt', 'createdAt', 'excludedFromMetrics',
       'guarantee', 'history', 'id', 'location', 'macroServiceId', 'macroServiceName', 'marcos',
-      'marcosSemData', 'nextAction', 'priority', 'region', 'regionId', 'requester',
+      'marcosSemData', 'minha', 'nextAction', 'priority', 'region', 'regionId', 'requester',
       'sector', 'sede', 'serviceCatalogId', 'serviceCatalogName', 'siteId', 'stageEnteredAt',
-      'stalledSince', 'status', 'subject', 'time', 'trackingToken', 'type', 'updatedAt', 'waterIssue',
-    ].sort());
+      'stalledSince', 'status', 'subject', 'time', 'type', 'updatedAt', 'waterIssue',
+    ];
+    expect(Object.keys(p).sort()).toEqual([...liberadas, 'trackingToken'].sort());
+    const deOutro = projetarOsParaPapel(serializeTicketForApi(BRUTAS[6]), { role: 'Usuario', emailDoCadastro: 'outro@x.local' });
+    expect(Object.keys(deOutro).sort()).toEqual([...liberadas].sort());
     expect(Object.keys(p.nextAction)).toEqual(['dueAt']);
     expect(p.attention).toBeNull();
     expect(Object.keys(p.avaliacao).sort()).toEqual(['aspectos', 'em', 'nota', 'resolveu']);
     expect(p.avaliacao).toEqual({ resolveu: true, nota: 5, aspectos: { qualidade: 4, prazo: 5, atendimento: 3, organizacao: 4 }, em: expect.any(String) });
-    const suspensa = projetarOsParaPapel(serializeTicketForApi(BRUTAS[4]), 'Usuario');
+    const suspensa = projetarOsParaPapel(serializeTicketForApi(BRUTAS[4]), DONO);
     expect(suspensa.attention).toEqual({ state: 'suspensa', reviewAt: expect.any(String) });
   });
 
   it('objeto aninhado que não é objeto vira null (não passa cru)', () => {
-    const p = projetarOsParaPapel({ id: 'X', nextAction: 'SENT-texto-solto', attention: ['SENT-lista'] }, 'Usuario');
+    const p = projetarOsParaPapel({ id: 'X', nextAction: 'SENT-texto-solto', attention: ['SENT-lista'] }, DONO);
     expect(p.nextAction).toBeNull();
     expect(p.attention).toBeNull();
     expect(sentinelas(p)).toEqual([]);
   });
 
   it('campo ausente continua ausente (o front distingue ausente de null)', () => {
-    const p = projetarOsParaPapel({ id: 'X' }, 'Usuario');
-    expect(p).toEqual({ id: 'X', history: [] });
+    const p = projetarOsParaPapel({ id: 'X' }, DONO);
+    expect(p).toEqual({ id: 'X', minha: false, history: [] });
   });
 });
 
 describe('a equipe recebe a OS inteira', () => {
   it.each(['Admin', 'Gestor', 'Diretor'])('%s recebe o mesmo objeto, sentinelas e tudo', role => {
     for (const t of serializadas()) {
-      expect(projetarOsParaPapel(t, role)).toBe(t);
+      expect(projetarOsParaPapel(t, { role, emailDoCadastro: 'dono@x.local' })).toBe(t);
     }
   });
 

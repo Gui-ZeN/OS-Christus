@@ -188,6 +188,20 @@ function resumoDaGarantia(ticket) {
 }
 
 /**
+ * O LINK GIRADO (A5/Q4, decisão do dono, 04/12/2026). `scripts/infra/girar-links-da-validacao.mjs`
+ * troca a chave das OS em validação — ela vazou para colegas da sede — e enfileira por
+ * esta mesma fila um aviso com `motivo: 'link-girado'`: mesmo despacho, mesmo modelo de
+ * mensagem, só o texto diz por que chegou outro link. O link sai da OS RELIDA no despacho,
+ * então é sempre o atual.
+ */
+export const MOTIVO_LINK_GIRADO = 'link-girado';
+const TEXTO_DO_LINK_GIRADO = {
+  title: 'Novo link de acompanhamento',
+  intro: 'O link anterior de acompanhamento desta OS deixou de valer. Este é o novo: use-o para acompanhar e confirmar a entrega.',
+  ctaLabel: 'Acompanhar e confirmar entrega',
+};
+
+/**
  * O corpo que o `handleSend` recebe para este aviso — o mesmo formato que o cliente
  * mandava, agora sem nada vindo dele. `null` quando não há para quem mandar.
  */
@@ -208,7 +222,10 @@ export function montarAvisoAoSolicitante(ticket, item, { baseUrl, regions = [], 
   // <nome>." casariam o mesmo regex. Com isso saíram `motivoDoCancelamento` e `semLink`.
   const corpo = `Status alterado de "${anterior}" para "${status}".`;
   const trackingUrl = `${baseUrl}/?tracking=${encodeURIComponent(String(ticket?.trackingToken || ''))}`;
-  const texto = textoDoAviso(status, corpo);
+  const girado = item?.motivo === MOTIVO_LINK_GIRADO;
+  const texto = girado ? TEXTO_DO_LINK_GIRADO : textoDoAviso(status, corpo);
+  // O endereço também no corpo: quem lê só o texto puro não vê o botão.
+  const mensagem = girado ? `${TEXTO_DO_LINK_GIRADO.intro}\n\nNovo link: ${trackingUrl}` : corpo;
   const regiao = resolveTicketRegion(ticket, regions, sites);
   const sede = resolveTicketSite(ticket, sites);
 
@@ -219,7 +236,8 @@ export function montarAvisoAoSolicitante(ticket, item, { baseUrl, regions = [], 
     // A lista conferida no modal é EXATA: sem somar as cópias da OS, "tirar" um
     // endereço não tiraria nada.
     ...(destinatarios ? { ccEmail: '', overrideConversationCopies: true } : {}),
-    trigger: gatilhoDaEtapa(status) || 'EMAIL-NOVA-MENSAGEM',
+    // O modelo da etapa diria "confirme a entrega" sem dizer que o link mudou.
+    trigger: girado ? 'EMAIL-NOVA-MENSAGEM' : gatilhoDaEtapa(status) || 'EMAIL-NOVA-MENSAGEM',
     variables: {
       requester: { name: ticket.requester, email: ticket.requesterEmail || '' },
       ticket: {
@@ -238,7 +256,7 @@ export function montarAvisoAoSolicitante(ticket, item, { baseUrl, regions = [], 
       previousStatus: anterior,
       currentStatus: status,
       director: { summary: '' },
-      message: { sender: 'Sistema Serv3', body: corpo },
+      message: { sender: 'Sistema Serv3', body: mensagem },
     },
     templateData: {
       title: texto.title,

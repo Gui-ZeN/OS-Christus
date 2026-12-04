@@ -12,6 +12,7 @@ import {
   entregarAvisoAgora,
   fetchTicketHistoryPage,
   fetchTicketsFromApi,
+  normalizarIdDaOs,
   patchTicketInApi,
 } from '../services/ticketsApi';
 import { requestPasswordResetInApi } from '../services/passwordResetApi';
@@ -40,6 +41,9 @@ interface AppContextType {
   tokenDeConfirmacaoDaVisita: string | null;
   tokenDaRevisaoSemanal: string | null;
   tokenDeAvaliacao: string | null;
+  /** O ID da OS aberta em só leitura (`?acompanhar=`); `null` = ausente ou fora do formato. */
+  osParaAcompanhar: string | null;
+  setOsParaAcompanhar: (id: string | null) => void;
   setTrackingTicketToken: (token: string | null) => void;
   inboxFilter: InboxFilter;
   osBoardFilter: OsBoardFilter;
@@ -191,6 +195,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [tokenDeConfirmacaoDaVisita, setTokenDeConfirmacaoDaVisita] = useState<string | null>(null);
   const [tokenDaRevisaoSemanal, setTokenDaRevisaoSemanal] = useState<string | null>(null);
   const [tokenDeAvaliacao, setTokenDeAvaliacao] = useState<string | null>(null);
+  const [osParaAcompanhar, setOsParaAcompanhar] = useState<string | null>(null);
   const [inboxFilter, setInboxFilterState] = useState<InboxFilter>(DEFAULT_FILTER);
   const [osBoardFilter, setOsBoardFilter] = useState<OsBoardFilter>(DEFAULT_OS_BOARD_FILTER);
   const [allTickets, setAllTickets] = useState<Ticket[]>([]);
@@ -692,6 +697,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
       return;
     }
 
+    // A OS da sede que a pessoa não abriu, só leitura (A5). Vem ANTES do tracking: se as
+    // duas chaves vierem juntas, fica o modo que age menos. Exige login — quem chega
+    // sem ele vai para a entrada e volta (App.tsx).
+    if (params.has('acompanhar')) {
+      setOsParaAcompanhar(normalizarIdDaOs(params.get('acompanhar')));
+      setCurrentView('acompanhar');
+      return;
+    }
+
     const queryTracking = params.get('tracking');
     const pathMatch = window.location.pathname.match(/^\/tracking\/([^/]+)\/?$/);
     const pathTracking = pathMatch ? decodeURIComponent(pathMatch[1]) : null;
@@ -818,6 +832,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
 
+    // `acompanhar` fica na URL também no login/entrada: é dele que a volta depois do
+    // login tira o ID (App.tsx). Em qualquer outra tela, sai.
+    if (currentView === 'acompanhar' && osParaAcompanhar) {
+      params.set('acompanhar', osParaAcompanhar);
+    } else if (currentView !== 'login' && currentView !== 'landing') {
+      params.delete('acompanhar');
+    }
+
     if (currentView === 'tracking' && trackingTicketToken) {
       params.set('tracking', trackingTicketToken);
       params.delete('view');
@@ -845,7 +867,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const query = params.toString();
     const newUrl = `${window.location.pathname}${query ? `?${query}` : ''}`;
     window.history.replaceState({}, '', newUrl);
-  }, [currentView, trackingTicketToken]);
+  }, [currentView, trackingTicketToken, osParaAcompanhar]);
 
   return (
     <AppContext.Provider
@@ -858,6 +880,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
         tokenDeConfirmacaoDaVisita,
         tokenDaRevisaoSemanal,
         tokenDeAvaliacao,
+        osParaAcompanhar,
+        setOsParaAcompanhar,
         setTrackingTicketToken,
         inboxFilter,
         setInboxFilter,
