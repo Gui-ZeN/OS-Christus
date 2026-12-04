@@ -2328,20 +2328,28 @@ export function InboxView() {
               Dados
             </button>
           </div>
-        <div className="hidden md:flex h-full">
-            <div className="h-full px-3 border-r border-roman-border flex items-center gap-2 bg-roman-bg border-t-2 border-t-roman-primary font-medium">
-              <span className="w-2 h-2 rounded-full bg-roman-primary"></span>
-              <span className="font-serif italic text-roman-text-sub mr-1 text-xs">#{activeTicket.id}</span>
-              {activeTicket.subject.length > 20
-                ? `${activeTicket.subject.substring(0, 20)}…`
-                : activeTicket.subject}
+        {/* ⚠️ `min-w-0` + `truncate`: a aba da OS É QUEM ENCOLHE.
+            Sem isso, item flex não encolhe abaixo do próprio conteúdo, e no tablet
+            (768px, cabeçalho de 480px) a aba empurrava "Painel da OS" e o nome de quem
+            está logado para fora da borda — +3 a +21px conforme o número e o assunto da
+            OS aberta. Com `overflow-hidden` na raiz, o que passa da borda some sem
+            barra para chegar. O assunto inteiro está logo abaixo, no título. */}
+        <div className="hidden md:flex h-full min-w-0">
+            <div className="h-full min-w-0 px-3 border-r border-roman-border flex items-center gap-2 bg-roman-bg border-t-2 border-t-roman-primary font-medium">
+              <span className="w-2 h-2 shrink-0 rounded-full bg-roman-primary"></span>
+              <span className="shrink-0 font-serif italic text-roman-text-sub mr-1 text-xs">#{activeTicket.id}</span>
+              <span className="truncate">
+                {activeTicket.subject.length > 20
+                  ? `${activeTicket.subject.substring(0, 20)}…`
+                  : activeTicket.subject}
+              </span>
             </div>
-            <button onClick={() => navigateTo('public-form')} className="h-full px-3 border-r border-roman-border flex items-center gap-2 hover:bg-roman-bg cursor-pointer text-roman-text-sub">
+            <button onClick={() => navigateTo('public-form')} className="h-full shrink-0 px-3 border-r border-roman-border flex items-center gap-2 hover:bg-roman-bg cursor-pointer text-roman-text-sub">
               <Plus size={16} />
               <span className="font-serif">Nova OS</span>
             </button>
           </div>
-          <div className="ml-auto flex items-center gap-3 px-4">
+          <div className="ml-auto flex shrink-0 items-center gap-3 px-4">
             {isCompactInboxWorkspace && (
               <button
                 onClick={() => {
