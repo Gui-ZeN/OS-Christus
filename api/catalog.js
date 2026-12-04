@@ -1,5 +1,6 @@
 import { requireAuthenticatedUser, requireOperationalManager, requireUserWithRoles , resolveActor } from './_lib/authz.js';
-import { slugify, repairMojibake } from './_lib/text.js';
+import { slugify, repairMojibake, normalizeKey } from './_lib/text.js';
+import { matchSiteCode, tightKey } from './_lib/siteMatch.js';
 import { writeAuditLog } from './_lib/auditLogs.js';
 import { getAdminDb } from './_lib/firebaseAdmin.js';
 import { HttpError, readJsonBody, sendJson } from './_lib/http.js';
@@ -23,14 +24,108 @@ const ENTITY_COLLECTION_MAP = {
   serviceCatalog: 'serviceCatalog',
   materials: 'materials',
 };
-const GESTOR_MUTABLE_ENTITIES = new Set(['macroServices', 'serviceCatalog', 'materials']);
+/**
+ * O que o Gestor mexe no catálogo.
+ *
+ * Sedes e regiões entraram em 04/12/2026 (decisão do dono): o Gestor CRIA sede e região
+ * novas. Editar (inclusive renomear), desativar e excluir continuam só do Admin. Ver
+ * `travarTerritorioParaGestor`.
+ */
+const GESTOR_MUTABLE_ENTITIES = new Set(['macroServices', 'serviceCatalog', 'materials', 'regions', 'sites']);
+const GESTOR_NAO_EXCLUI = new Set(['regions', 'sites']);
 
-function assertCatalogMutationAllowed(user, entity) {
+function assertCatalogMutationAllowed(user, entity, { exclusao = false } = {}) {
   if (user?.role !== 'Gestor') return;
+  if (exclusao && GESTOR_NAO_EXCLUI.has(entity)) {
+    const error = new Error('Excluir sede ou região é só do Admin.');
+    error.statusCode = 403;
+    throw error;
+  }
   if (GESTOR_MUTABLE_ENTITIES.has(entity)) return;
-  const error = new Error('Gestor pode alterar apenas macroservicos, servicos e materiais.');
+  const error = new Error('Gestor pode alterar apenas o catálogo técnico, sedes e regiões.');
   error.statusCode = 403;
   throw error;
+}
+
+/**
+ * ⚠️ O TERRITÓRIO DE UMA OS É CALCULADO NA HORA, A PARTIR DE TEXTO (04/12/2026).
+ *
+ * `ticketAccess.js` casa a OS e o escopo de cada pessoa por id/código/NOME da sede e da
+ * região — e a OS guarda o nome da região e o código da sede como texto; o usuário guarda
+ * `regionIds`/`siteIds`; o e-mail recebido escolhe a sede por código e apelido. Então
+ * mexer no catálogo É redistribuir OS. O `seguranca` provou duas escaladas: trocar a
+ * região/código de uma sede, e — em dois passos — renomear a região dos outros para
+ * liberar o nome e dá-lo à própria. Decisão do dono: o Gestor só CRIA.
+ *
+ * - sede/região existente: nada, nem o nome (só o Admin);
+ * - nova: nasce ativa; sede, numa região que existe;
+ * - id/código/nome/apelido novos não podem bater (régua do acesso: `normalizeKey` e
+ *   `tightKey`) com o catálogo, com o texto guardado nas OS (`region`, `sede`,
+ *   `regionId`, `siteId`) nem com o escopo de algum usuário — "livre no catálogo" não
+ *   quer dizer "ninguém aponta para isso";
+ * - apelido novo não pode já levar e-mail para outra sede.
+ *
+ * Ressalva aceita: checagem e gravação não são atômicas (dois Gestores criando ao mesmo
+ * tempo o mesmo código). O efeito é duplicata, não escalada — os dois valores são novos.
+ */
+async function travarTerritorioParaGestor(db, entity, record) {
+  const recusar = mensagem => {
+    const error = new Error(mensagem);
+    error.statusCode = 403;
+    throw error;
+  };
+  const texto = valor => String(valor ?? '').trim();
+  const apelidos = lista => (Array.isArray(lista) ? lista.map(texto).filter(Boolean) : []);
+  const id = texto(record?.id);
+  const colecao = entity === 'sites' ? 'sites' : 'regions';
+  if (id && (await db.collection(colecao).doc(id).get()).exists) {
+    recusar('Editar sede ou região que já existe é só do Admin: nome, código e região decidem quem vê as OS.');
+  }
+  if (record?.active === false) recusar('Sede ou região nova nasce ativa.');
+
+  const [sitesSnap, regionsSnap, ticketsSnap, usersSnap] = await Promise.all([
+    db.collection('sites').get(),
+    db.collection('regions').get(),
+    db.collection('tickets').select('region', 'sede', 'regionId', 'siteId').get(),
+    db.collection('users').select('regionIds', 'siteIds').get(),
+  ]);
+  const sedes = sitesSnap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+  const regioes = regionsSnap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+  if (entity === 'sites' && !regioes.some(item => item.id === texto(record?.regionId))) {
+    recusar('A sede precisa de uma região que já exista.');
+  }
+
+  const chaves = valor => [normalizeKey(valor), tightKey(valor)].filter(Boolean);
+  // O id que o servidor vai gerar sai do código ou do nome (`slugify`); entra também.
+  const novos = [id, slugify(texto(record?.code) || texto(record?.name)), texto(record?.code), texto(record?.name), ...apelidos(record?.aliases)];
+  const pedidas = new Set(novos.filter(Boolean).flatMap(chaves));
+  const bate = valores => valores.filter(Boolean).flatMap(chaves).some(chave => pedidas.has(chave));
+
+  for (const item of [...sedes, ...regioes]) {
+    if (bate([item.id, item.code, item.name, ...apelidos(item.aliases)])) {
+      recusar(`"${item.name || item.code || item.id}" já usa esse nome ou código — escolha outro.`);
+    }
+  }
+  for (const doc of ticketsSnap.docs) {
+    const os = doc.data();
+    if (bate([os.region, os.sede, os.regionId, os.siteId])) {
+      // O número da OS fica no log: ela pode ser de território que o Gestor não vê.
+      console.warn(`[catalog] Gestor barrado: valor já usado na ${doc.id}`);
+      recusar('Esse nome ou código já aparece em OS antigas — escolha outro, ou peça ao Admin.');
+    }
+  }
+  for (const doc of usersSnap.docs) {
+    const pessoa = doc.data();
+    if (bate([...(pessoa.regionIds || []), ...(pessoa.siteIds || [])])) {
+      recusar('Esse nome ou código já está no escopo de algum usuário — escolha outro, ou peça ao Admin.');
+    }
+  }
+  if (entity === 'sites') {
+    for (const apelido of apelidos(record?.aliases)) {
+      const destino = matchSiteCode(apelido, sedes);
+      if (destino) recusar(`O apelido "${apelido}" já leva e-mails para ${destino.name || destino.code}.`);
+    }
+  }
 }
 
 /**
@@ -740,6 +835,9 @@ export default async function handler(req, res) {
 
       const entity = String(body?.entity || '').trim();
       assertCatalogMutationAllowed(adminUser, entity);
+      if (adminUser.role === 'Gestor' && (entity === 'sites' || entity === 'regions')) {
+        await travarTerritorioParaGestor(db, entity, body?.record || {});
+      }
       const { before, after } = await upsertCatalogEntry(db, entity, body?.record || {});
       await writeAuditLog({
         actor,
@@ -762,7 +860,7 @@ export default async function handler(req, res) {
       if (!entity || !id) {
         return sendJson(res, 400, { ok: false, error: 'entity e id sao obrigatorios.' });
       }
-      assertCatalogMutationAllowed(adminUser, entity);
+      assertCatalogMutationAllowed(adminUser, entity, { exclusao: true });
 
       const before = await deleteCatalogEntry(db, entity, id);
       await writeAuditLog({
