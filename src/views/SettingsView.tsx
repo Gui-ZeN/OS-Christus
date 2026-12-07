@@ -38,6 +38,10 @@ import { FeedbackBanner } from './configuracoes/FeedbackBanner';
 import { mensagemDeErro } from '../utils/errorMessage';
 type SettingsSection = 'access' | 'territory' | 'catalog' | 'templates' | 'priorities' | 'integrations';
 
+// O Gestor vê o catálogo técnico e, desde 04/12/2026, o território (cria sede e região;
+// editar e excluir seguem só do Admin — o servidor recusa).
+const SECOES_DO_GESTOR: SettingsSection[] = ['catalog', 'territory'];
+
 const DEFAULT_TEMPLATE: EmailTemplateSettings = {
   trigger: 'EMAIL-NOVA-OS',
   subject: '{{ticket.id}} - {{ticket.subject}}',
@@ -374,7 +378,7 @@ export function SettingsView() {
   } | null>(null);
 
   useEffect(() => {
-    if (isGestor && section !== 'catalog') {
+    if (isGestor && !SECOES_DO_GESTOR.includes(section)) {
       setSection('catalog');
     }
   }, [isGestor, section]);
@@ -816,7 +820,7 @@ export function SettingsView() {
           <EmptyState
             icon={Mail}
             title="Acesso restrito"
-            description="As configurações do sistema estão disponíveis para Admin; Gestor acessa apenas catálogo operacional."
+            description="As configurações do sistema estão disponíveis para Admin; Gestor acessa o catálogo operacional e cria sedes e regiões novas."
           />
         </div>
       </div>
@@ -831,7 +835,7 @@ export function SettingsView() {
       ]
     : [];
   const visibleSections = (Object.entries(SECTION_META) as Array<[SettingsSection, (typeof SECTION_META)[SettingsSection]]>)
-    .filter(([key]) => !isGestor || key === 'catalog');
+    .filter(([key]) => !isGestor || SECOES_DO_GESTOR.includes(key as SettingsSection));
   const sectionMeta = SECTION_META[section];
 
   return (
@@ -966,8 +970,9 @@ export function SettingsView() {
                                   <div className="text-[11px] text-roman-text-sub">{item.code || item.id}</div>
                                 </div>
                                 <div className="flex items-center gap-3">
-                                  <button onClick={() => setRegionDraft({ id: item.id, code: item.code || '', name: item.name, group: item.group || 'operacao' })} className="inline-flex min-h-6 items-center text-xs font-medium text-roman-primary hover:underline">Editar</button>
-                                  <button onClick={() => setPendingCatalogDelete({ entity: 'regions', id: item.id, label: `a região ${item.name}` })} className="inline-flex min-h-6 items-center gap-1 text-xs font-medium text-roman-danger hover:underline"><Trash2 size={14} />Excluir</button>
+                                  {/* Editar (até o nome) e excluir região são só do Admin: o nome e o código decidem quem vê as OS (04/12/2026). */}
+                                  {!isGestor && <button onClick={() => setRegionDraft({ id: item.id, code: item.code || '', name: item.name, group: item.group || 'operacao' })} className="inline-flex min-h-6 items-center text-xs font-medium text-roman-primary hover:underline">Editar</button>}
+                                  {!isGestor && <button onClick={() => setPendingCatalogDelete({ entity: 'regions', id: item.id, label: `a região ${item.name}` })} className="inline-flex min-h-6 items-center gap-1 text-xs font-medium text-roman-danger hover:underline"><Trash2 size={14} />Excluir</button>}
                                 </div>
                               </div>
                             ))}
@@ -1003,8 +1008,9 @@ export function SettingsView() {
                                   )}
                                 </div>
                                 <div className="flex items-center gap-3">
-                                  <button onClick={() => setSiteDraft({ id: item.id, code: item.code || '', name: item.name, regionId: item.regionId, aliases: (item.aliases || []).join(', ') })} className="inline-flex min-h-6 items-center text-xs font-medium text-roman-primary hover:underline">Editar</button>
-                                  <button onClick={() => setPendingCatalogDelete({ entity: 'sites', id: item.id, label: `a sede ${item.name}` })} className="inline-flex min-h-6 items-center gap-1 text-xs font-medium text-roman-danger hover:underline"><Trash2 size={14} />Excluir</button>
+                                  {/* Editar (até o nome) e excluir sede são só do Admin: região, código e nome decidem quem vê as OS. */}
+                                  {!isGestor && <button onClick={() => setSiteDraft({ id: item.id, code: item.code || '', name: item.name, regionId: item.regionId, aliases: (item.aliases || []).join(', ') })} className="inline-flex min-h-6 items-center text-xs font-medium text-roman-primary hover:underline">Editar</button>}
+                                  {!isGestor && <button onClick={() => setPendingCatalogDelete({ entity: 'sites', id: item.id, label: `a sede ${item.name}` })} className="inline-flex min-h-6 items-center gap-1 text-xs font-medium text-roman-danger hover:underline"><Trash2 size={14} />Excluir</button>}
                                 </div>
                               </div>
                             ))}

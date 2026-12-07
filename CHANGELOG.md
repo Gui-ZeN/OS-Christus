@@ -454,6 +454,32 @@ mexe só no servidor e nos testes).
 - ⚠️ Pendente (LGPD, sem regressão): o Usuario ainda recebe notas internas do histórico
   e os e-mails da OS — depende de decidir o que ele precisa ver.
 
+## 2026-12-04 (Gestor vê a aba de território e as sedes do escopo no filtro)
+
+- A aba "Sedes e Regiões" de Configurações passa a aparecer para o Gestor — o commit
+  anterior liberou o servidor, mas a tela só mostrava "Catálogo Técnico" para ele.
+- Caixa de Entrada e Gestão: o filtro "Sede" do Gestor (e demais perfis fora do Admin) lista as
+  sedes do território dele mesmo sem OS — antes só as que já tinham OS, e sede recém-criada
+  não aparecia. O servidor manda `sedesDoEscopo` no GET do catálogo, calculado pela mesma
+  `buildAllowedScope` que decide quais OS a pessoa lê. Admin não recebe (vê todas).
+  Na Gestão, o Admin passa a ver todas as sedes do cadastro (antes, só as que tinham OS).
+- Atenção: Gestor com sede fixa no cadastro (`siteIds`) só tem aquelas sedes no escopo;
+  sede nova da região dele só entra se o escopo dele for por região.
+
+## 2026-12-04 (Gestor cadastra sedes e regiões)
+
+- Decisão do dono: o Gestor CRIA sede e região novas em Configurações, além do catálogo
+  técnico (macroserviços, serviços e materiais) que já mexia.
+- ⚠️ Editar sede ou região existente — inclusive renomear —, desativar e excluir seguem só
+  do Admin. O território de uma OS é calculado na hora a partir de TEXTO (nome da região e
+  código da sede guardados na OS; `regionIds`/`siteIds` no usuário), e o `seguranca` provou
+  duas escaladas: mover ou recodificar uma sede, e renomear a região dos outros para liberar
+  o nome e dá-lo à própria (dois passos). Por isso o que é novo também não pode bater com
+  nome/código/apelido do catálogo, de OS antigas ou do escopo de algum usuário
+  (`travarTerritorioParaGestor`, em `api/catalog.js`).
+- Na tela, Editar e Excluir de sede e região somem para o Gestor.
+- Teste: `tests/integration/catalogo-do-gestor.mjs` (28).
+
 ## 2026-12-01 (a avaliação ganha link próprio)
 
 O e-mail de encerramento vai para a lista que quem encerra escolhe — às vezes não é o

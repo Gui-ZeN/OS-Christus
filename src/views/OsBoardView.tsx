@@ -237,6 +237,8 @@ export function OsBoardView() {
   const [filtrosAbertos, setFiltrosAbertos] = useState(false);
   const podeTrocarEtapa = currentUser?.role === 'Admin' || currentUser?.role === 'Gestor';
   const [sites, setSites] = useState<CatalogSite[]>([]);
+  // Ids das sedes do território de quem está logado (o servidor calcula; null = Admin).
+  const [sedesDoEscopo, setSedesDoEscopo] = useState<string[] | null>(null);
 
   // O filtro mora no CONTEXTO, não em estado local: esta view desmonta ao abrir
   // uma OS, e com `useState` a seleção se perdia toda vez que a pessoa voltava.
@@ -248,7 +250,10 @@ export function OsBoardView() {
     (async () => {
       try {
         const catalog = await fetchCatalog();
-        if (!cancelled) setSites(catalog.sites);
+        if (!cancelled) {
+          setSites(catalog.sites);
+          setSedesDoEscopo(catalog.sedesDoEscopo);
+        }
       } catch {
         if (!cancelled) setSites([]);
       }
@@ -273,7 +278,14 @@ export function OsBoardView() {
 
   const distinct = (values: string[]) =>
     Array.from(new Set(values.filter(Boolean))).sort((a, b) => a.localeCompare(b, 'pt-BR'));
-  const sedeOptions = useMemo(() => distinct(decorated.map(d => d.siteLabel)), [decorated]);
+  // Sedes das OS + as do cadastro que a pessoa alcança, com ou sem OS (04/12/2026): antes
+  // só as das OS, e sede recém-criada não aparecia. Admin: todas; demais: as do território,
+  // pela mesma regra do servidor que decide quais OS ela lê (`sedesDoEscopo`).
+  const sedeOptions = useMemo(() => {
+    const doCadastro = (currentUser?.role === 'Admin' ? sites : sites.filter(site => sedesDoEscopo?.includes(site.id)))
+      .map(site => site.code || site.name);
+    return distinct([...decorated.map(d => d.siteLabel), ...doCadastro]);
+  }, [decorated, sites, sedesDoEscopo, currentUser?.role]);
   const macroOptions = useMemo(() => distinct(decorated.map(d => d.macro)), [decorated]);
   const serviceOptions = useMemo(() => distinct(decorated.map(d => d.service)), [decorated]);
   const teamOptions = useMemo(() => distinct(decorated.map(d => d.team)), [decorated]);

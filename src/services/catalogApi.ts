@@ -86,6 +86,8 @@ export async function fetchCatalog({ incluirInativos = false } = {}) {
     serviceCatalog: (json.serviceCatalog || []) as CatalogServiceItem[],
     materials: (json.materials || []) as CatalogMaterial[],
     vendorPreferences: (json.vendorPreferences || []) as CatalogVendorPreference[],
+    // Ids das sedes do território de quem está logado; ausente para o Admin (vê todas).
+    sedesDoEscopo: Array.isArray(json.sedesDoEscopo) ? (json.sedesDoEscopo as string[]) : null,
   };
 }
 
