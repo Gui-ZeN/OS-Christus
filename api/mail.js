@@ -30,6 +30,7 @@ import {
   gmailSend,
   gmailStartWatch,
   gmailCheckCredential,
+  conversaTemMensagemEnviada,
 } from './_lib/gmail.js';
 import { HttpError, readJsonBody, sendError, sendJson } from './_lib/http.js';
 import { isAttachmentContentCompatible, isAllowedAttachmentMime, normalizeMimeType } from './_lib/attachments.js';
@@ -48,17 +49,18 @@ import {
 import {
   displayNameFromEmail,
   cortarTrechoJaConhecido,
+  ehEncaminhamento,
   extractInboundMessageBody,
   hasWaterIssueSignal,
 } from './_lib/inboundBody.js';
 import { canRoleReadAttachmentPath, isAttachmentPathInTicketScope } from './_lib/attachmentAccess.js';
 import { buscadorDeReferencia } from './_lib/referenciaDoAnexo.js';
 import { isTicketOpen } from './_lib/statusFlow.js';
-import { matchSiteCode } from './_lib/siteMatch.js';
+import { matchSiteCode, sedeCitadaNoAssunto } from './_lib/siteMatch.js';
 import { detectAuthorization } from './_lib/authorization.js';
 import { recomputeOperationalAttention } from './_lib/operationalAttention.js';
 import { detectBounce } from './_lib/bounce.js';
-import { parseTicketId, stripReplyForwardPrefixes, parseNewTicketSubjectCandidates, isLikelyThreadReply } from './_lib/inboundSubject.js';
+import { parseTicketId, stripReplyForwardPrefixes, stripSubjectPrefixes, parseNewTicketSubjectCandidates, isLikelyThreadReply, motivoParaNaoUsarSedeSolta } from './_lib/inboundSubject.js';
 import { findDeletedTicketForInbound } from './_lib/deletedTickets.js';
 import {
   filterCopyRecipients as filterCopyRecipientsPure,
@@ -551,6 +553,10 @@ async function appendInboundMessageToTicketHistory(db, ticketId, message) {
     }
   }
 
+  // ⚠️ Nem do solicitante: um encaminhamento é a conversa de OUTRAS pessoas, e a página
+  // de acompanhamento é um link que se repassa (dono, 04/12/2026; ver `ehEncaminhamento`).
+  if (visibility === 'public' && ehEncaminhamento(message)) visibility = 'internal';
+
   /**
     * As mensagens que esta OS já tem, para reconhecer a citação sem marcador.
     *
@@ -857,7 +863,24 @@ async function processGmailInboundMessage(db, msg, source) {
   // Trava o tamanho do corpo ANTES de qualquer persistência: e-mail com corpo
   // gigante (thread reencaminhada N vezes) estouraria o teto de 1 MiB/doc do
   // Firestore e derrubaria o processamento de TODAS as mensagens do lote.
-  msg = { ...msg, text: truncateInboundBody(msg?.text), html: truncateInboundBody(msg?.html) };
+  // ⚠️ Assunto e remetente também (seguranca, N1-c, 07/12/2026): chegam sem corte do Gmail, e
+  // as regex de assunto/remetente com 100 K de "[" ou de espaços levavam 15–30 s. O RFC 5322
+  // dá 998 caracteres por linha; 2.000 sobra para cabeçalho dobrado de verdade.
+  // ⚠️ O remetente gigante é DESCARTADO, nunca cortado (seguranca, I1): cortar no meio deixa a
+  // aspa do nome sem fecho e o `<atacante@…>` de fora, e `firstEmail` passa a ler o endereço
+  // que o atacante escreveu no NOME ("gestor@… xxxx…" <atacante@…>). O DMARC só autentica o
+  // domínio de verdade, então a mensagem entrava como do gestor: autorização forjada, dono
+  // da OS trocando a cópia. Sem remetente, ela não vira identidade de ninguém.
+  const TETO_DO_CABECALHO = 2_000;
+  const cortarAssunto = valor => (valor == null ? valor : String(valor).slice(0, TETO_DO_CABECALHO));
+  const descartarRemetenteGigante = valor => (valor == null || String(valor).length <= TETO_DO_CABECALHO ? valor : '');
+  msg = {
+    ...msg,
+    text: truncateInboundBody(msg?.text),
+    html: truncateInboundBody(msg?.html),
+    subject: cortarAssunto(msg?.subject),
+    from: descartarRemetenteGigante(msg?.from),
+  };
 
   // Bounce/NDR do provedor (ex.: "Message blocked"): avisa na OS em vez de
   // descartar como mensagem automática (o ignore abaixo o jogaria fora).
@@ -925,7 +948,7 @@ async function processGmailInboundMessage(db, msg, source) {
         }).catch(() => null);
 
     const createdTicket =
-      explicitTicketId || referencedTicketId || lapide ? null : await createTicketFromInbound(db, msg);
+      explicitTicketId || referencedTicketId || lapide ? null : await createTicketFromInbound(db, msg, { sedeLivreNoAssunto: true });
     const ticketId = remetenteDeFora ? null : explicitTicketId || referencedTicketId || createdTicket?.id;
     if (!ticketId) {
       // Antes isto era um descarte MUDO: e-mail com [SEDE] desconhecida (ou sem
@@ -964,6 +987,10 @@ async function processGmailInboundMessage(db, msg, source) {
             // perdeu e não daria como recuperá-la: a OS criada depois nasceria vazia,
             // e a pessoa teria que ir caçar o e-mail no Gmail.
             text: truncateInboundBody(extractInboundMessageBody(msg.text, msg.html) || ''),
+            // ⚠️ Decidido AQUI, no e-mail cru: o `text` acima já passou pelo extrator, que
+            // apaga a linha "Forwarded message". Olhar só ele no "criar" publicava a
+            // conversa encaminhada (seguranca, 04/12/2026; ver `ehEncaminhamento`).
+            encaminhamento: ehEncaminhamento(msg),
             messageId: messageId || null,
             threadId: msg.threadId || null,
             // Anexos NÃO são preservados: eles só sobem quando há uma OS de destino.
@@ -1451,11 +1478,75 @@ async function resolveSiteFromSubject(db, subject) {
   return null;
 }
 
-async function createTicketFromInbound(db, message) {
+function assuntoSemPrefixos(assunto) {
+  let atual = String(assunto || '');
+  let anterior = '';
+  while (atual !== anterior) {
+    anterior = atual;
+    atual = stripSubjectPrefixes(atual.replace(/^\s*(?:(?:res|enc)\s*:\s*)+/i, ''));
+  }
+  return atual;
+}
+
+/**
+ * A sede citada SOLTA no assunto ("Vazamento Aldeota"), para o e-mail que não trouxe
+ * `[SEDE]` reconhecida. Devolve { site, region, parsedSubject, achada } ou null.
+ *
+ * ⚠️ Fica FORA de `resolveSiteFromSubject` de propósito. Aquela função também serve à
+ * Triagem ("Criar OS" com a sede escolhida por quem clicou) e ao reprocessamento, que
+ * regrava a sede de OS antigas; um fallback ali escolheria sede fora do território
+ * autorizado ou trocaria a sede de OS já existentes (seguranca, E1). A regra de quais
+ * palavras contam mora em `sedeCitadaNoAssunto`; a de quais mensagens podem usá-la,
+ * em `motivoParaNaoUsarSedeSolta`.
+ */
+async function resolverSedeSoltaNoAssunto(db, message) {
+  // O Reply-To junto: é a caixa da equipe, e e-mail citado DELA também é resposta (E1-a).
+  const enderecosDoSistema = [...getSystemMailboxEmails(), String(process.env.GMAIL_REPLY_TO_EMAIL || '').trim().toLowerCase()];
+  // O nome como `buildFromHeader` (gmail.js) o escreve: o Outlook mostra só ele ("De: SERV3").
+  const nomesDoSistema = [process.env.GMAIL_FROM_NAME ?? 'Serv3'];
+  if (motivoParaNaoUsarSedeSolta(message, { enderecosDoSistema, nomesDoSistema })) return null;
+  const [sites, regions] = await Promise.all([getCachedSites(db), getCachedRegions(db)]);
+  const achada = sedeCitadaNoAssunto(message.subject, sites, regions);
+  if (!achada) return null;
+
+  // A conversa já tem mensagem esperando na fila: esta é continuação dela, e virar OS
+  // sozinha deixaria a irmã para trás — a próxima triagem criaria a 2ª OS (E5). E se
+  // alguém DESCARTOU a 1ª mensagem da conversa, foi decisão de gente sobre o assunto:
+  // a continuação não vira OS pelas costas dela (seguranca, R1-c).
+  const threadId = String(message.threadId || '').trim();
+  if (threadId) {
+    const irmas = await db.collection('inboundDropped').where('threadId', '==', threadId).limit(20).get();
+    if (irmas.docs.some(doc => doc.data()?.status === 'pendente' || doc.data()?.resolution === 'descartada')) return null;
+  }
+
+  // A conversa tem mensagem que ESTA caixa enviou: é resposta ao Serv3 (o aviso de chuva,
+  // a checagem de visita, que não tem rodapé) ou à equipe. "Ok, vou ver" não vira OS (E3).
+  // Por último, porque custa uma ida ao Gmail — e só a mensagem que achou sede chega aqui.
+  // ⚠️ Não pelo Message-Id: o Gmail troca o nosso (ver `conversaTemMensagemEnviada`).
+  if (await conversaTemMensagemEnviada(threadId)) return null;
+
+  const region = regions.find(item => item.id === achada.site.regionId) || null;
+  if (!region) return null;
+  return {
+    site: achada.site,
+    region,
+    parsedSubject: {
+      siteCode: achada.site.code || achada.site.id,
+      // RES:/ENC: (Outlook em português) junto: aqui a resposta entre pessoas entra, e o
+      // assunto da OS não pode nascer "RES: Re: lâmpada Aldeota".
+      subject: assuntoSemPrefixos(message.subject) || String(message.subject || '').trim(),
+    },
+    achada,
+  };
+}
+
+async function createTicketFromInbound(db, message, { sedeLivreNoAssunto = false, encaminhamento = null } = {}) {
   // Checa antes de consumir um número de OS, para não deixar buracos na sequência.
-  const resolved = await resolveSiteFromSubject(db, message.subject);
+  const resolved =
+    (await resolveSiteFromSubject(db, message.subject)) ||
+    (sedeLivreNoAssunto ? await resolverSedeSoltaNoAssunto(db, message) : null);
   if (!resolved) return null;
-  const { site, region, parsedSubject } = resolved;
+  const { site, region, parsedSubject, achada } = resolved;
 
   const ticketId = await buildNextTicketId(db);
   const trackingToken = `trk_${randomUUID().replace(/-/g, '').slice(0, 16)}`;
@@ -1497,6 +1588,9 @@ async function createTicketFromInbound(db, message) {
         sender: requester,
         time: now,
         text: description,
+        // ⚠️ Encaminhamento é a conversa de outras pessoas: só a equipe (ver `ehEncaminhamento`).
+        // Quem chama com o corpo já extraído (a Triagem) traz o veredito pronto.
+        ...((encaminhamento ?? ehEncaminhamento(message)) ? { visibility: 'internal' } : {}),
       },
       {
         id: `${ticketId}-s1`,
@@ -1505,6 +1599,19 @@ async function createTicketFromInbound(db, message) {
         time: now,
         text: `${ticketId} registrada automaticamente por e-mail.`,
       },
+      // Quem aceitar a OS precisa saber que a sede foi DEDUZIDA, para conferir. Interna:
+      // a página pública de acompanhamento recusa a entrada. O trecho citado vem do
+      // catálogo (é o nome ou código que casou), nunca do assunto cru (E6).
+      ...(achada
+        ? [{
+            id: `${ticketId}-s2`,
+            type: 'system',
+            sender: 'Sistema',
+            time: now,
+            visibility: 'internal',
+            text: `Sede ${site.code || site.id} reconhecida pelo ${achada.tipo} "${achada.tipo === 'código' ? achada.trecho.toUpperCase() : achada.trecho}" no assunto (o e-mail veio sem [SEDE]). Se estiver errada, troque a sede da OS.`,
+          }]
+        : []),
     ],
   };
 
@@ -2601,7 +2708,9 @@ async function handleDroppedInbound(req, res) {
         attachments: [],
         internalDate: toDateOrNull(item.receivedAt) || toDateOrNull(item.createdAt) || new Date(),
         messageId: item.messageId || null,
-      });
+        // Item gravado antes do campo existir: não dá mais para saber, e a dúvida fica
+        // com a equipe. Em 04/12/2026 a fila de produção não tinha nenhum pendente.
+      }, { encaminhamento: typeof item.encaminhamento === 'boolean' ? item.encaminhamento : true });
 
       if (!criada?.id) {
         return sendJson(res, 400, { ok: false, error: `Sede "${sede}" não existe no catálogo.` });
@@ -4225,7 +4334,18 @@ async function reprocessInboundWindow(db, sinceDate) {
           messageId: inbound.messageId || doc.id,
           internalDate: createdAt,
         },
-        {}
+        // ⚠️ A MESMA REGRA DO RECEBIMENTO (`appendInboundMessageToTicketHistory`): só o
+        // solicitante, e sem encaminhamento, sai na página pública. Antes tudo o que
+        // a recuperação acrescentava era público — inclusive fornecedor e colega, e o
+        // encaminhamento que o recebimento escondeu (seguranca, 04/12/2026).
+        {
+          visibility:
+            firstEmail(inbound.fromEmail) &&
+            normalizeKey(firstEmail(inbound.fromEmail)) === normalizeKey(firstEmail(ticketData.requesterEmail)) &&
+            !ehEncaminhamento(inbound)
+              ? 'public'
+              : 'internal',
+        }
       );
       // Atômico: relê o histórico fresco DENTRO da transação. Antes lia o
       // snapshot stale `ticketData` e escrevia sem transação — race com edição

@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import { motivoParaNaoUsarSedeSolta } from '../../api/_lib/inboundSubject.js';
 import {
   displayNameFromEmail,
   dropContactNoiseLines,
+  ehEncaminhamento,
   extractForwardedMessageBody,
   extractInboundMessageBody,
   hasWaterIssueSignal,
@@ -527,5 +529,182 @@ describe('stripSystemEcho', () => {
   it('mensagem que é SÓ o eco não vira vazia', () => {
     const texto = 'Este é um comunicado automático do sistema Serv3.';
     expect(stripSystemEcho(texto)).toBe(texto);
+  });
+});
+
+// ⚠️ O corpo de um encaminhamento é só da equipe (dono, 04/12/2026): a página de
+// acompanhamento é um link que se repassa, e o encaminhamento é a conversa de outros.
+describe('ehEncaminhamento', () => {
+  const MARCADOR = ['Segue para providência.', '', '---------- Forwarded message ---------',
+    'De: Fulana <f@exemplo.com.br>', '', 'O valor aprovado pela direção é R$ 3.500,00.'].join('\n');
+
+  it.each([
+    'ENC: Portão emperrado',
+    'Fwd: Portão emperrado',
+    'FW: Portão emperrado',
+    'enc : Portão emperrado',
+    '[DL] ENC: Portão emperrado',
+    '[DL] Título: Fwd: Portão emperrado',
+    'Fwd: Re: Portão emperrado',
+  ])('assunto %s é encaminhamento, mesmo sem marcador no corpo (Outlook)', subject => {
+    expect(ehEncaminhamento({ subject, text: 'O portão não fecha.' })).toBe(true);
+  });
+
+  it('marcador do Gmail no corpo, com o assunto reescrito', () => {
+    expect(ehEncaminhamento({ subject: 'Portão emperrado', text: MARCADOR })).toBe(true);
+  });
+
+  it('sem text/plain: marcador no HTML (achatado numa linha só)', () => {
+    const html = '<div>Segue.</div><div>---------- Forwarded message ---------</div><div>De: a</div><div>corpo dos outros</div>';
+    expect(ehEncaminhamento({ subject: 'Portão', text: '', html })).toBe(true);
+  });
+
+  it('resposta a quem encaminhou (marcador a um ">") também entrega a conversa', () => {
+    const text = ['Ok, obrigado.', '', '> ---------- Forwarded message ---------', '> De: a', '> conversa dos outros'].join('\n');
+    expect(ehEncaminhamento({ subject: 'Re: Portão', text })).toBe(true);
+  });
+
+  it.each([
+    ['e-mail comum', { subject: 'Portão emperrado', text: 'O portão não fecha.' }],
+    ['resposta comum', { subject: 'Re: Portão emperrado', text: 'Ainda não fecha.' }],
+    ['resposta a um encaminhamento, sem a conversa no corpo', { subject: 'Re: Fwd: Portão', text: 'Já vou ver.' }],
+    ['"enc" que não é prefixo', { subject: 'Encanamento: vazamento no bloco B', text: 'Vaza.' }],
+    ['ENC no meio do assunto', { subject: '[DL] Portão ENC: urgente', text: 'x' }],
+    ['marcador velho no fundo da corrente (OS-0344)', { subject: 'Re: Câmeras',
+      text: ['Ciente.', '', '>>>> ---------- Forwarded message ---------', '>>>> De: a', '>>>> velho'].join('\n') }],
+    ['mensagem vazia', {}],
+  ])('%s não é encaminhamento', (_nome, message) => {
+    expect(ehEncaminhamento(message)).toBe(false);
+  });
+
+  // Achado 3 do seguranca (04/12): assunto reescrito, sem ENC/Fw no começo.
+  it('Outlook sem prefácio: corpo começa com o cabeçalho De:/Enviado:', () => {
+    const text = ['De: Maria Terceira', 'Enviado: quarta-feira, 3 de dezembro de 2026 10:00', 'Para: Manutenção',
+      'Assunto: Ar', '', 'Telefone da Maria 85 99999-0000, valor combinado R$ 900.'].join('\n');
+    expect(ehEncaminhamento({ subject: 'Ar-condicionado sala 3', text })).toBe(true);
+  });
+
+  it('Outlook só-HTML com o cabeçalho no topo', () => {
+    const html = '<p><b>De:</b> Maria Terceira</p><p><b>Enviado:</b> quarta</p><p>CPF 000.000.000-00</p>';
+    expect(ehEncaminhamento({ subject: 'Ar-condicionado sala 3', text: '', html })).toBe(true);
+  });
+
+  it.each(['RV: Portão', 'TR: Portão', 'WG: Portão', 'ENC.: Portão', 'ENC： Portão', '[DL] RV: Portão'])(
+    'prefixo de outra língua/teclado %s',
+    subject => expect(ehEncaminhamento({ subject, text: 'x' })).toBe(true)
+  );
+
+  // E3-a (seguranca, 07/12): a conferência é no texto que VAI PARA A OS.
+  it.each([
+    ['Apple Mail em inglês', { text: ['Vejam abaixo.', '', 'Begin forwarded message:', '', 'From: Maria Terceira <maria@forn.local>',
+      'Subject: Telhado', 'Date: 3 December 2026', '', 'Valor R$ 35.000, a diretora aprovou.'].join('\n') }],
+    ['Gmail em alemão', { text: ['Siehe unten.', '', '---------- Weitergeleitete Nachricht ---------', 'Von: Maria <maria@forn.local>',
+      'Betreff: Dach', '', 'Valor R$ 35.000, a diretora aprovou.'].join('\n') }],
+    ['Outlook só-HTML com prefácio', { text: '', html: '<p>Segue abaixo.</p><hr><p><b>De:</b> Maria Terceira<br><b>Enviado:</b> quarta<br><b>Assunto:</b> Telhado</p><p>Valor R$ 35.000.</p>' }],
+    ['resposta do Outlook só-HTML (a citação passa inteira)', { text: '', html: '<p>Ok, pode seguir.</p><hr><p><b>De:</b> Joao<br><b>Enviado:</b> quarta<br><b>Assunto:</b> Telhado</p><p>texto antigo</p>' }],
+  ])('%s, com o assunto reescrito: é encaminhamento', (_nome, corpo) => {
+    expect(ehEncaminhamento({ subject: 'Telhado bloco B', ...corpo })).toBe(true);
+  });
+
+  it('resposta do Outlook em texto: o extrator corta a citação, e o que fica é da pessoa', () => {
+    const text = ['Ok, pode seguir.', '', '________________________________', 'De: Joao <j@x.local>', 'Enviado: quarta',
+      'Para: Maria', 'Assunto: Telhado', '', 'texto antigo citado'].join('\n');
+    expect(ehEncaminhamento({ subject: 'RE: Telhado', text })).toBe(false);
+  });
+
+  it('"De manhã… Assunto urgente:" sem os dois-pontos colados não é cabeçalho', () => {
+    expect(ehEncaminhamento({ subject: 'Portão', text: 'Desde ontem o portão não fecha. De manhã piora. Assunto urgente: favor ver.' })).toBe(false);
+  });
+
+  // N1 (seguranca, 07/12): "Em"/"On" sem âncora e `.+?` sem teto eram quadráticos — 100 KB
+  // de "Em Em Em…" levavam ~8 s no extrator, e o detector o roda de novo. Teto folgado
+  // de propósito (medido ~0,2 s): a trava é contra voltar ao quadrático, não contra ruído.
+  // N1-b: as outras famílias quadráticas do mesmo caminho (`<[^>]+>` sem fecho, e-mail sem
+  // teto, `^\s*` multilinha). Antes da correção: "Em <" e as linhas em branco passavam de
+  // 40 s; "a" × 100 K, 10 s; html de "<", 7 s no extrator e 3 s no motivo.
+  const N = 100_000;
+  const rep = (s: string) => s.repeat(Math.ceil(N / s.length)).slice(0, N);
+  it.each([
+    ['"Em "', { text: rep('Em ') }],
+    ['"On "', { text: rep('On ') }],
+    ['"Em <"', { text: rep('Em <') }],
+    ['"On <"', { text: rep('On <') }],
+    ['letras sem @', { text: `oi\n${'a'.repeat(N)}` }],
+    ['linhas em branco', { text: `oi\n${'\n'.repeat(N)}x` }],
+    ['linhas de "> "', { text: `oi\n${rep('>\n')}x` }],
+    ['"De:" e letras', { text: `De: x\n${'a'.repeat(N)}` }],
+    ['html de "<"', { html: `<p>oi</p>${'<'.repeat(N)}` }],
+    ['html de letras', { html: `<p>oi</p>${'a'.repeat(N)}` }],
+    ['html de "<style" sem fecho', { html: `<p>oi</p>${rep('<style')}` }],
+    // N1-c (seguranca, 07/12): o MARCADOR_NO_HTML com `-{2,}` sem âncora passava de 30 s.
+    ['html só de "-"', { html: '-'.repeat(N) }],
+    ['"\\r" soltos', { text: `oi${'\r'.repeat(N)}x` }],
+    ['NBSP', { text: `oi\n${' '.repeat(N)}x` }],
+    ['"[image:" sem fecho', { text: `oi\n${rep('[image:')}` }],
+    // Auditor (07/12): `unwrapQuoteHeaders` com `[^\n]` atravessava o separador de linha
+    // Unicode, onde o `^` com /m também casa — 2,5 s. (Montado por código: o caractere
+    // literal num arquivo-fonte vira quebra de linha.)
+    ['"On" + separador de linha Unicode', { text: rep(`On${String.fromCharCode(0x2028)}`) }],
+    ['"Em" + separador de parágrafo Unicode', { text: rep(`Em${String.fromCharCode(0x2029)}`) }],
+  ])('corpo hostil de 100 KB (%s) não trava o recebimento', (_nome, corpo) => {
+    const message = { subject: 'Vazamento Aldeota', text: '', html: '', ...corpo };
+    // Por FUNÇÃO, não somado (auditor, 07/12): um caso de 1,7 s numa delas passava raspando
+    // num teto de 3 s para as três juntas.
+    const tempo = (rodar: () => unknown) => { const inicio = performance.now(); rodar(); return performance.now() - inicio; };
+    expect(tempo(() => extractInboundMessageBody(message.text, message.html))).toBeLessThan(1_000);
+    expect(tempo(() => ehEncaminhamento(message))).toBeLessThan(1_000);
+    expect(tempo(() => motivoParaNaoUsarSedeSolta(message, { enderecosDoSistema: ['caixa@exemplo.com.br'], nomesDoSistema: ['Serv3'] }))).toBeLessThan(1_000);
+  });
+
+  // A classe que troca o `\s` dos marcadores de linha não pode perder o NBSP (o `[ \t]` da 1ª
+  // tentativa perdia, e a citação/assinatura voltava para a OS) nem atravessar a linha.
+  const nb = ' ';
+  it.each([
+    ['NBSP antes de "Atenciosamente"', `Trocar a lâmpada do bloco B.\n${nb}Atenciosamente,\nFulano`, 'Trocar a lâmpada do bloco B.'],
+    ['NBSP depois de "Atenciosamente,"', `Trocar a lâmpada do bloco B.\nAtenciosamente,${nb}\nFulano`, 'Trocar a lâmpada do bloco B.'],
+    ['"--" com NBSP', `Texto da OS.\n--${nb}\nassinatura`, 'Texto da OS.'],
+    ['"De:" com quebra de linha', 'Pode seguir.\n\nDe:\nFulano <f@x.com>\nEnviado: seg\n\ntexto antigo', 'Pode seguir.'],
+    ['"De:" com NBSP', `Pode seguir.\n\nDe:${nb}Fulano <f@x.com>\nEnviado: seg\n\ntexto antigo`, 'Pode seguir.'],
+    ['eco do Serv3 com NBSP', `Ok, obrigado.\n${nb}Acompanhar OS <https://x.exemplo/y>\n`, 'Ok, obrigado.'],
+  ])('corte de citação/assinatura: %s', (_nome, texto, esperado) => {
+    expect(extractInboundMessageBody(texto, '')).toBe(esperado);
+  });
+
+  it('marcador de encaminhamento com NBSP continua reconhecido', () => {
+    const text = `Vejam\n\n----------${nb}Forwarded message${nb}---------\nDe: A <a@x.com>\nAssunto: z\n\nconteudo encaminhado`;
+    expect(extractInboundMessageBody(text, '')).toContain('conteudo encaminhado');
+    expect(extractInboundMessageBody(text, '')).not.toContain('Forwarded message');
+  });
+
+  it('MARCADOR_NO_HTML com âncora "--" ainda casa o marcador do Gmail no html', () => {
+    expect(ehEncaminhamento({ subject: 'x', text: '', html: '<div>---------- Forwarded message ---------<br>De: A</div>' })).toBe(true);
+  });
+
+  it('marcador [image:] com colchete no nome sai inteiro', () => {
+    const texto = extractInboundMessageBody('Segue a foto do portão [image: IMG [1].jpg] quebrado.', '');
+    expect(texto).not.toContain('image');
+    expect(texto).not.toContain('.jpg');
+    expect(texto).toContain('quebrado.');
+  });
+
+  it('stripHtml sem `[\\s\\S]*?`: tira <style>/<script> fechados e deixa o resto', () => {
+    expect(stripHtml('<p>oi</p><STYLE>p{x:1}</style><b>ok</b><script>a()</SCRIPT>fim'))
+      .toBe('oi ok fim');
+    expect(stripHtml('<p>oi</p><style>sem fecho')).toBe('oi sem fecho');
+  });
+
+  it('o teto não corta cabeçalho de citação real, com nome e endereço longos', () => {
+    const text = ['Ok, pode seguir.', '', 'Em qua., 3 de dez. de 2026 às 10:00, Fulano de Tal da Silva Sauro Junior <fulano.de.tal.junior@exemplo.com.br> escreveu:',
+      '> texto antigo da conversa'].join('\n');
+    expect(extractInboundMessageBody(text, '')).toBe('Ok, pode seguir.');
+  });
+
+  it('"De" no meio da primeira frase não é cabeçalho', () => {
+    expect(ehEncaminhamento({ subject: 'Portão', text: 'Desde ontem o portão não fecha.\nDe manhã piora.' })).toBe(false);
+  });
+
+  it('casa com o extrator: o que ele cola de conversa, o detector pega', () => {
+    expect(extractInboundMessageBody(MARCADOR, '')).toContain('3.500,00');
+    expect(ehEncaminhamento({ subject: 'x', text: MARCADOR })).toBe(true);
   });
 });

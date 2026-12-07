@@ -77,4 +77,38 @@ describe('detectBounce — o que NÃO é bounce', () => {
     expect(r?.recipients).toEqual([]);
     expect(r?.reason).toBeTruthy();
   });
+
+  // Auditor (07/12): `([^\s<>]+@[^\s<>]+)\s+has been blocked` sem âncora nem teto recomeçava
+  // em cada letra — 100 KB de texto + 100 KB de html levavam 12,8 s, e qualquer remetente
+  // dispara (basta "Undeliverable" no assunto; roda antes de tudo).
+  // seguranca (B1, 07/12): o teto só nas letras não bastava — "@" seguidos e 100 K pontos
+  // depois de um endereço ainda levavam 8–11 s.
+  const N = 100_000;
+  const rep = (s: string) => s.repeat(Math.ceil(N / s.length)).slice(0, N);
+  it.each([
+    ['letras', 'a'.repeat(N)],
+    ['"@" seguidos', '@'.repeat(N)],
+    ['"a@" seguidos', rep('a@')],
+    ['Final-Recipient + pontos', `Final-Recipient: rfc822; a@${'.'.repeat(N)}x`],
+    ['Your message to + pontos', `Your message to a@${'.'.repeat(N)}x`],
+    ["wasn't delivered to + pontos", `wasn't delivered to a@${'.'.repeat(N)}x`],
+  ])('corpo hostil de 100 KB (%s) não trava a detecção', (_nome, corpo) => {
+    const inicio = performance.now();
+    detectBounce({ from: 'Qualquer <alguem@fora.example>', subject: 'Undeliverable: teste', text: corpo, html: corpo });
+    expect(performance.now() - inicio).toBeLessThan(1_000);
+  });
+
+  it.each([
+    ['Final-Recipient', 'Final-Recipient: rfc822; fulano@x.com.br'],
+    ['Your message to', 'Your message to fulano@x.com.br has been blocked.'],
+    ['Sua mensagem para', 'Sua mensagem para *fulano@x.com.br* não foi entregue.'],
+    ["wasn't delivered to", "Your message wasn't delivered to fulano@x.com.br because the address couldn't be found."],
+  ])('o teto não perde o destinatário (%s)', (_nome, text) => {
+    expect(detectBounce({ from: DAEMON, subject: 'Undeliverable', text })?.recipients).toEqual(['fulano@x.com.br']);
+  });
+
+  it('o teto não perde o destinatário de "<endereço> has been blocked"', () => {
+    const r = detectBounce({ from: DAEMON, subject: 'Undeliverable', text: 'fulano.de.tal@exemplo.com.br has been blocked by policy' });
+    expect(r?.recipients).toEqual(['fulano.de.tal@exemplo.com.br']);
+  });
 });

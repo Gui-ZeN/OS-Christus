@@ -63,11 +63,36 @@ export function hasWaterIssueSignal(value) {
   return AGUA_ESTRUTURA.test(normalized) && DEFEITO.test(normalized);
 }
 
+// ⚠️ Regex do recebimento com corpo hostil (seguranca, N1-b, 07/12/2026): qualquer
+// remetente manda até 100 KB, e padrão que pode recomeçar em cada posição e varrer até
+// o fim custa o quadrado disso — `<[^>]+>` num html de 100 K de "<" levava 7 s, `^\s*…`
+// com /m em 100 K linhas em branco passava de 60 s. Por isso: tag sem `<` dentro
+// (`<[^<>]*>`), `^[^\S\r\n\u2028\u2029]*` em vez de `^\s*` multilinha (o `\s`
+// atravessava linhas; `[ \t]` deixaria de pegar NBSP; e o `^` com /m também casa depois de
+// `\r`, por isso ele sai da classe), endereço com teto, e o bloco
+// <style>/<script> achado por posição, não por `[\s\S]*?` (que, sem o fecho, varria
+// o resto a cada abertura).
+function semBloco(html, tag) {
+  const abre = new RegExp(`<${tag}`, 'gi');
+  const fecha = new RegExp(`</${tag}>`, 'gi');
+  let saida = '';
+  let desde = 0;
+  for (;;) {
+    abre.lastIndex = desde;
+    const inicio = abre.exec(html);
+    if (!inicio) break;
+    fecha.lastIndex = inicio.index;
+    const fim = fecha.exec(html);
+    if (!fim) break;
+    saida += `${html.slice(desde, inicio.index)} `;
+    desde = fecha.lastIndex;
+  }
+  return saida + html.slice(desde);
+}
+
 export function stripHtml(value) {
-  return String(value || '')
-    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
-    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
-    .replace(/<[^>]+>/g, ' ')
+  return semBloco(semBloco(String(value || ''), 'style'), 'script')
+    .replace(/<[^<>]*>/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
 }
@@ -78,7 +103,9 @@ export function isForwardHeaderLine(line) {
   return /^(from|de|date|data|to|para|subject|assunto|cc|cco|enviado)\s*:/i.test(normalized);
 }
 
-const EMAIL_TOKEN = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i;
+// Com teto (64 antes do @, como no RFC 5321): sem âncora e sem teto, uma linha de 100 K
+// letras sem @ é varrida de novo a partir de cada letra.
+const EMAIL_TOKEN = /[A-Z0-9._%+-]{1,64}@[A-Z0-9.-]{1,255}\.[A-Z]{2,24}/i;
 
 /**
  * Linha que e so CONTINUACAO de uma lista de destinatarios: "Fulano <a@x>,
@@ -92,7 +119,7 @@ export function isRecipientContinuationLine(line) {
   // Tira nomes, enderecos e separadores: se nao sobrar praticamente nada, a linha
   // era so lista de destinatarios.
   const resto = normalized
-    .replace(/<[^>]*>/g, ' ')
+    .replace(/<[^<>]*>/g, ' ')
     .replace(new RegExp(EMAIL_TOKEN.source, 'gi'), ' ')
     .replace(/["',;]/g, ' ')
     .replace(/\s+/g, ' ')
@@ -130,9 +157,9 @@ export function stripLeadingForwardHeader(value) {
 // o historico — com o layout HTML achatado em linhas soltas ("Serv3",
 // "Recebimento", "Ticket", "Mensagem"...).
 const SYSTEM_ECHO_MARKERS = [
-  /^\s*Este é um comunicado automático do sistema Serv3\.?\s*$/im,
-  /^\s*Link completo:\s*https?:\/\//im,
-  /^\s*Acompanhar OS\s*<https?:\/\//im,
+  /^[^\S\r\n\u2028\u2029]*Este é um comunicado automático do sistema Serv3\.?[^\S\r\n\u2028\u2029]*$/im,
+  /^[^\S\r\n\u2028\u2029]*Link completo:\s*https?:\/\//im,
+  /^[^\S\r\n\u2028\u2029]*Acompanhar OS\s*<https?:\/\//im,
 ];
 
 export function stripSystemEcho(value) {
@@ -170,7 +197,7 @@ export function stripQuoteMarkers(value) {
  */
 function redactForwardHeaderLine(line) {
   return line
-    .replace(/<[^>\n]*>/g, '')
+    .replace(/<[^<>\n]*>/g, '')
     .replace(new RegExp(EMAIL_TOKEN.source, 'gi'), '')
     // `<` orfao: a lista de destinatarios quebrou no meio do endereco e a
     // continuacao (que sai fora) levava o fecho junto.
@@ -231,7 +258,7 @@ export function extractForwardedMessageBody(value) {
   // (varios e-mails de uma vez) — nao batia com "forwarded message" e a conversa
   // toda era descartada como citacao.
   const markerRegex =
-    /^\s*(?:-+\s*)?(?:forwarded (?:message|conversation)|mensagem encaminhada|conversa encaminhada)(?:\s*-+)?\s*$/im;
+    /^[^\S\r\n\u2028\u2029]*(?:-+[^\S\r\n\u2028\u2029]*)?(?:forwarded (?:message|conversation)|mensagem encaminhada|conversa encaminhada)(?:[^\S\r\n\u2028\u2029]*-+)?[^\S\r\n\u2028\u2029]*$/im;
   const marker = markerRegex.exec(text);
   if (!marker) return '';
 
@@ -304,7 +331,10 @@ export function unwrapQuoteHeaders(value) {
     .replace(/<[ \t]*\n[ \t>]*([^\s<>]+@[^\s<>]+>)/g, '<$1')
     .replace(/([^\n])\n[ \t>]*(<[^>\n]+>\s*(?:escreveu|wrote):)/gi, '$1 $2')
     .replace(/([^\n])\n[ \t>]*((?:escreveu|wrote):)/gi, '$1 $2')
-    .replace(/^([ \t>]*(?:Em|On)\s[^\n]*?)\n[ \t>]*([^\n]*(?:escreveu|wrote):[ \t]*)$/gim, '$1 $2');
+    // ⚠️ `[^\n\u2028\u2029]`, e não `[^\n]` (auditor, 07/12/2026): o `^` com /m também casa
+    // depois de U+2028/U+2029, e o `[^\n]*?` atravessava esses caracteres — 100 KB de
+    // "On\u2028" custavam o quadrado (2,5 s). Mesma armadilha dos marcadores de linha.
+    .replace(/^([ \t>]*(?:Em|On)\s[^\n\u2028\u2029]*?)\n[ \t>]*([^\n\u2028\u2029]*(?:escreveu|wrote):[ \t]*)$/gim, '$1 $2');
 }
 
 export function stripQuotedReply(value) {
@@ -312,10 +342,10 @@ export function stripQuotedReply(value) {
   if (!text) return '';
 
   const markers = [
-    /^\s*On .+ wrote:?\s*$/im,
-    /^\s*Em .+ escreveu:?\s*$/im,
-    /^\s*-----Original Message-----\s*$/im,
-    /^\s*De:\s.+$/im,
+    /^[^\S\r\n\u2028\u2029]*On .+ wrote:?[^\S\r\n\u2028\u2029]*$/im,
+    /^[^\S\r\n\u2028\u2029]*Em .+ escreveu:?[^\S\r\n\u2028\u2029]*$/im,
+    /^[^\S\r\n\u2028\u2029]*-----Original Message-----[^\S\r\n\u2028\u2029]*$/im,
+    /^[^\S\r\n\u2028\u2029]*De:\s.+$/im,
   ];
   let next = text;
 
@@ -327,13 +357,17 @@ export function stripQuotedReply(value) {
     }
   }
 
+  // ⚠️ `.{1,300}?`, e não `.+?`: "Em"/"On" sem âncora tentam casar em CADA ocorrência
+  // da palavra, e o `.+?` sem teto varre o resto da linha a cada tentativa — quadrático.
+  // Um corpo de 100 KB de "Em Em Em…" levava ~8 s no extrator, e qualquer remetente pode
+  // mandá-lo (seguranca, N1, 07/12/2026). Cabeçalho real de citação cabe com folga em 300.
   const inlineMarkers = [
-    /\bEm\s.+?<[^>\n]+>\s+escreveu:\s*/i,
-    /\bOn\s.+?<[^>\n]+>\s+wrote:\s*/i,
-    /\bEm\s.+?[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\s+escreveu:\s*/i,
-    /\bOn\s.+?[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\s+wrote:\s*/i,
-    /\bEm\s.+?escreveu:\s*/i,
-    /\bOn\s.+?wrote:\s*/i,
+    /\bEm\s.{1,300}?<[^<>\n]{1,320}>\s+escreveu:\s*/i,
+    /\bOn\s.{1,300}?<[^<>\n]{1,320}>\s+wrote:\s*/i,
+    /\bEm\s.{1,300}?[A-Z0-9._%+-]{1,64}@[A-Z0-9.-]{1,255}\.[A-Z]{2,24}\s+escreveu:\s*/i,
+    /\bOn\s.{1,300}?[A-Z0-9._%+-]{1,64}@[A-Z0-9.-]{1,255}\.[A-Z]{2,24}\s+wrote:\s*/i,
+    /\bEm\s.{1,300}?escreveu:\s*/i,
+    /\bOn\s.{1,300}?wrote:\s*/i,
   ];
 
   for (const marker of inlineMarkers) {
@@ -362,17 +396,17 @@ export function stripSignature(value) {
   // A pontuacao aceita inclui `;` e `:` — "Abs;" e "Atenciosamente:" sao comuns e
   // escapavam do corte, arrastando junto TUDO que vinha depois da despedida
   // (assinatura, e-mail citado, rodape do sistema) para dentro da OS.
-  const farewell = '[,;:!.\\s]*';
+  const farewell = '(?:[,;:!.]|[^\\S\\r\\n\\u2028\\u2029])*';
   const markers = [
-    /^\s*--\s*$/m,
-    /^\s*__+\s*$/m,
-    new RegExp(`^\\s*Atenciosamente${farewell}$`, 'im'),
-    new RegExp(`^\\s*Cordialmente${farewell}$`, 'im'),
-    new RegExp(`^\\s*Abs${farewell}$`, 'im'),
-    new RegExp(`^\\s*Abra[çc]os${farewell}$`, 'im'),
-    new RegExp(`^\\s*Obrigad[oa]${farewell}$`, 'im'),
-    /^\s*Assinatura[:\s]*$/im,
-    /^\s*\[image:.*\]\s*$/im,
+    /^[^\S\r\n\u2028\u2029]*--[^\S\r\n\u2028\u2029]*$/m,
+    /^[^\S\r\n\u2028\u2029]*__+[^\S\r\n\u2028\u2029]*$/m,
+    new RegExp(`^[^\\S\\r\\n\\u2028\\u2029]*Atenciosamente${farewell}$`, 'im'),
+    new RegExp(`^[^\\S\\r\\n\\u2028\\u2029]*Cordialmente${farewell}$`, 'im'),
+    new RegExp(`^[^\\S\\r\\n\\u2028\\u2029]*Abs${farewell}$`, 'im'),
+    new RegExp(`^[^\\S\\r\\n\\u2028\\u2029]*Abra[çc]os${farewell}$`, 'im'),
+    new RegExp(`^[^\\S\\r\\n\\u2028\\u2029]*Obrigad[oa]${farewell}$`, 'im'),
+    /^[^\S\r\n\u2028\u2029]*Assinatura(?::|[^\S\r\n\u2028\u2029])*$/im,
+    /^[^\S\r\n\u2028\u2029]*\[image:.*\][^\S\r\n\u2028\u2029]*$/im,
   ];
 
   let next = text;
@@ -429,7 +463,10 @@ export function dropContactNoiseLines(value) {
 export function tidyInboundText(value) {
   const semImagem = String(value || '')
     .replace(/\r\n/g, '\n')
-    .replace(/\[image:[^\]]*\]/g, '');
+    // Aceita um nível de colchete no nome ("IMG [1].jpg"): `[^\]]*` cortava no 1º "]" e
+    // deixava ".jpg]" no texto; `[^\][]*` (N1) deixava o marcador inteiro. Linear: as duas
+    // alternativas começam por caracteres diferentes.
+    .replace(/\[image:(?:[^\][]|\[[^\][]*\])*\]/g, '');
 
   const juntandoCitacao = semImagem.replace(/([^\n])\n[ \t]*(escreveu|wrote):/gi, '$1 $2:');
 
@@ -512,6 +549,53 @@ export function cortarTrechoJaConhecido(novo, anteriores = [], opcoes = {}) {
 
   return texto;
 }
+
+// ENC:/Fw:/Fwd: como PRIMEIRO prefixo, depois de um "[SEDE]" ou "Título:" na frente
+// (a Triagem monta "[DL] ENC: …"). "Re: Fwd: …" é resposta a um encaminhamento: o
+// texto é de quem respondeu, e o corpo dele cai na regra de baixo se trouxer a conversa.
+// RV (es), TR (fr), WG (de) e "ENC." chegam de cliente em outra língua; ':' de largura
+// cheia, de teclado asiático.
+const ASSUNTO_DE_ENCAMINHAMENTO =
+  /^\s*(?:[[(][^\])]*[\])]\s*)*(?:(?:t[ií]tulo|assunto|subject)\s*:\s*)*(?:fw|fwd|enc\.?|rv|tr|wg)\s*[:：]/i;
+
+/**
+ * A mensagem entrega a conversa de OUTRAS pessoas — um encaminhamento.
+ *
+ * ⚠️ O CORPO DE UM ENCAMINHAMENTO É SÓ DA EQUIPE (decisão do dono, 04/12/2026). Quem
+ * encaminha entrega a conversa inteira: nomes, telefones, valores, o que a direção
+ * disse. Como `customer` público, tudo isso saía na página de acompanhamento, que é
+ * um link que se repassa. O assunto pega o encaminhamento do Outlook, que vem sem
+ * marcador; o corpo pega o do Gmail com assunto reescrito — pela MESMA regra que faz
+ * `extractInboundMessageBody` colar a conversa no texto, para que tudo o que ele cola
+ * caia aqui.
+ */
+export function ehEncaminhamento(message) {
+  if (ASSUNTO_DE_ENCAMINHAMENTO.test(String(message?.subject || ''))) return true;
+  const texto = String(message?.text || '').trim();
+  const corpo = texto || stripHtml(message?.html);
+  // Corpo que COMEÇA com "De:/Enviado:/Para:/Assunto:" é o Outlook encaminhando sem
+  // escrever nada: o cabeçalho sai no extrator e o texto do terceiro ficava público.
+  if (corpo && stripLeadingForwardHeader(corpo) !== corpo) return true;
+  // Sem text/plain, `stripHtml` achata tudo numa linha e o marcador nunca fica sozinho
+  // nela: procura no meio. Sem profundidade de citação para medir, erra para o lado
+  // da equipe.
+  if (!texto ? MARCADOR_NO_HTML.test(corpo) : Boolean(extractForwardedMessageBody(texto))) return true;
+  // Conferência NA SAÍDA: se o texto que vai para a OS ainda carrega um cabeçalho de
+  // e-mail ("De:… Assunto:") ou um marcador que o extrator não conhece, é conversa de
+  // outros que passou. Pega o que a entrada não lista: Apple Mail em inglês ("Begin
+  // forwarded message"), Gmail em alemão, Outlook só-HTML com prefácio (seguranca, E3-a,
+  // 07/12/2026). Erra para o lado da equipe: a resposta do Outlook só-HTML, que deixa a
+  // citação inteira passar, também fica interna.
+  return CONVERSA_NO_TEXTO.some(re => re.test(extractInboundMessageBody(message?.text, message?.html)));
+}
+
+const CONVERSA_NO_TEXTO = [
+  /\b(?:de|from|von)\s*:[\s\S]{0,300}?\b(?:assunto|subject|betreff)\s*:/i,
+  /begin forwarded message|in[ií]cio da mensagem encaminhada|weitergeleitete nachricht|mensaje reenviado|message transf[ée]r[ée]/i,
+];
+
+const MARCADOR_NO_HTML =
+  /--\s*(?:forwarded (?:message|conversation)|mensagem encaminhada|conversa encaminhada)\s*-{2,}/i;
 
 export function extractInboundMessageBody(textValue, htmlValue) {
   const candidates = [String(textValue || '').trim(), stripHtml(htmlValue)].filter(Boolean);

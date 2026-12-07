@@ -37,17 +37,24 @@ export function detectBounce(message) {
   const recipients = [
     ...new Set(
       [
-        ...[...body.matchAll(/Final-Recipient:\s*rfc822;\s*([^\s<>]+@[^\s<>]+)/gi)].map(m => m[1]),
-        ...[...body.matchAll(/(?:Your message to|Sua mensagem para)\s+\*?\s*([^\s*<>]+@[^\s*<>]+)/gi)].map(
+        // ⚠️ Endereço com teto E sem `@` dentro das partes (auditor e seguranca, 07/12/2026).
+        // `detectBounce` roda antes de tudo, em toda mensagem com "Undeliverable" no assunto,
+        // e qualquer remetente manda 100 KB. Sem teto, a captura recomeçava em cada letra
+        // (7 s) ou engolia 100 K pontos depois do "@", e o `.replace(/[.,;>]+$/)` abaixo
+        // ficava quadrático (10 s). Com `@` dentro da classe, 100 K "@" seguidos custavam
+        // 64 × 255 tentativas por posição (8 s). Âncora literal antes não basta: ela limita
+        // onde começa, não o tamanho do que é capturado.
+        ...[...body.matchAll(/Final-Recipient:\s*rfc822;\s*([^\s<>@]{1,64}@[^\s<>@]{1,255})/gi)].map(m => m[1]),
+        ...[...body.matchAll(/(?:Your message to|Sua mensagem para)\s+\*?\s*([^\s*<>@]{1,64}@[^\s*<>@]{1,255})/gi)].map(
           m => m[1]
         ),
         ...[
           ...body.matchAll(
-            /(?:wasn'?t delivered to|was not delivered to|n[ãa]o foi entregue (?:a|para))\s+\*?\s*([^\s*<>]+@[^\s*<>]+)/gi
+            /(?:wasn'?t delivered to|was not delivered to|n[ãa]o foi entregue (?:a|para))\s+\*?\s*([^\s*<>@]{1,64}@[^\s*<>@]{1,255})/gi
           ),
         ].map(m => m[1]),
         ...[
-          ...body.matchAll(/([^\s<>]+@[^\s<>]+)\s+(?:has been blocked|was not delivered|foi bloque)/gi),
+          ...body.matchAll(/([^\s<>@]{1,64}@[^\s<>@]{1,255})\s+(?:has been blocked|was not delivered|foi bloque)/gi),
         ].map(m => m[1]),
       ]
         .map(e => String(e).toLowerCase().replace(/[.,;>]+$/, ''))

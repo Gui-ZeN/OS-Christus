@@ -3,6 +3,139 @@
 Registro consolidado das mudanças. O histórico granular (com o "porquê") está
 nas mensagens de commit; este arquivo agrupa por tema para leitura rápida.
 
+## 2026-12-04 a 07 (sede solta no assunto abre OS; corrente e encaminhamento só para a equipe)
+
+- **Sede citada solta no assunto abre a OS sozinha** ("Vazamento no banheiro Dom Luís",
+  sem `[SEDE]`), decisão do dono. `sedesCitadasNoAssunto` (`siteMatch.js`) acha a sede pelo
+  código em maiúsculas ou pelo nome. Só entra sede e região ativas, e só quando é
+  exatamente uma. Vale só no recebimento: Triagem e reprocessamento continuam como antes.
+  A OS ganha uma nota interna dizendo de onde veio a sede.
+  ⚠️ Não abre OS quando o e-mail:
+  - responde ao próprio Serv3 ou à equipe: a conversa do Gmail tem mensagem ENVIADA
+    pela caixa (`conversaTemMensagemEnviada`; se o Gmail falhar, vai para a fila e fica
+    um aviso no log). O rodapé do aviso de chuva também conta, e o mesmo vale para o
+    corpo que cita um e-mail escrito pela caixa do sistema ("De: SERV3 <…>", "<…>
+    escreveu:"; `citaACaixaDoSistema`). Esse caso é a checagem de visita, que não tem
+    rodapé, encaminhada numa conversa nova. Conta também o nome de exibição sozinho
+    ("De: SERV3", que é como o Outlook mostra remetente conhecido) e os rótulos
+    "Remetente:"/"Enviado por:".
+    ⚠️ O Message-Id `<os-…>` NÃO serve de sinal. O Gmail API troca o nosso pelo dele
+    (`<…@mail.gmail.com>`), conferido pelo dono no "Mostrar original" em 04/12. A 1ª
+    versão confiava nele e a trava nunca dispararia em produção. Pelo mesmo motivo, o
+    `messageId` que `gmailSend` devolve não é o id real do e-mail;
+  - é mensagem de máquina (List-Id, Auto-Submitted, no-reply…);
+  - traz colchete que não é sede;
+  - é de conversa com irmã pendente ou DESCARTADA na fila.
+  Medido em produção: até 45 de 114 e-mails "sem sede" (39%) viram OS, 0 erros. A 1ª
+  versão barrava toda resposta e só pegava 2.
+- **Corrente citada importada só para a equipe**. `importar-corrente-citada.mjs` gravava
+  a conversa anterior ao Serv3 como `customer` público. Quem tinha o link de
+  acompanhamento lia nomes, telefones e valores. Agora grava `internal`.
+  `scripts/infra/corrente-so-equipe.mjs` cura o passado: ensaio por padrão, `--aplicar`,
+  cura o array e a subcoleção e deixa a marca `visibilityChangedBy`.
+- **Corpo de e-mail encaminhado só para a equipe** (dono: "Só a equipe").
+  `ehEncaminhamento` (`inboundBody.js`) reconhece de quatro formas:
+  - assunto cujo 1º prefixo é ENC/Fw/Fwd/RV/TR/WG, inclusive depois de `[SEDE]`;
+  - corpo com o marcador que o extrator usa para colar a conversa;
+  - corpo que começa com o cabeçalho De:/Enviado: (Outlook sem prefácio);
+  - na SAÍDA: o texto que vai para a OS ainda carrega "De:… Assunto:" ou um marcador
+    de outra língua. Isso pega o Apple Mail em inglês, o Gmail em alemão e o Outlook
+    só-HTML. Efeito colateral: a resposta do Outlook só-HTML também fica interna.
+  Com isso, a `c1` da OS nascida de encaminhamento e a resposta encaminhada pelo próprio
+  solicitante passam a ser gravadas como `internal`.
+  ⚠️ **Triagem**: a fila guarda o corpo já extraído, e o extrator apaga a linha
+  "Forwarded message". Por isso a fila passou a gravar `encaminhamento`, decidido no
+  e-mail cru, e o "Criar OS" repassa esse campo. Item antigo, sem o campo, fica só com
+  a equipe; a fila de produção estava sem pendentes.
+- **A recuperação de histórico (`reprocess-inbound`) segue a regra do recebimento**: só
+  o solicitante, e sem encaminhamento, sai na página. Antes, tudo o que ela acrescentava
+  saía público, inclusive mensagem de fornecedor.
+  `scripts/infra/encaminhado-so-equipe.mjs` cura o passado a partir de `ticketInbound` e
+  da Triagem. ⚠️ A `c1` só é tocada se veio comprovadamente daquele e-mail (texto igual,
+  ou nasceu até 5 min dele): a OS do formulário mantém o texto do solicitante.
+  ⚠️ OS da Triagem anterior ao campo: só o assunto e o cabeçalho no topo denunciam o
+  encaminhamento. O que só o marcador denunciava não se recupera com o que foi gravado.
+  O script imprime quantas OS estão nessa situação.
+  ⚠️ Pela Triagem, a cura só enxerga o item que ainda existe em `inboundDropped`, que tem
+  `ttlAt` de 120 dias. Se a política de TTL estiver ativa nessa coleção em produção (não
+  conferido), OS mais antigas da Triagem ficam fora da cura e da contagem.
+- **Recebimento não trava com e-mail hostil** (seguranca, 07/12). Várias regex do
+  extrator custavam o quadrado do tamanho do texto, e qualquer remetente pode mandar um
+  corpo de 100 KB. A função estourava os 60 s com 100 KB de "Em <" ou de linhas em
+  branco. Com 100 K letras levava 10 s, e com um html de "<" sem fecho, 7 s. O detector
+  de encaminhamento roda o extrator de novo e dobrava a conta. O marcador de
+  encaminhamento no html, criado nesta mesma entrega, passava de 30 s com um html só de
+  "-". Assunto e remetente chegavam sem corte e levavam 15–30 s. O detector de devolução
+  (`bounce.js`, que roda antes de tudo em toda mensagem com "Undeliverable" no assunto)
+  levava 12,8 s com 100 KB de letras no texto e no html (auditor). Mudou:
+  - o trecho entre "Em"/"On" e "escreveu"/"wrote" vai até 300 caracteres;
+  - o endereço vai até 64 caracteres antes do @ e 255 depois, também nas quatro capturas do
+    `bounce.js`, que não aceitam "@" no meio (com "@" seguidos ou pontos depois do endereço,
+    ainda levavam 8–11 s);
+  - as tags são `<[^<>]*>`;
+  - `<style>`/`<script>` são achados por posição;
+  - o marcador no html começa em `--`;
+  - o assunto é cortado em 2.000 caracteres na entrada (o RFC dá 998 por linha). O
+    remetente com mais de 2.000 é DESCARTADO, e a mensagem segue sem remetente. Se cita
+    uma OS, vai para a fila como remetente desconhecido. Com `[SEDE]` ou sede solta, nasce
+    OS sem solicitante ("Solicitante por e-mail"). Pela conversa, entra como interna.
+    Em nenhum caso vira a identidade de outra pessoa.
+    ⚠️ Não corte o remetente. A 1ª versão cortava, e o atacante escrevia o e-mail da
+    solicitante no nome (`"fulana@… xxxx…" <atacante@…>`). O corte deixava a aspa sem
+    fecho e tirava o endereço de verdade, e o Serv3 lia o da solicitante. O DMARC não
+    protege, porque autentica só o domínio do endereço. A mensagem entrava na OS em nome
+    dela e trocava a cópia da conversa para o atacante (seguranca, I1; o teste prova os
+    dois);
+  - os marcadores de linha usam `^[^\S\r\n\u2028\u2029]*` no lugar de `^\s*`, e a
+    junção do cabeçalho partido usa `[^\n\u2028\u2029]` no lugar de `[^\n]`. O `^` com /m
+    também casa depois desses separadores, e 100 KB de "On" + separador levavam 2,5 s
+    (auditor).
+  ⚠️ Não use `[ \t]` nos marcadores de linha: perde o NBSP, e a citação ou a assinatura
+  voltam para a OS. Também não use `[^\S\n]`: o `^` com /m casa depois de `\r`, e
+  100 K de `\r` levavam 33 s.
+  Medido com as entradas de 100 KB do seguranca e do auditor: todas ficam abaixo de
+  0,25 s por função. Os testes travam cada função em 1 s. Comparado com a versão
+  anterior, estas saídas mudaram:
+  - o html com "<": "a < b" não some mais (melhor);
+  - `[image: IMG [1].jpg]` sai inteiro. Antes sobrava ".jpg]" (melhor);
+  - só-HTML, por causa do teto de 300 do cabeçalho "Em … escreveu": um "Em" do texto
+    da pessoa a mais de 300 caracteres do cabeçalho não corta mais o texto dela
+    (melhor). Um cabeçalho de citação com mais de 300 caracteres deixa a citação na OS
+    (pior, raro; aceito pelo dono em 07/12).
+  Os padrões pré-existentes vinham de mar. e jul./2026.
+- Limites aceitos pelo dono:
+  - um corpo de formulário com "X de: … Assunto:" fica só com a equipe (erra para o lado
+    seguro);
+  - um aviso do Serv3 citado depois de passar por um Google Group, que troca o remetente
+    por causa do DMARC, não é reconhecido como do sistema;
+  - também não é reconhecida a linha "De:" com mais de 160 caracteres antes do endereço.
+  Nos dois últimos casos a sede solta ainda pode abrir a OS, mas a checagem da conversa
+  no Gmail continua valendo. Pelo mesmo motivo, também não é reconhecida a citação num
+  corpo só-HTML com `&nbsp;`, em italiano ("Da:"), com "escribió"/"a écrit" ou com o
+  encaminhamento como anexo.
+- Também aceitos pelo dono (07/12):
+  - endereço com mais de 64 caracteres antes do @, que já é inválido pelo RFC, deixa o
+    começo dele no texto da OS. O @ e o domínio sempre saem;
+  - na recuperação de histórico (`reprocess-inbound`, só Admin), a mensagem cujo
+    remetente foi descartado aparece rotulada com o nome do solicitante. Ela continua
+    só com a equipe. O rótulo herdado já existia, mas agora o atacante pode provocá-lo.
+- Ressalva do auditor: no aviso de devolução (bounce), endereço fora do RFC (mais de 64
+  caracteres antes do @, mais de 255 depois, ou "@" duplo) pode não ser extraído ou sair
+  só com o final. O efeito fica só na nota interna da devolução.
+- Backlog: `firstEmail`/`EMAIL_RE` (`email.js`) também é quadrático. O corte do
+  remetente cobre o caso, mas é a mesma família.
+- Medições só de leitura: `medir-fila-sem-sede.mjs` (blocos 6 e 7) e
+  `medir-valor-no-email.mjs`. O valor do e-mail no orçamento ficou para depois: em 32
+  de 68 OS há 3+ valores no texto.
+- Testes: unitários em `siteMatch`, `mailParse`, `inboundBody` e `bounce` (vitest 1949). Na
+  integração, três arquivos medem na rota pública:
+  - `sede-solta-no-assunto.mjs`;
+  - `corrente-so-equipe.mjs`;
+  - `encaminhado-so-equipe.mjs`: recebimento, "Criar OS" pela rota da Triagem, cura e
+    recuperação, tudo medido na página pública.
+- ⚠️ **Depois do deploy, quem tem a credencial roda as duas curas**: ensaio → `--aplicar`
+  → ensaio de novo, que deve mostrar 0 OS.
+
 ## 2026-12-04 (o que cai na fila "sem sede", medido; dois apelidos novos)
 
 - Script novo `scripts/infra/medir-fila-sem-sede.mjs` (só leitura; sem e-mail, nome,

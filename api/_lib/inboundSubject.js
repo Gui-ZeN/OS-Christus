@@ -22,7 +22,7 @@ export function stripReplyForwardPrefixes(text) {
 // Tira os prefixos que se acumulam na frente do assunto ao longo de uma thread
 // ("Re: Título: [BS] ..."), em qualquer ordem, até estabilizar — assim o colchete
 // volta para o início e pode casar.
-function stripSubjectPrefixes(text) {
+export function stripSubjectPrefixes(text) {
   let normalized = String(text || '').trim();
   let previous = '';
   while (normalized && previous !== normalized) {
@@ -94,4 +94,83 @@ export function isLikelyThreadReply(message) {
   );
   if (hasThreadHeaders) return true;
   return /^\s*(?:(?:re|res|fw|fwd|enc)\s*:\s*)+/i.test(String(message.subject || ''));
+}
+
+// `[-_.]?`: "no_reply@" e "no.reply@" também são comuns (auditor, 07/12).
+const REMETENTE_DE_MAQUINA = /^(?:no[-_.]?reply|do[-_.]?not[-_.]?reply|mailer-daemon|postmaster)/i;
+
+/** Lista de e-mail, resposta automática ou remetente de sistema. */
+export function pareceMensagemDeMaquina(message) {
+  if (message.listId || message.listUnsubscribe || message.autoReply || message.autoResponseSuppress) return true;
+  const autoSubmitted = String(message.autoSubmitted || '').trim().toLowerCase();
+  if (autoSubmitted && autoSubmitted !== 'no') return true;
+  if (/^(?:bulk|list|junk|auto_reply)$/i.test(String(message.precedence || '').trim())) return true;
+  const local = (String(message.from || '').match(/([^\s<>"@]+)@/) || [])[1] || '';
+  return REMETENTE_DE_MAQUINA.test(local);
+}
+
+// O rodapé que o Serv3 escreve nos próprios e-mails. Pega o ENCAMINHAMENTO do aviso de
+// chuva, que chega numa conversa NOVA — a consulta à conversa (`conversaTemMensagemEnviada`,
+// em mail.js) não o vê — e a resposta que cita o aviso.
+//
+// ⚠️ Não há camada de Message-Id aqui, e não é esquecimento: o Gmail API troca o
+// `<os-…>` que `gmailSend` põe pelo `<…@mail.gmail.com>` dele (conferido no "Mostrar
+// original" em 04/12/2026). A 1ª versão confiava nele e nunca dispararia em produção.
+const RODAPE_DO_SERV3 = /Aviso automático do Serv3|comunicado automático do sistema Serv3|Acompanhar OS\s*<https?:\/\//i;
+
+/** A mensagem traz, citado ou encaminhado, um e-mail que o PRÓPRIO Serv3 mandou. */
+export function respondeAoServ3(message) {
+  return RODAPE_DO_SERV3.test(`${message.text || ''}\n${message.html || ''}`);
+}
+
+const escaparRegExp = valor => String(valor).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/**
+ * O corpo cita um e-mail ESCRITO pela caixa do sistema: "De: Serv3 <caixa@…>" de um
+ * encaminhamento, ou "… <caixa@…> escreveu:" de uma resposta.
+ *
+ * ⚠️ É o que pega o e-mail do Serv3 SEM rodapé — checagem de visita, revisão semanal,
+ * aviso aos gestores — quando alguém o encaminha ou responde numa conversa NOVA, onde a
+ * consulta à conversa do Gmail não vê o envio (seguranca, E1-a, 07/12/2026). Só o
+ * cabeçalho conta: citar o endereço no meio do texto ("mandem para …") não barra.
+ */
+export function citaACaixaDoSistema(message, enderecos = [], nomes = []) {
+  const corpo = `${message.text || ''}\n${String(message.html || '').replace(/<[^<>]*>/g, ' ')}`; // ⚠️ `<[^<>]*>`: ver stripHtml (N1-b)
+  const ROTULO = '\\b(?:de|from|von|remetente|enviado por)\\s*:';
+  const peloEndereco = enderecos.filter(Boolean).some(endereco => {
+    const e = escaparRegExp(String(endereco).trim());
+    return new RegExp(`${ROTULO}[^\\n]{0,160}?${e}`, 'i').test(corpo)
+      || new RegExp(`${e}[\\s\\S]{0,40}?\\b(?:escreveu|wrote|schrieb)\\b`, 'i').test(corpo);
+  });
+  // O Outlook mostra remetente conhecido SÓ pelo nome ("De: SERV3", sem endereço). O nome
+  // de exibição do sistema (GMAIL_FROM_NAME, "Serv3") é distintivo; se um dia virar algo
+  // genérico como "Manutenção", isto passa a mandar e-mail de gente para a fila.
+  return peloEndereco || nomes.map(n => String(n || '').trim()).filter(Boolean)
+    .some(nome => new RegExp(`${ROTULO}\\s*["']?${escaparRegExp(nome)}(?![\\p{L}\\p{N}])`, 'iu').test(corpo));
+}
+
+/**
+ * Por que esta mensagem NÃO pode ganhar uma sede achada solta no assunto, ou null.
+ *
+ * ⚠️ Vale só para a sede SOLTA (`sedeCitadaNoAssunto`); o `[SEDE]` em colchete segue
+ * como sempre. Cada trava é um caso de ataque do seguranca (revisão de desenho, 04/12):
+ *  - 'resposta-ao-serv3': "Re: Começou a chover na sede ALD" responde ao aviso do
+ *    PRÓPRIO sistema e viraria "Nova OS" com um "Ciente" (E3). Resposta a e-mail do
+ *    Serv3 que não achou OS pelos caminhos de conversa é coisa para gente olhar.
+ *    ⚠️ Resposta ENTRE PESSOAS passa. A 1ª versão barrava toda resposta, e a medição
+ *    de produção (04/12, 120 dias) mostrou o preço: 43 das 45 OS que nasceriam sozinhas
+ *    eram respostas ("Re: TELHADO PERCURSO", alguém pondo o Serv3 em cópia depois), e
+ *    nas 43 a triagem escolheu exatamente a sede citada. A alternativa foi do próprio
+ *    seguranca: barrar só a conversa que tem mensagem do sistema. Aqui só o rodapé; a
+ *    conversa com mensagem ENVIADA pela caixa é barrada em mail.js, que fala com o Gmail.
+ *  - 'maquina': newsletter que cita um bairro viraria OS, e a confirmação voltaria para
+ *    o remetente (E4).
+ *  - 'colchete-que-nao-e-sede': "[GitHub] Aldeota build failed". O colchete é a marca
+ *    de notificação; quem quis dar a sede no colchete e errou também cai aqui (A26).
+ */
+export function motivoParaNaoUsarSedeSolta(message, { enderecosDoSistema = [], nomesDoSistema = [] } = {}) {
+  if (respondeAoServ3(message) || citaACaixaDoSistema(message, enderecosDoSistema, nomesDoSistema)) return 'resposta-ao-serv3';
+  if (pareceMensagemDeMaquina(message)) return 'maquina';
+  if (/[[({][^\])}]+[\])}]/.test(stripSubjectPrefixes(message.subject))) return 'colchete-que-nao-e-sede';
+  return null;
 }

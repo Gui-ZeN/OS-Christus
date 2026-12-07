@@ -333,6 +333,33 @@ async function gmailGetAttachment(gmail, messageId, attachmentId) {
 }
 
 /**
+ * A conversa do Gmail tem mensagem ENVIADA por esta caixa (rótulo SENT): quem escreve
+ * está respondendo ao Serv3 — ou à equipe, que responde pela mesma caixa.
+ *
+ * ⚠️ É ESTE o sinal de "resposta ao Serv3", e não o Message-Id. O Gmail API TROCA o
+ * `<os-…>` que `gmailSend` põe por `<…@mail.gmail.com>` — conferido no "Mostrar
+ * original" de um e-mail de encerramento em 04/12/2026 (seguranca, R1-a). Funciona
+ * porque envio e leitura usam a MESMA conta (`userId: 'me'`, mesmo OAuth), e a resposta
+ * volta para a conversa onde a mensagem enviada está.
+ *
+ * Erro na consulta → true: na dúvida a mensagem vai para a triagem, não vira OS — e o
+ * aviso no log, para que a sede solta parada (escopo faltando, Gmail instável) tenha
+ * explicação (seguranca, E1-b). Sem `threadId` → false: hoje só o sync chama, e o Gmail
+ * sempre manda; quem chamar sem ele herda a liberação.
+ */
+export async function conversaTemMensagemEnviada(threadId) {
+  if (!threadId) return false;
+  try {
+    const gmail = createGmailClient();
+    const { data } = await gmail.users.threads.get({ userId: 'me', id: threadId, format: 'minimal' });
+    return (data?.messages || []).some(m => (m.labelIds || []).includes('SENT'));
+  } catch (erro) {
+    console.warn('[gmail] threads.get falhou; a mensagem vai para a fila', { threadId, code: erro?.code ?? erro?.status ?? null });
+    return true;
+  }
+}
+
+/**
  * O envio real.
  *
  * ⚠️ TODA saída de e-mail do sistema passa por aqui — inclusive a fila, o inbound e
@@ -388,6 +415,9 @@ export async function gmailSend({ toEmail, ccEmail, subject, text, html, inReply
   // Antes retornávamos result.data.id (id INTERNO do Gmail, que nunca casa) →
   // cada resposta virava uma thread nova no cliente do destinatário.
   const fromDomain = (String(fromEmail).split('@')[1] || 'serv3.local').trim();
+  // ⚠️ O Gmail API troca este Message-Id pelo dele (`<…@mail.gmail.com>`, conferido em
+  // 04/12/2026): o que devolvemos abaixo NÃO é o id que o destinatário recebe. A conversa
+  // se mantém pelo `threadId`; não use este valor para reconhecer resposta.
   const generatedMessageId = `<os-${ticketId || 'msg'}-${Date.now()}-${Math.random().toString(16).slice(2)}@${fromDomain}>`;
 
   const raw = buildRawMessage({
@@ -481,6 +511,12 @@ export async function gmailGetMessage(messageId) {
     references: extractHeader(headers, 'References') || '',
     autoSubmitted: extractHeader(headers, 'Auto-Submitted') || null,
     precedence: extractHeader(headers, 'Precedence') || null,
+    // Sinais de mensagem de MÁQUINA (lista, resposta automática). Só a sede achada solta
+    // no assunto olha para eles: uma newsletter que cita um bairro não vira OS (seguranca, E4).
+    listId: extractHeader(headers, 'List-Id') || null,
+    listUnsubscribe: extractHeader(headers, 'List-Unsubscribe') || null,
+    autoReply: extractHeader(headers, 'X-Autoreply') || extractHeader(headers, 'X-Autorespond') || null,
+    autoResponseSuppress: extractHeader(headers, 'X-Auto-Response-Suppress') || null,
     ticketId: extractHeader(headers, 'X-OS-Ticket-ID') || null,
     text: extractPlainText(payload),
     html: extractHtml(payload),
