@@ -29,7 +29,8 @@ process.env.TICKET_NOTIFICATION_EMAIL = 'os@christus.com.br';
 process.env.GMAIL_SYNC_SECRET = 'segredo-de-teste';
 process.env.APP_BASE_URL = 'http://localhost:3000';
 
-import { execFileSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import { google } from 'googleapis';
 import { initializeApp } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
@@ -136,8 +137,12 @@ async function sincronizar() {
   const r = await chamar('gmail-sync', { token: 'segredo-de-teste' });
   if (r.status !== 200) throw new Error(`gmail-sync respondeu ${r.status}: ${JSON.stringify(r.json)}`);
 }
-function rodarCura(...args) {
-  return execFileSync(process.execPath, ['scripts/infra/encaminhado-so-equipe.mjs', ...args], { env: process.env, encoding: 'utf8' });
+// ⚠️ ASSÍNCRONO DE PROPÓSITO (07/12/2026). Com execFileSync o processo do teste ficava
+// parado enquanto o script rodava; a API fechava a conexão ociosa (keep-alive) nesse
+// meio-tempo e o fetch seguinte reaproveitava o socket morto → ECONNRESET, só quando o
+// script demorava mais que o timeout do keep-alive. Assíncrono, o fechamento é visto.
+async function rodarCura(...args) {
+  return (await promisify(execFile)(process.execPath, ['scripts/infra/encaminhado-so-equipe.mjs', ...args], { env: process.env, encoding: 'utf8' })).stdout;
 }
 
 const LEGADO = 'OS-ENC-LEGADO';
@@ -292,11 +297,11 @@ await db.collection('inboundDropped').doc(DROP).set({ fromEmail: EMAIL, subject:
 const antes = await paginaPublica(LEGADO);
 check('B0 pré-condição: o encaminhamento legado APARECE na página (o defeito existe)', antes.textos.includes('SENTINELA-LEGADO-C1') && antes.textos.includes('SENTINELA-LEGADO-ANEXADA'));
 
-const ensaio = rodarCura();
+const ensaio = await rodarCura();
 check('B1 o ensaio acha a OS legada e conta as entradas', ensaio.includes(`${LEGADO}: 2 na subcoleção, 2 no histórico embutido`), ensaio.split('\n').find(l => l.includes(LEGADO)) || '');
 check('B1 o ensaio não grava nada', (await paginaPublica(LEGADO)).textos.includes('SENTINELA-LEGADO-C1'));
 
-rodarCura('--aplicar');
+await rodarCura('--aplicar');
 const legado = await paginaPublica(LEGADO);
 check('B2 c1 encaminhada sai da página', !legado.textos.includes('SENTINELA-LEGADO-C1'));
 check('B2 anexada encaminhada sai da página', !legado.textos.includes('SENTINELA-LEGADO-ANEXADA'));
@@ -313,7 +318,7 @@ for (const [fonte, lista] of [['array', (await ref.get()).get('history') || []],
     curadas(lista).length === 2 && curadas(lista).every(e => e.visibility === 'internal' && e.visibilityChangedBy === 'infra:encaminhado:so-equipe' && e.visibilityChangedAt));
   check(`B5 ${fonte}: a entrada comum não foi tocada`, lista.find(e => e.id === 'h-normal')?.visibility === undefined);
 }
-const denovo = rodarCura();
+const denovo = await rodarCura();
 check('B6 idempotente: a 2ª passada não acha mais as OS semeadas', !SEMEADAS.some(id => denovo.includes(`${id}:`)));
 
 // ── C. A recuperação de histórico não republica ──────────────────────────────

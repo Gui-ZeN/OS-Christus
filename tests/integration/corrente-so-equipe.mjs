@@ -17,7 +17,8 @@
  */
 process.env.FIRESTORE_EMULATOR_HOST ||= '127.0.0.1:8080';
 
-import { execFileSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import { initializeApp } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
 import { appendTicketHistory } from '../../api/_lib/tickets.js';
@@ -44,11 +45,15 @@ async function limpar() {
   await ref.delete().catch(() => {});
 }
 
-function rodarScript(...args) {
-  return execFileSync(process.execPath, ['scripts/infra/corrente-so-equipe.mjs', ...args], {
+// ⚠️ ASSÍNCRONO DE PROPÓSITO (07/12/2026). Com execFileSync o processo do teste ficava
+// parado enquanto o script rodava; a API fechava a conexão ociosa (keep-alive) nesse
+// meio-tempo e o fetch seguinte reaproveitava o socket morto → ECONNRESET, só quando o
+// script demorava mais que o timeout do keep-alive. Assíncrono, o fechamento é visto.
+async function rodarScript(...args) {
+  return (await promisify(execFile)(process.execPath, ['scripts/infra/corrente-so-equipe.mjs', ...args], {
     env: process.env,
     encoding: 'utf8',
-  });
+  })).stdout;
 }
 
 async function paginaPublica() {
@@ -85,12 +90,12 @@ check('pré-condição: a rota pública responde', antes.status === 200, `HTTP $
 check('pré-condição: a corrente importada APARECE na página (o defeito existe)',
   antes.textos.some(t => t.includes('SENTINELA-CORRENTE-CITADA')));
 
-const ensaio = rodarScript();
+const ensaio = await rodarScript();
 const depoisDoEnsaio = await paginaPublica();
 check('o ensaio acha a OS e conta as entradas', ensaio.includes(`${ID}: 2 na subcoleção, 2 no histórico embutido`), ensaio.trim().split('\n').find(l => l.includes(ID)) || '');
 check('o ensaio não grava nada', depoisDoEnsaio.textos.some(t => t.includes('SENTINELA-CORRENTE-CITADA')));
 
-rodarScript('--aplicar');
+await rodarScript('--aplicar');
 const depois = await paginaPublica();
 check('depois: a corrente importada SAI da página pública', !depois.textos.some(t => t.includes('SENTINELA-CORRENTE-CITADA')));
 check('depois: a nota de origem também sai', !depois.textos.some(t => t.includes(SENTINELA_NOTA)));
@@ -105,7 +110,7 @@ for (const [fonte, lista] of [['array', embutido], ['subcoleção', naSub]]) {
   check(`${fonte}: a entrada normal não foi tocada`, lista.find(e => e.id === 'h-normal')?.visibility === undefined);
 }
 
-const denovo = rodarScript();
+const denovo = await rodarScript();
 // Outra OS do emulador pode ter corrente de outro teste: a conta é só sobre esta.
 check('idempotente: a 2ª passada não acha mais esta OS', !denovo.includes(ID));
 
