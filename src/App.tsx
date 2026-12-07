@@ -18,7 +18,7 @@ import {
   X,
 } from 'lucide-react';
 
-import { MaletaIcon } from './components/icons/src';
+import { MaletaIcon, QuadroIcon } from './components/icons/src';
 import { SidebarIcon } from './components/ui/SidebarIcon';
 import { NotificationsPopover } from './components/NotificationsPopover';
 import { WhatsNewModal } from './components/WhatsNewModal';
@@ -78,6 +78,7 @@ const FinanceView = lazyWithAutoRecovery(async () => ({ default: (await import('
 const HomeView = lazyWithAutoRecovery(async () => ({ default: (await import('./views/HomeView')).HomeView }));
 const InboxView = lazyWithAutoRecovery(async () => ({ default: (await import('./views/InboxView')).InboxView }));
 const OsBoardView = lazyWithAutoRecovery(async () => ({ default: (await import('./views/OsBoardView')).OsBoardView }));
+const GestaoView = lazyWithAutoRecovery(async () => ({ default: (await import('./views/gestao/GestaoView')).GestaoView }));
 const TodayView = lazyWithAutoRecovery(async () => ({ default: (await import('./views/TodayView')).TodayView }));
 const SplitLoginView = lazyWithAutoRecovery(async () => ({ default: (await import('./views/SplitLoginView')).SplitLoginView }));
 const PublicFormView = lazyWithAutoRecovery(async () => ({ default: (await import('./views/PublicFormView')).PublicFormView }));
@@ -92,6 +93,7 @@ export const VIEWS = {
   TODAY: 'today',
   INBOX: 'inbox',
   OS_BOARD: 'os-board',
+  GESTAO: 'gestao',
   USERS: 'users',
   KPI: 'kpi',
   SETTINGS: 'settings',
@@ -266,6 +268,8 @@ export default function App() {
         [
           !canAccessInbox ? VIEWS.INBOX : null,
           !canAccessToday ? VIEWS.TODAY : null,
+          !canAccessOsBoard ? VIEWS.OS_BOARD : null,
+          !canAccessOsBoard ? VIEWS.GESTAO : null,
           !canAccessFinance ? VIEWS.FINANCE : null,
           !canAccessEmailHealth ? VIEWS.EMAIL_HEALTH : null,
           !canAccessAudit ? VIEWS.AUDIT_LOGS : null,
@@ -274,7 +278,7 @@ export default function App() {
           !canAccessTerceiros ? VIEWS.TERCEIROS : null,
         ].filter(Boolean) as ViewState[]
       ),
-    [canAccessInbox, canAccessToday, canAccessFinance, canAccessEmailHealth, canAccessAudit, canAccessKpi, canAccessSettings, canAccessTerceiros]
+    [canAccessInbox, canAccessToday, canAccessOsBoard, canAccessFinance, canAccessEmailHealth, canAccessAudit, canAccessKpi, canAccessSettings, canAccessTerceiros]
   );
   const initials =
     (currentUser?.name || currentUserEmail || 'RG')
@@ -434,7 +438,7 @@ export default function App() {
     if (currentUser && (currentView === VIEWS.LOGIN || currentView === VIEWS.LANDING)) {
       const params = new URLSearchParams(window.location.search);
       const redirectView = params.get('redirectView') || params.get('view');
-      if (redirectView === VIEWS.FINANCE || redirectView === VIEWS.INBOX || redirectView === VIEWS.SETTINGS || redirectView === VIEWS.TERCEIROS || redirectView === VIEWS.KPI || redirectView === VIEWS.AUDIT_LOGS) {
+      if (redirectView === VIEWS.FINANCE || redirectView === VIEWS.INBOX || redirectView === VIEWS.GESTAO || redirectView === VIEWS.SETTINGS || redirectView === VIEWS.TERCEIROS || redirectView === VIEWS.KPI || redirectView === VIEWS.AUDIT_LOGS) {
         const requestedTicketId = params.get('ticketId');
         if (
           requestedTicketId &&
@@ -568,6 +572,7 @@ export default function App() {
             <SidebarIcon icon={<Inbox size={20} />} active={currentView === VIEWS.INBOX} onClick={() => navigateTo(VIEWS.INBOX)} title="Caixa de Entrada" />
           )}
           {canAccessOsBoard && <SidebarIcon icon={<Table size={20} />} active={currentView === VIEWS.OS_BOARD} onClick={() => navigateTo(VIEWS.OS_BOARD)} title="Gestão de OS" />}
+          {canAccessOsBoard && <SidebarIcon icon={<QuadroIcon size={20} />} active={currentView === VIEWS.GESTAO} onClick={() => navigateTo(VIEWS.GESTAO)} title="Gestão (nova)" />}
           {canAccessFinance && <SidebarIcon icon={<DollarSign size={20} />} active={currentView === VIEWS.FINANCE} onClick={() => navigateTo(VIEWS.FINANCE)} title="Financeiro" />}
           {canAccessAudit && <SidebarIcon icon={<ScrollText size={20} />} active={currentView === VIEWS.AUDIT_LOGS} onClick={() => navigateTo(VIEWS.AUDIT_LOGS)} title="Auditoria" />}
           {canAccessKpi && <SidebarIcon icon={<BarChart2 size={20} />} active={currentView === VIEWS.KPI} onClick={() => navigateTo(VIEWS.KPI)} title="Indicadores" />}
@@ -649,6 +654,7 @@ export default function App() {
             {currentView === VIEWS.TODAY && canAccessToday && <TodayView />}
             {currentView === VIEWS.INBOX && canAccessInbox && <InboxView />}
             {currentView === VIEWS.OS_BOARD && canAccessOsBoard && <OsBoardView />}
+            {currentView === VIEWS.GESTAO && canAccessOsBoard && <GestaoView />}
             {currentView === VIEWS.FINANCE && canAccessFinance && <FinanceView />}
             {currentView === VIEWS.EMAIL_HEALTH && canAccessEmailHealth && <EmailHealthView />}
             {currentView === VIEWS.AUDIT_LOGS && canAccessAudit && <AuditLogsView />}

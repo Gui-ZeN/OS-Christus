@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { AlertaCirculoIcon, CarregandoIcon, OkIcon } from '../../components/icons/src';
 import { mesmaEspecialidade } from './especialidades';
-import { acao, acaoPrincipal, campo, rotuloDoCampo } from './estilos';
+import { acao, acaoPrincipal, campo, rotuloDoCampo } from '../../components/sv/denso';
 
 export interface RascunhoDoTerceiro {
   name: string;

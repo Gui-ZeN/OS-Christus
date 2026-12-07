@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { FecharIcon, OkIcon } from '../../components/icons/src';
-import { acao } from './estilos';
+import { acao } from '../../components/sv/denso';
 
 /**
  * O MODO "Editar especialidades": uma faixa sob as placas, não uma aba (12/2026).

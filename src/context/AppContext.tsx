@@ -15,6 +15,7 @@ import {
   normalizarIdDaOs,
   patchTicketInApi,
 } from '../services/ticketsApi';
+import { PARAMETRO_DA_OS } from '../navegacao/url';
 import { requestPasswordResetInApi } from '../services/passwordResetApi';
 import { InboxFilter, OsBoardFilter, Ticket, ViewState } from '../types';
 import { isPendingUpdateStillProtecting } from '../utils/pendingTicketUpdates';
@@ -120,12 +121,12 @@ function getInitialView(): ViewState {
   if (typeof window === 'undefined') return 'landing';
   const params = new URLSearchParams(window.location.search);
   const requestedView = params.get('view');
-  const queryAllowed: ViewState[] = ['landing', 'login', 'public-form', 'home', 'inbox', 'os-board', 'kpi', 'settings', 'terceiros', 'tracking', 'finance', 'audit-logs', 'users', 'email-health'];
+  const queryAllowed: ViewState[] = ['landing', 'login', 'public-form', 'home', 'inbox', 'os-board', 'gestao', 'kpi', 'settings', 'terceiros', 'tracking', 'finance', 'audit-logs', 'users', 'email-health'];
   if (queryAllowed.includes(requestedView as ViewState)) {
     return requestedView as ViewState;
   }
   const stored = window.localStorage.getItem('serv3-current-view');
-  const allowed: ViewState[] = ['landing', 'login', 'public-form', 'home', 'inbox', 'os-board', 'users', 'kpi', 'settings', 'terceiros', 'tracking', 'finance', 'email-health', 'audit-logs'];
+  const allowed: ViewState[] = ['landing', 'login', 'public-form', 'home', 'inbox', 'os-board', 'gestao', 'users', 'kpi', 'settings', 'terceiros', 'tracking', 'finance', 'email-health', 'audit-logs'];
   return allowed.includes(stored as ViewState) ? (stored as ViewState) : 'landing';
 }
 
@@ -435,7 +436,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
     if (!pageVisible) return false;
 
-    return ['home', 'inbox', 'finance', 'kpi'].includes(currentView);
+    return ['home', 'inbox', 'finance', 'kpi', 'gestao'].includes(currentView);
   }, [authEnabled, authResolved, authorizationResolved, currentUser, currentUserEmail, currentView, pageVisible]);
 
   useEffect(() => {
@@ -738,7 +739,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
 
     const requestedView = params.get('view');
-    const allowedViews: ViewState[] = ['public-form', 'login', 'home', 'inbox', 'os-board', 'finance', 'kpi', 'settings', 'terceiros', 'audit-logs'];
+    const allowedViews: ViewState[] = ['public-form', 'login', 'home', 'inbox', 'os-board', 'gestao', 'finance', 'kpi', 'settings', 'terceiros', 'audit-logs'];
     if (allowedViews.includes(requestedView as ViewState)) {
       setCurrentView(requestedView as ViewState);
       const requestedTicketId = params.get('ticketId');
@@ -876,6 +877,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
       params.set('acompanhar', osParaAcompanhar);
     } else if (currentView !== 'login' && currentView !== 'landing') {
       params.delete('acompanhar');
+    }
+
+    // `?os=` é a OS aberta na Gestão nova (navegacao/url.ts): fica nela e na volta do
+    // login, que é como sobrevive ao recarregar com a sessão vencida. Em qualquer outra
+    // tela, sai.
+    if (currentView !== 'gestao' && currentView !== 'login' && currentView !== 'landing') {
+      params.delete(PARAMETRO_DA_OS);
     }
 
     if (currentView === 'tracking' && trackingTicketToken) {

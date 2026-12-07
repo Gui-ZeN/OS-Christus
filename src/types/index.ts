@@ -17,7 +17,7 @@ export type {
   SuspensionReason,
 };
 
-export type ViewState = 'avaliar' | 'revisao-semanal' | 'confirmar-visita' | 'acompanhar' | 'landing' | 'login' | 'home' | 'today' | 'inbox' | 'os-board' | 'users' | 'kpi' | 'settings' | 'terceiros' | 'tracking' | 'public-form' | 'finance' | 'email-health' | 'audit-logs';
+export type ViewState = 'avaliar' | 'revisao-semanal' | 'confirmar-visita' | 'acompanhar' | 'landing' | 'login' | 'home' | 'today' | 'inbox' | 'os-board' | 'gestao' | 'users' | 'kpi' | 'settings' | 'terceiros' | 'tracking' | 'public-form' | 'finance' | 'email-health' | 'audit-logs';
 
 /**
  * Filtros do quadro de Gestão. Vivem no contexto (e não em `useState` da view)

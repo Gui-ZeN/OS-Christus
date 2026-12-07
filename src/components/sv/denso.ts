@@ -1,6 +1,8 @@
 /**
- * As classes da tela de Terceiros na Sinalização de Obra (12/2026), tiradas do
- * protótipo aprovado (`.impeccable/prototipo/terceiros.html`).
+ * As classes das telas de escritório na Sinalização de Obra (12/2026): Terceiros e
+ * Gestão, tiradas dos protótipos aprovados (`.impeccable/prototipo/terceiros.html` e
+ * `gestao.html`). Nasceram em `views/terceiros/estilos.ts` e subiram para cá quando a
+ * Gestão passou a usar as mesmas placas: uma view não importa da outra.
  *
  * São mais densas que as de `components/sv/estilos.ts`, que servem as páginas sem
  * login (alvo de toque, 48px). Aqui é desktop de escritório com a lista ao lado.
@@ -28,6 +30,10 @@ export const acaoPerigoCheia = `inline-flex h-[34px] shrink-0 items-center justi
 export const placaFiltro = `inline-flex h-8 shrink-0 items-center gap-2 rounded-[3px] border-2 border-sv-regua-forte bg-sv-placa px-[11px] font-placa text-[14px] font-bold uppercase tracking-[0.05em] text-sv-tinta hover:bg-sv-chao aria-pressed:bg-sv-tinta aria-pressed:text-sv-chao ${base}`;
 /** A placa amarela (Cadastro incompleto): pressionada vira amarela, não preta. */
 export const placaFiltroAmarela = `inline-flex h-8 shrink-0 items-center gap-2 rounded-[3px] border-2 border-sv-regua-forte bg-sv-placa px-[11px] font-placa text-[14px] font-bold uppercase tracking-[0.05em] text-sv-tinta hover:bg-sv-chao aria-pressed:bg-sv-amarelo aria-pressed:text-sv-sobre-amarelo ${base}`;
+/** A placa vermelha (Travadas, na Gestão): contorno vermelho; pressionada, cheia. */
+export const placaFiltroVermelha = `inline-flex h-8 shrink-0 items-center gap-2 rounded-[3px] border-2 border-sv-vermelho bg-sv-placa px-[11px] font-placa text-[14px] font-bold uppercase tracking-[0.05em] text-sv-vermelho hover:bg-sv-chao aria-pressed:bg-sv-vermelho aria-pressed:text-sv-sobre-vermelho ${base}`;
+/** A placa azul (Água, na Gestão). */
+export const placaFiltroAzul = `inline-flex h-8 shrink-0 items-center gap-2 rounded-[3px] border-2 border-sv-azul bg-sv-placa px-[11px] font-placa text-[14px] font-bold uppercase tracking-[0.05em] text-sv-azul hover:bg-sv-chao aria-pressed:bg-sv-azul aria-pressed:text-sv-sobre-azul ${base}`;
 /** Placa leve (Especialidade, Mostrar inativos, Editar especialidades). */
 export const placaLeve = `inline-flex h-8 shrink-0 items-center gap-2 rounded-[3px] border-[1.5px] border-sv-tinta-3 bg-sv-placa px-[11px] font-placa text-[14px] font-bold uppercase tracking-[0.05em] text-sv-tinta hover:bg-sv-chao aria-pressed:border-sv-regua-forte aria-pressed:bg-sv-tinta aria-pressed:text-sv-chao aria-expanded:border-sv-regua-forte ${base}`;
 

@@ -1,6 +1,4 @@
 import { useState, type ReactNode } from 'react';
-import { suspensaVigente } from '../../../api/_lib/estadoDaOs.js';
-import { ETAPA, etapaDe } from '../../../api/_lib/etapas.js';
 import {
   AbrirForaIcon,
   AdicionarIcon,
@@ -15,13 +13,9 @@ import {
   TelefoneIcon,
 } from '../../components/icons/src';
 import { foco } from '../../components/sv/estilos';
-import { isTicketOpen } from '../../constants/ticketLifecycle';
-import type { CatalogSite } from '../../services/catalogApi';
 import type { DirectoryVendor } from '../../services/directoryApi';
-import type { Ticket } from '../../types';
 import { coerceDate } from '../../utils/date';
-import { bloqueioParaAvancar } from '../../utils/statusChangeGuard';
-import { getTicketSiteLabel } from '../../utils/ticketTerritory';
+import { diaMes, type LinhaDeOs } from '../../utils/linhaDaOs';
 import { linkDoWhatsApp, tipoDoNumero } from './contato';
 import {
   acao,
@@ -31,18 +25,11 @@ import {
   linkBotao,
   sinal,
   sinalTracejado,
-} from './estilos';
+} from '../../components/sv/denso';
 import { FormularioDoTerceiro, type CampoDoTerceiro, type RascunhoDoTerceiro } from './FormularioDoTerceiro';
 
-/**
- * A rampa "sem andamento" da Gestão: o mesmo `IDLE_WITH_OWNER_DAYS` de
- * `api/_lib/operationalAttention.js`. Copiado, e não importado, porque aquele módulo
- * puxa `firebase-admin` (via `dates.js`) para dentro do pacote do navegador.
- */
-const SEM_ANDAMENTO_DIAS = 7;
 const FUSO = 'America/Fortaleza';
 
-const diaMes = (data: Date) => data.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', timeZone: FUSO });
 export const hojeNoFuso = () => new Date().toLocaleDateString('pt-BR', { timeZone: FUSO });
 const plural = (n: number, um: string, varios: string) => `${n} ${n === 1 ? um : varios}`;
 
@@ -58,37 +45,6 @@ export function quandoDaVisita(data: Date) {
   }).formatToParts(data);
   const p = (tipo: Intl.DateTimeFormatPartTypes) => partes.find(parte => parte.type === tipo)?.value || '';
   return `${p('weekday').replace('.', '')} ${p('day')}/${p('month')} · ${p('hour')}:${p('minute')}`;
-}
-
-export interface LinhaDeOs {
-  ticket: Ticket;
-  sede: string;
-  local: string;
-  etapa: string;
-  dias: number;
-  travada: boolean;
-  semAndamento: boolean;
-  proxima: string | null;
-}
-
-export function linhaDaOs(ticket: Ticket, sites: CatalogSite[], agora: Date): LinhaDeOs {
-  const etapa = etapaDe(ticket.status) as string;
-  const desde = coerceDate(ticket.stageEnteredAt, ticket.time);
-  const dias = Math.max(0, Math.floor((agora.getTime() - desde.getTime()) / 86_400_000));
-  const proxima = ticket.nextAction?.what
-    ? `${ticket.nextAction.what}${ticket.nextAction.dueAt ? ` · ${diaMes(coerceDate(ticket.nextAction.dueAt))}` : ''}`
-    : null;
-  return {
-    ticket,
-    sede: getTicketSiteLabel(ticket, sites),
-    local: [ticket.sector, ticket.location].map(parte => String(parte || '').trim()).filter(Boolean).join(', '),
-    etapa,
-    dias,
-    travada: isTicketOpen(ticket.status) && Boolean(bloqueioParaAvancar(ticket)),
-    semAndamento:
-      isTicketOpen(ticket.status) && etapa !== ETAPA.NOVA && !suspensaVigente(ticket, agora) && dias >= SEM_ANDAMENTO_DIAS,
-    proxima,
-  };
 }
 
 /** Travadas primeiro, depois as paradas há mais tempo: é a ordem de quem vai cobrar. */
@@ -154,7 +110,7 @@ function LinhaDaOs({ linha, encerrada, onAbrir }: { linha: LinhaDeOs; encerrada?
           <span className="min-w-9 text-center font-placa text-[14px] font-bold text-sv-tinta-2 tabular-nums">{fechada || '—'}</span>
         ) : (
           <span
-            title={linha.semAndamento ? `Sem andamento há ${linha.dias} dias` : `${linha.dias} dias nesta etapa`}
+            title={linha.semAndamento ? `Sem andamento · ${linha.dias} dias nesta etapa` : `${linha.dias} dias nesta etapa`}
             className={`inline-block min-w-9 rounded-[2px] px-1.5 py-px text-center font-placa text-[14px] font-bold tabular-nums ${
               linha.semAndamento ? 'bg-sv-amarelo text-sv-sobre-amarelo' : 'text-sv-tinta-2'
             }`}

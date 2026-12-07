@@ -1,0 +1,39 @@
+import { describe, expect, it } from 'vitest';
+import { osDaQuery, queryComOs } from '../../src/navegacao/url';
+
+/** `?os=` da Gestão nova: o que entra da URL e o que sai para ela (navegacao/url.ts). */
+describe('a OS na URL', () => {
+  it('lê e normaliza o id', () => {
+    expect(osDaQuery('?os=os-0123')).toBe('OS-0123');
+    expect(osDaQuery('?view=gestao&os=%20OS-0042%20')).toBe('OS-0042');
+  });
+
+  it('o que não tem formato de OS vira "nenhuma"', () => {
+    expect(osDaQuery('')).toBeNull();
+    expect(osDaQuery('?os=')).toBeNull();
+    expect(osDaQuery('?os=javascript:alert(1)')).toBeNull();
+    expect(osDaQuery('?os=../../admin')).toBeNull();
+  });
+
+  it('grava a OS com o view=gestao junto, sem mexer nos outros parâmetros', () => {
+    expect(queryComOs('?tracking=abc&redirectView=gestao', 'OS-0007')).toBe('?tracking=abc&redirectView=gestao&os=OS-0007&view=gestao');
+    expect(queryComOs('?os=OS-0001&acompanhar=OS-0002', 'OS-0003')).toBe('?os=OS-0003&acompanhar=OS-0002&view=gestao');
+  });
+
+  it('o link gravado abre a Gestão: tem a tela e a OS', () => {
+    const q = new URLSearchParams(queryComOs('', 'OS-0010'));
+    expect(q.get('view')).toBe('gestao');
+    expect(osDaQuery(`?${q}`)).toBe('OS-0010');
+  });
+
+  it('tira só o parâmetro dela, e a query vazia some', () => {
+    expect(queryComOs('?avaliar=tok&os=OS-0001', null)).toBe('?avaliar=tok');
+    expect(queryComOs('?view=gestao&os=OS-0001', null)).toBe('');
+    // `view` de outra tela não é da Gestão para apagar.
+    expect(queryComOs('?view=login&os=OS-0001', null)).toBe('?view=login');
+  });
+
+  it('id inválido não chega à URL', () => {
+    expect(queryComOs('?os=OS-0001', '<script>')).toBe('');
+  });
+});

@@ -3,6 +3,37 @@
 Registro consolidado das mudanças. O histórico granular (com o "porquê") está
 nas mensagens de commit; este arquivo agrupa por tema para leitura rápida.
 
+## 2026-12-07 (Gestão nova, F2.1a: a lista)
+
+- **"Gestão (nova)" no menu**, ao lado da antiga (estrangulamento), só para Admin e Gestor.
+  É a primeira parte da tela que vai substituir a Gestão e a Caixa: por enquanto só a
+  LISTA, no visual novo, seguindo o protótipo aprovado em 02/12. Painel da OS, compositor
+  e ações vêm nas F2.1b/c/d. Nada grava no servidor; nenhuma mudança em `api/`.
+- Placas com contagem: as seis etapas, Travadas, Suspensas, Água e Sem responsável (que a
+  tela Hoje usa); filtros Minhas, Sedes e Concluídas; busca que atravessa as placas e
+  inclui encerradas. Lógica pura em `src/views/gestao/fila.ts`, testada sem React.
+- **"Sem andamento" é a regra do servidor** (decisão do dono, 07/12): a placa de dias fica
+  amarela quando `operationalAttention` diz `sem-progresso` (7 dias sem movimentação), não
+  por dias na etapa. O número continua sendo os dias na etapa. O Terceiros tinha copiado a
+  regra do protótipo e foi corrigido junto (`src/utils/linhaDaOs.ts`, agora comum).
+- OS escolhida na URL (`?os=OS-0123&view=gestao`, `src/navegacao/url.ts`, sem roteador):
+  sobrevive ao recarregar e o link copiado abre a mesma OS para quem pode vê-la. O id só
+  passa no formato de OS e nunca vai ao servidor.
+- Teclado J/K/Enter/Ctrl+K/Esc num hook comum (`useAtalhosDaLista`), que não mexe na lista
+  com modal aberto. O auditor provou que o Enter abria a OS que tinha o foco, não a que o
+  J/K marcou; consertado aqui e no Terceiros, que tinha o mesmo desenho.
+- A Gestão ANTIGA também passou a mandar embora pela URL quem não é Admin/Gestor (antes
+  só o desenho da tela a escondia).
+- Revisões: seguranca LIBERA COM RESSALVAS (2 rodadas), auditor APROVADO COM RESSALVAS
+  (1ª rodada REPROVADA pelo Enter). Ressalva aberta: o conserto do foco no Terceiros não
+  foi exercitado no navegador (o seed não tem terceiros).
+- Testes: `filaDaGestao.test.ts`, `urlDaOs.test.ts`, `gestao-nova.e2e.spec.ts` (8, com a
+  recusa a Usuario e ao Diretor aposentado). O `largura-da-tela` existente pegou a 1ª
+  versão vazando pela borda em todas as larguras.
+- Testes de integração `corrente-so-equipe` e `encaminhado-so-equipe`: rodavam o script de
+  ensaio com `execFileSync`, o socket keep-alive morria no meio e o `fetch` seguinte dava
+  ECONNRESET quando o script demorava. Agora assíncrono.
+
 ## 2026-12-04 a 07 (sede solta no assunto abre OS; corrente e encaminhamento só para a equipe)
 
 - **Sede citada solta no assunto abre a OS sozinha** ("Vazamento no banheiro Dom Luís",

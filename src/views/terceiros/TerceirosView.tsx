@@ -17,6 +17,7 @@ import {
 } from '../../components/icons/src';
 import { COMMITMENT_STATE } from '../../constants/agenda';
 import { useApp } from '../../context/AppContext';
+import { useAtalhosDaLista } from '../../hooks/useAtalhosDaLista';
 import { useToast } from '../../hooks/useToast';
 import { ApiError } from '../../services/apiClient';
 import { fetchCatalog, type CatalogSite } from '../../services/catalogApi';
@@ -39,9 +40,10 @@ import {
   placaFiltroAmarela,
   placaLeve,
   tag as classeTag,
-} from './estilos';
+} from '../../components/sv/denso';
 import { FaixaDeEspecialidades } from './FaixaDeEspecialidades';
-import { FichaDoTerceiro, linhaDaOs, quandoDaVisita, type VisitaDaFicha } from './FichaDoTerceiro';
+import { linhaDaOs } from '../../utils/linhaDaOs';
+import { FichaDoTerceiro, quandoDaVisita, type VisitaDaFicha } from './FichaDoTerceiro';
 import { FormularioDoTerceiro, type RascunhoDoTerceiro } from './FormularioDoTerceiro';
 import { chaveDaEspecialidade, mesmaEspecialidade, semEspecialidade, temEspecialidade } from './especialidades';
 import { osDoTerceiro, visitaDoTerceiro } from './vinculo';
@@ -123,6 +125,7 @@ export function TerceirosView() {
   const { toast, showToast } = useToast(2800);
   const [toastErro, setToastErro] = useState(false);
   const buscaRef = useRef<HTMLInputElement>(null);
+  const raizRef = useRef<HTMLDivElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const botaoEspRef = useRef<HTMLButtonElement>(null);
   const botaoFaixaRef = useRef<HTMLButtonElement>(null);
@@ -498,52 +501,37 @@ export function TerceirosView() {
   };
 
   // ── Teclado: Ctrl K busca, J/K anda, Enter abre, N novo, Esc fecha ────────────
-  const teclas = useRef<(event: KeyboardEvent) => void>(() => {});
-  useEffect(() => {
-    teclas.current = (event: KeyboardEvent) => {
-      if (document.querySelector('dialog[open]')) return;
-      const ativoEl = document.activeElement as HTMLElement | null;
-      const digitando = Boolean(ativoEl && ['INPUT', 'TEXTAREA', 'SELECT'].includes(ativoEl.tagName));
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
-        event.preventDefault();
-        buscaRef.current?.focus();
-        buscaRef.current?.select();
-        return;
-      }
-      if (event.key === 'Escape') {
-        if (menuAberto) {
-          setMenuAberto(false);
-          botaoEspRef.current?.focus();
-        } else if (digitando) ativoEl?.blur();
-        else if (fichaAberta) fechar();
-        return;
-      }
-      if (digitando || event.ctrlKey || event.metaKey || event.altKey) return;
-      if (vendorsLoading || vendorsLoadFailed) return;
-      if (event.key === 'n') {
-        event.preventDefault();
-        abrirNovo();
-        return;
-      }
-      if (!linhas.length) return;
-      const mover = event.key === 'j' ? 1 : event.key === 'k' ? -1 : 0;
-      if (mover) {
-        event.preventDefault();
-        const proximo = Math.min(Math.max(focoNaLista + mover, 0), linhas.length - 1);
-        setFoco(proximo);
-        if (aberta) abrir(linhas[proximo].id);
-        document.querySelector(`[data-linha="${proximo}"]`)?.scrollIntoView({ block: 'nearest' });
-        return;
-      }
-      if (event.key === 'Enter' && !ativoEl?.closest('button, a, summary, dialog')) abrir(linhas[focoNaLista].id);
-    };
+  useAtalhosDaLista({
+    ativo: canAccess,
+    raizRef,
+    buscaRef,
+    total: linhas.length,
+    travado: vendorsLoading || vendorsLoadFailed,
+    onEscapePrimeiro: () => {
+      if (!menuAberto) return false;
+      setMenuAberto(false);
+      botaoEspRef.current?.focus();
+      return true;
+    },
+    onFechar: () => {
+      if (fichaAberta) fechar();
+    },
+    onTecla: tecla => {
+      if (tecla !== 'n') return false;
+      abrirNovo();
+      return true;
+    },
+    onMover: passo => {
+      const proximo = Math.min(Math.max(focoNaLista + passo, 0), linhas.length - 1);
+      setFoco(proximo);
+      if (aberta) abrir(linhas[proximo].id);
+      // ⚠️ O foco vai junto com o destaque: o Enter num botão é do botão, e com o foco
+      // parado na linha de antes ele abria o terceiro antigo (auditor, F2.1a, Gestão).
+      document.querySelector<HTMLElement>(`[data-terceiro="${CSS.escape(linhas[proximo].id)}"]`)?.focus({ preventScroll: true });
+      document.querySelector(`[data-linha="${proximo}"]`)?.scrollIntoView({ block: 'nearest' });
+    },
+    onAbrir: () => abrir(linhas[focoNaLista].id),
   });
-  useEffect(() => {
-    if (!canAccess) return;
-    const ouvir = (event: KeyboardEvent) => teclas.current(event);
-    document.addEventListener('keydown', ouvir);
-    return () => document.removeEventListener('keydown', ouvir);
-  }, [canAccess]);
 
   // O menu de especialidades fecha ao clicar fora dele.
   useEffect(() => {
@@ -797,7 +785,7 @@ export function TerceirosView() {
   };
 
   return (
-    <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden bg-sv-chao font-sv text-[14px] leading-[1.45] text-sv-tinta caret-sv-azul accent-sv-azul selection:bg-[var(--sv-selecao)] selection:text-sv-tinta [--color-roman-primary:var(--sv-azul)]">
+    <div ref={raizRef} className="relative flex min-h-0 flex-1 flex-col overflow-hidden bg-sv-chao font-sv text-[14px] leading-[1.45] text-sv-tinta caret-sv-azul accent-sv-azul selection:bg-[var(--sv-selecao)] selection:text-sv-tinta [--color-roman-primary:var(--sv-azul)]">
       {/* Topo da tela: o nome e a busca. A busca procura terceiro, não OS. */}
       <div className={`flex min-h-[52px] items-center gap-4 border-b border-sv-regua px-[18px] py-2 max-md:flex-wrap max-md:gap-2 max-md:px-3 ${fichaAberta ? 'max-md:hidden' : ''}`}>
         <h1 className="font-placa text-[26px] font-extrabold leading-none tracking-[0.02em]">Terceiros</h1>

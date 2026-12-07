@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { CarregandoIcon } from '../../components/icons/src';
-import { acao, acaoPerigoCheia } from './estilos';
+import { acao, acaoPerigoCheia } from '../../components/sv/denso';
 
 /**
  * Confirmação em modal próprio, só para o que não se desfaz num clique (desativar,

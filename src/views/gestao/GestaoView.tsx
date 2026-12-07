@@ -1,0 +1,686 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { ETAPA } from '../../../api/_lib/etapas.js';
+import {
+  AguaIcon,
+  AlertaCirculoIcon,
+  AtualizarIcon,
+  AvisoIcon,
+  BuscarIcon,
+  CarregandoIcon,
+  FecharIcon,
+  LocalIcon,
+  OkCirculoIcon,
+  PausaIcon,
+  PessoaIcon,
+  SetaBaixoIcon,
+  SetaDireitaIcon,
+} from '../../components/icons/src';
+import {
+  acao,
+  botaoIcone,
+  linkBotao,
+  numeroDaPlaca,
+  placaFiltro,
+  placaFiltroAzul,
+  placaFiltroVermelha,
+  placaLeve,
+} from '../../components/sv/denso';
+import { useApp } from '../../context/AppContext';
+import { useAgora } from '../../hooks/useAgora';
+import { useAtalhosDaLista } from '../../hooks/useAtalhosDaLista';
+import { gravarOsNaUrl, lerOsDaUrl } from '../../navegacao/url';
+import { fetchCatalog, type CatalogSite } from '../../services/catalogApi';
+import { linhaDaOs, type LinhaDeOs } from '../../utils/linhaDaOs';
+import { repairMojibake } from '../../utils/text';
+import { ETAPAS_DA_FILA, PLACAS_DA_FILA, contarPlacas, recortarFila, type PlacaDaFila } from './fila';
+
+/**
+ * GESTÃO (NOVA) — a lista de OS na Sinalização de Obra (F2.1a, 12/2026).
+ *
+ * Desenho: `.impeccable/prototipo/gestao.html`, aprovado pelo dono. Nasce AO LADO da
+ * Gestão antiga (`OsBoardView`), que continua no menu até esta cobrir tudo. Nesta
+ * fatia é só a lista: selecionar uma OS grava `?os=` e acende a linha; o painel da
+ * OS, o compositor e as ações vêm nas fatias seguintes. Nada aqui grava no servidor.
+ */
+
+const plural = (n: number, um: string, varios: string) => `${n} ${n === 1 ? um : varios}`;
+
+/** A faixa: um quadrado por etapa depois da Nova, até Concluída. */
+const FAIXA = [...ETAPAS_DA_FILA.slice(1), ETAPA.CONCLUIDA];
+
+const TOM_DA_PLACA = { neutra: placaFiltro, vermelha: placaFiltroVermelha, azul: placaFiltroAzul } as const;
+
+const celula = 'h-[38px] overflow-hidden border-b border-sv-regua px-2 align-middle';
+/*
+ * ⚠️ O TEXTO LONGO QUEBRA DENTRO DA CÉLULA e só a primeira linha aparece (`line-clamp`),
+ * em vez de `nowrap` + reticências. Com `nowrap` o texto cortado continuava ocupando
+ * a largura inteira por baixo do corte: o `largura-da-tela` mede a caixa e acusava
+ * +158px no notebook. Quebrando, a caixa nunca passa da coluna.
+ */
+const umaLinha = 'line-clamp-1 [overflow-wrap:anywhere]';
+const cabecalho =
+  'sticky top-0 z-[1] overflow-hidden text-ellipsis whitespace-nowrap border-b-2 border-sv-regua-forte bg-sv-chao px-2 pb-1.5 pt-2 text-left text-[12px] font-semibold text-sv-tinta-2';
+/*
+ * ⚠️ AS COLUNAS SAEM PELA LARGURA DA LISTA, NÃO DA JANELA (container query): é o
+ * painel aberto que estreita a lista. A tabela é `table-fixed` e as células cortam
+ * com reticências, então ela nunca rola de lado. Contas a 1366px (lista 1310, ou
+ * ~873 com o painel): abaixo de 1180 sai a Classificação (a zebra continua dizendo
+ * "travada"); abaixo de 960 saem o local e a faixa, e o nome da etapa fica; abaixo
+ * de 700 (1024px com o painel) saem a coluna da água e a próxima ação.
+ */
+const ESCONDE_CLASSIFICACAO = '@max-[1180px]:hidden';
+const ESTREITA = '@max-[960px]:hidden';
+const MUITO_ESTREITA = '@max-[700px]:hidden';
+
+function Faixa({ linha }: { linha: LinhaDeOs }) {
+  const concluida = linha.etapa === ETAPA.CONCLUIDA;
+  const atual = FAIXA.indexOf(linha.etapa);
+  return (
+    <span className={`inline-flex shrink-0 gap-0.5 ${ESTREITA}`} aria-hidden="true">
+      {FAIXA.map((etapa, i) => (
+        <i
+          key={etapa}
+          className={`h-2.5 w-[13px] ${
+            concluida
+              ? 'bg-sv-verde'
+              : i < atual
+                ? 'bg-sv-tinta'
+                : i === atual
+                  ? 'bg-sv-amarelo shadow-[0_0_0_1.5px_var(--sv-regua-forte)]'
+                  : 'bg-sv-regua'
+          }`}
+        />
+      ))}
+    </span>
+  );
+}
+
+function Dias({ linha }: { linha: LinhaDeOs }) {
+  if (linha.encerrada) return null;
+  if (linha.suspensa) {
+    return (
+      <span
+        title="Suspensa: não conta dias"
+        className="inline-flex min-w-[34px] shrink-0 items-center justify-center rounded-[2px] border-[1.5px] border-dashed border-sv-tinta-3 px-1.5 py-px text-sv-tinta-2"
+      >
+        <PausaIcon size={14} />
+        <span className="sr-only">suspensa</span>
+      </span>
+    );
+  }
+  const dica = linha.semAndamento ? `Sem andamento · ${linha.dias} dias nesta etapa` : `${linha.dias} dias nesta etapa`;
+  return (
+    <span
+      title={dica}
+      className={`inline-block min-w-[34px] shrink-0 rounded-[2px] px-1.5 py-px text-center font-placa text-[14px] font-bold tabular-nums ${
+        linha.semAndamento ? 'bg-sv-amarelo text-sv-sobre-amarelo' : 'text-sv-tinta-2'
+      }`}
+    >
+      <span aria-hidden="true">{linha.dias}d</span>
+      <span className="sr-only">{dica}</span>
+    </span>
+  );
+}
+
+export function GestaoView() {
+  const { currentUser, tickets, ticketsLoading, ticketsError, refreshTickets, navigateTo, setActiveTicketId } = useApp();
+  const canAccess = currentUser?.role === 'Admin' || currentUser?.role === 'Gestor';
+  const agora = useAgora();
+
+  // ── Dados ────────────────────────────────────────────────────────────────────
+  const [sites, setSites] = useState<CatalogSite[]>([]);
+  // Ids das sedes do território (o servidor calcula; null = Admin, vê todas).
+  const [sedesDoEscopo, setSedesDoEscopo] = useState<string[] | null>(null);
+  // ⚠️ Catálogo que falhou não some em silêncio: sem ele o menu Sedes mostra só as
+  // sedes que têm OS, e a sigla da linha cai no nome gravado. A tela avisa no menu.
+  const [catalogoFalhou, setCatalogoFalhou] = useState(false);
+  useEffect(() => {
+    if (!canAccess) return;
+    let vivo = true;
+    // A sigla da sede vem do catálogo; sem ele, a linha cai no nome gravado na OS.
+    void fetchCatalog()
+      .then(catalogo => {
+        if (!vivo) return;
+        setSites(catalogo.sites);
+        setSedesDoEscopo(catalogo.sedesDoEscopo);
+        setCatalogoFalhou(false);
+      })
+      .catch(erro => {
+        console.error('Gestão: o catálogo de sedes não carregou.', erro);
+        if (vivo) setCatalogoFalhou(true);
+      });
+    return () => {
+      vivo = false;
+    };
+  }, [canAccess]);
+
+  const todas = useMemo(() => tickets.map(t => linhaDaOs(t, sites, agora)), [tickets, sites, agora]);
+  const osCarregando = ticketsLoading && tickets.length === 0;
+  // ⚠️ Lista que não carregou não é lista vazia: "Nenhuma OS" aqui mentiria.
+  const osFalharam = !ticketsLoading && Boolean(ticketsError) && tickets.length === 0;
+  const bloqueado = osCarregando || osFalharam;
+
+  // ── Tela ─────────────────────────────────────────────────────────────────────
+  const [placa, setPlaca] = useState<PlacaDaFila>('todas');
+  const [minhas, setMinhas] = useState(false);
+  const [sedes, setSedes] = useState<string[]>([]);
+  const [concluidas, setConcluidas] = useState(false);
+  const [busca, setBusca] = useState('');
+  const [menuSedes, setMenuSedes] = useState(false);
+  // ⚠️ A OS SELECIONADA É DESTA TELA, e nasce da URL. O `activeTicketId` do contexto
+  // não serve: ele escolhe `tickets[0]` sozinho quando está vazio, e a Gestão abriria
+  // com uma OS que ninguém escolheu.
+  const [selecionada, setSelecionada] = useState<string | null>(() => lerOsDaUrl());
+  // O foco do teclado é um ID, e não a posição: o poll reordena a lista e a posição
+  // passaria a apontar para outra OS.
+  const [foco, setFoco] = useState<string | null>(selecionada);
+
+  const raizRef = useRef<HTMLDivElement>(null);
+  const buscaRef = useRef<HTMLInputElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const botaoSedesRef = useRef<HTMLButtonElement>(null);
+
+  const termo = busca.trim();
+  const meuEmail = currentUser?.email || '';
+  const linhas = useMemo(
+    () => recortarFila(todas, { placa, minhas, sedes, concluidas, busca, meuEmail }),
+    [todas, placa, minhas, sedes, concluidas, busca, meuEmail]
+  );
+  const contagem = useMemo(
+    () => contarPlacas(todas, { placa, minhas, sedes, concluidas, busca, meuEmail }),
+    [todas, placa, minhas, sedes, concluidas, busca, meuEmail]
+  );
+
+  // Sedes das OS + as do cadastro que a pessoa alcança, como na Gestão antiga: sede
+  // recém-criada, ainda sem OS, também aparece.
+  const opcoesDeSede = useMemo(() => {
+    const doCadastro = (currentUser?.role === 'Admin' ? sites : sites.filter(s => sedesDoEscopo?.includes(s.id))).map(
+      s => s.code || s.name
+    );
+    return [...new Set([...todas.map(l => l.sede), ...doCadastro].filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
+  }, [todas, sites, sedesDoEscopo, currentUser?.role]);
+
+  const indiceDoFoco = Math.max(0, linhas.findIndex(l => l.ticket.id === foco));
+  const aberta = selecionada ? todas.find(l => l.ticket.id === selecionada) || null : null;
+  const naLista = Boolean(selecionada && linhas.some(l => l.ticket.id === selecionada));
+
+  // ── Ações ────────────────────────────────────────────────────────────────────
+  const rolarAte = (id: string) =>
+    document.querySelector(`[data-os="${CSS.escape(id)}"]`)?.scrollIntoView({ block: 'nearest' });
+  /**
+   * ⚠️ O J/K LEVA O FOCO DO NAVEGADOR JUNTO COM O DESTAQUE. Sem isto o foco ficava no
+   * botão da linha clicada antes (o Esc o devolve para lá) e o Enter, que num botão é
+   * do botão, abria a OS antiga em vez da destacada (auditor, F2.1a).
+   */
+  const focarLinha = (id: string) => {
+    document.querySelector<HTMLElement>(`[data-os="${CSS.escape(id)}"] button`)?.focus({ preventScroll: true });
+    rolarAte(id);
+  };
+
+  const selecionar = (id: string) => {
+    setSelecionada(id);
+    setFoco(id);
+    gravarOsNaUrl(id);
+  };
+  const fechar = () => {
+    const id = selecionada;
+    setSelecionada(null);
+    gravarOsNaUrl(null);
+    // O foco volta para a linha de onde a OS saiu, não para o topo da página.
+    requestAnimationFrame(() => {
+      const alvo = id ? document.querySelector<HTMLElement>(`[data-os="${CSS.escape(id)}"] button`) : null;
+      (alvo || buscaRef.current)?.focus();
+    });
+  };
+  const limparBusca = () => {
+    setBusca('');
+    buscaRef.current?.focus();
+  };
+  const abrirNaCaixa = (id: string) => {
+    setActiveTicketId(id);
+    navigateTo('inbox');
+  };
+  const escolherPlaca = (id: PlacaDaFila) => {
+    setPlaca(id);
+    setBusca('');
+  };
+
+  // Ao montar com `?os=`, devolve o `view=gestao` que o efeito de URL do AppContext tira
+  // ao entrar na tela: sem ele, o link copiado depois de recarregar não abriria a Gestão.
+  useEffect(() => {
+    if (selecionada) gravarOsNaUrl(selecionada);
+    // Só na montagem: depois disso, quem grava é `selecionar`/`fechar`.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Quem chega pelo link (ou recarrega) com `?os=` vê a linha, mesmo no fim da lista.
+  const rolouParaAUrl = useRef(false);
+  useEffect(() => {
+    if (rolouParaAUrl.current || !selecionada || !naLista) return;
+    rolouParaAUrl.current = true;
+    rolarAte(selecionada);
+  }, [selecionada, naLista]);
+
+  useAtalhosDaLista({
+    ativo: canAccess,
+    raizRef,
+    buscaRef,
+    total: linhas.length,
+    travado: bloqueado,
+    onEscapePrimeiro: () => {
+      if (!menuSedes) return false;
+      setMenuSedes(false);
+      botaoSedesRef.current?.focus();
+      return true;
+    },
+    onFechar: () => {
+      if (selecionada) fechar();
+    },
+    onMover: passo => {
+      const proxima = linhas[Math.min(Math.max(indiceDoFoco + passo, 0), linhas.length - 1)].ticket.id;
+      setFoco(proxima);
+      if (selecionada) selecionar(proxima);
+      focarLinha(proxima);
+    },
+    onAbrir: () => selecionar(linhas[indiceDoFoco].ticket.id),
+  });
+
+  // O menu de sedes fecha ao clicar fora dele.
+  useEffect(() => {
+    if (!menuSedes) return;
+    const fora = (event: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(event.target as Node)) setMenuSedes(false);
+    };
+    document.addEventListener('mousedown', fora);
+    return () => document.removeEventListener('mousedown', fora);
+  }, [menuSedes]);
+
+  if (!canAccess) {
+    return (
+      <div className="flex min-h-0 flex-1 flex-col bg-sv-chao font-sv text-sv-tinta">
+        <div className="grid max-w-[70ch] justify-items-start gap-1.5 px-[18px] py-11 text-[15px] text-sv-tinta-2">
+          <h1 className="text-[18px] font-semibold text-sv-tinta">A Gestão é do Admin e do Gestor.</h1>
+          <p>Seu perfil{currentUser?.role ? ` (${currentUser.role})` : ''} acompanha as próprias solicitações pelo Início.</p>
+        </div>
+      </div>
+    );
+  }
+
+  // ── Desenho ──────────────────────────────────────────────────────────────────
+  const corpoDaLista = () => {
+    if (osCarregando) {
+      return (
+        <div role="status" className="inline-flex items-center gap-2 px-[18px] py-11 text-[15px] text-sv-tinta-2">
+          <CarregandoIcon size={16} className="animate-spin motion-reduce:animate-none" />
+          Carregando as OS…
+        </div>
+      );
+    }
+    if (osFalharam) {
+      return (
+        <div role="alert" className="grid max-w-[70ch] justify-items-start gap-1.5 px-[18px] py-11 text-[15px] text-sv-tinta-2">
+          <b className="inline-flex items-center gap-2 text-[18px] text-sv-vermelho">
+            <AlertaCirculoIcon size={20} />
+            As OS não carregaram.
+          </b>
+          <span>Nada foi alterado. Confira a conexão e tente de novo.</span>
+          <button type="button" className={`${acao} mt-2`} onClick={() => void refreshTickets()} disabled={ticketsLoading}>
+            <AtualizarIcon size={16} />
+            Tentar de novo
+          </button>
+        </div>
+      );
+    }
+    if (linhas.length === 0) {
+      return (
+        <div aria-live="polite" className="grid max-w-[70ch] justify-items-start gap-1.5 px-[18px] py-11 text-[15px] text-sv-tinta-2">
+          {tickets.length === 0 ? (
+            <>
+              <b className="text-[18px] text-sv-tinta">Nenhuma OS no seu território.</b>
+              <span>As OS que chegarem por e-mail ou pelo formulário aparecem aqui.</span>
+            </>
+          ) : termo ? (
+            <>
+              <b className="text-[18px] text-sv-tinta">Nenhuma OS com “{termo}”.</b>
+              <span>Procurei em todas, inclusive nas concluídas.</span>
+              <button type="button" className={`${acao} mt-2`} onClick={limparBusca}>
+                Limpar busca
+              </button>
+            </>
+          ) : (
+            <>
+              <b className="text-[18px] text-sv-tinta">Nenhuma OS aqui.</b>
+              <span>Tire um filtro ou busque pelo número (Ctrl K).</span>
+            </>
+          )}
+        </div>
+      );
+    }
+    return (
+      <table className="w-full table-fixed border-collapse">
+        <caption className="sr-only">{plural(linhas.length, 'OS na lista', 'OS na lista')}</caption>
+        <thead>
+          <tr>
+            <th scope="col" className={`${cabecalho} w-[124px] pl-[18px] @max-[700px]:w-[112px]`}>
+              OS
+            </th>
+            <th scope="col" className={`${cabecalho} w-[30px] px-0 text-center ${MUITO_ESTREITA}`}>
+              <span className="sr-only">Água</span>
+            </th>
+            <th scope="col" className={cabecalho}>
+              Assunto
+            </th>
+            <th scope="col" className={`${cabecalho} w-[14%] @max-[960px]:w-[76px]`}>
+              Sede<span className={ESTREITA}> · local</span>
+            </th>
+            <th scope="col" className={`${cabecalho} w-[13%] ${ESCONDE_CLASSIFICACAO}`}>
+              Classificação
+            </th>
+            <th scope="col" className={`${cabecalho} w-[290px] @max-[960px]:w-[200px] @max-[700px]:w-[150px]`}>
+              Etapa · dias
+            </th>
+            <th scope="col" className={`${cabecalho} w-[19%] @max-[960px]:w-[28%]`}>
+              Responsável<span className={MUITO_ESTREITA}> · próxima ação</span>
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {linhas.map((linha, i) => {
+            const { ticket } = linha;
+            const estaAberta = selecionada === ticket.id;
+            const fundo = estaAberta ? 'bg-sv-azul-claro' : i === indiceDoFoco ? 'bg-sv-placa' : 'group-hover:bg-sv-placa/70';
+            const cor = estaAberta || (!selecionada && !linha.encerrada) ? 'text-sv-tinta' : 'text-sv-tinta-2';
+            const c = `${celula} ${fundo} ${cor}`;
+            // ⚠️ Na linha aberta o alerta sai do vermelho: no tema escuro, #f0566a sobre o
+            // azul-claro dá 4,28:1 (abaixo de 4,5). O texto continua dizendo o problema.
+            const alerta = estaAberta ? 'text-sv-tinta' : 'text-sv-vermelho';
+            const quando = linha.suspensa
+              ? `Suspensa${linha.suspensaAte ? ` até ${linha.suspensaAte}` : ''}`
+              : linha.proxima || (linha.encerrada ? linha.etapa.toLowerCase() : 'sem próxima ação');
+            return (
+              <tr
+                key={ticket.id}
+                data-os={ticket.id}
+                onClick={() => selecionar(ticket.id)}
+                className="group cursor-pointer"
+              >
+                <td className={`${c} pl-[18px]`}>
+                  <button
+                    type="button"
+                    onClick={event => {
+                      event.stopPropagation();
+                      selecionar(ticket.id);
+                    }}
+                    aria-current={estaAberta ? 'true' : undefined}
+                    className="inline-flex min-h-6 items-center gap-1.5 border-0 bg-transparent p-0 font-placa text-[16px] font-bold tracking-[0.02em] text-inherit tabular-nums"
+                  >
+                    <span className="inline-flex w-3.5 shrink-0 text-sv-azul" aria-hidden="true">
+                      {estaAberta && <SetaDireitaIcon size={14} />}
+                    </span>
+                    {/* Vaga fixa da zebra: com ou sem ela, o número começa no mesmo lugar. */}
+                    <span className="inline-flex w-4 shrink-0" aria-hidden="true">
+                      {linha.travada && (
+                        <span
+                          title="Travada: falta classificação"
+                          className="inline-block h-4 w-4 rounded-[2px] bg-[repeating-linear-gradient(-45deg,var(--sv-amarelo)_0_4px,var(--sv-zebra-escura)_4px_8px)]"
+                        />
+                      )}
+                    </span>
+                    {ticket.id}
+                    {linha.travada && <span className="sr-only">, travada: falta classificação</span>}
+                  </button>
+                </td>
+                <td className={`${c} px-0 text-center ${MUITO_ESTREITA}`}>
+                  {linha.agua && (
+                    <span className="inline-flex text-sv-azul" title="Água / goteira: entra no aviso de chuva">
+                      <AguaIcon size={16} />
+                      <span className="sr-only">água</span>
+                    </span>
+                  )}
+                </td>
+                <td className={c} title={repairMojibake(ticket.subject)}>
+                  <div className={umaLinha}>{repairMojibake(ticket.subject)}</div>
+                </td>
+                <td className={c} title={[linha.sede, linha.local].filter(Boolean).join(' · ')}>
+                  <div className={umaLinha}>
+                    <b className="font-semibold">{linha.sede || '—'}</b>
+                    {linha.local && <span className={`text-sv-tinta-2 ${ESTREITA}`}> · {linha.local}</span>}
+                  </div>
+                </td>
+                <td className={`${c} ${ESCONDE_CLASSIFICACAO}`} title={linha.classificacao || undefined}>
+                  {linha.classificacao ? (
+                    <div className={`${umaLinha} text-sv-tinta-2`}>{linha.classificacao}</div>
+                  ) : linha.travada ? (
+                    <span className={`font-placa text-[12px] font-bold uppercase tracking-[0.06em] ${alerta}`}>classificar</span>
+                  ) : (
+                    <span className="text-sv-tinta-2">—</span>
+                  )}
+                </td>
+                <td className={c}>
+                  <span className="flex min-w-0 items-center gap-2">
+                    <Faixa linha={linha} />
+                    <Dias linha={linha} />
+                    <span className="truncate font-placa text-[14px] font-semibold text-sv-tinta-2">{linha.etapa}</span>
+                  </span>
+                </td>
+                <td className={c} title={[linha.responsavel, quando].filter(Boolean).join(' · ')}>
+                  <div className={umaLinha}>
+                    {linha.responsavel ? (
+                      linha.responsavel
+                    ) : linha.encerrada ? (
+                      <span className="text-sv-tinta-2">—</span>
+                    ) : (
+                      <b className={`font-semibold ${alerta}`}>Sem responsável</b>
+                    )}
+                    <span className={`text-sv-tinta-2 ${MUITO_ESTREITA}`}>
+                      {' · '}
+                      {quando}
+                    </span>
+                  </div>
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    );
+  };
+
+  return (
+    <div
+      ref={raizRef}
+      className="relative flex min-h-0 flex-1 flex-col overflow-hidden bg-sv-chao font-sv text-[14px] leading-[1.45] text-sv-tinta caret-sv-azul accent-sv-azul selection:bg-[var(--sv-selecao)] selection:text-sv-tinta [--color-roman-primary:var(--sv-azul)]"
+    >
+      {/* Topo da tela: o nome e a busca, que procura em TODAS as OS. */}
+      <div className="flex min-h-[52px] items-center gap-4 border-b border-sv-regua px-[18px] py-2">
+        <h1 className="font-placa text-[26px] font-extrabold leading-none tracking-[0.02em]">Gestão</h1>
+        <label className="flex h-[34px] max-w-[600px] flex-1 items-center gap-2.5 rounded-[3px] border-2 border-sv-regua-forte bg-sv-placa px-3 focus-within:outline-3 focus-within:outline-offset-2 focus-within:outline-sv-azul">
+          <BuscarIcon size={16} className="shrink-0 text-sv-tinta-2" />
+          <input
+            ref={buscaRef}
+            type="search"
+            value={busca}
+            onChange={event => setBusca(event.target.value)}
+            onKeyDown={event => {
+              if (event.key === 'Enter' && linhas[0]) selecionar(linhas[0].ticket.id);
+            }}
+            placeholder="Buscar em todas as OS: número, assunto, sede, solicitante, responsável…"
+            autoComplete="off"
+            aria-label="Buscar em todas as OS por número, assunto, sede, local, classificação, solicitante ou responsável"
+            className="min-w-0 flex-1 self-stretch border-0 bg-transparent text-[15px] placeholder:text-sv-tinta-3 [&:focus-visible]:outline-none"
+          />
+          <kbd className="rounded-[2px] bg-sv-tinta px-1.5 py-0.5 font-placa text-[11px] font-bold tracking-[0.06em] text-sv-chao max-md:hidden">CTRL K</kbd>
+        </label>
+      </div>
+
+      {/* Placas-filtro: as etapas, os recortes de problema e, à direita, os de quem olha. */}
+      <div role="toolbar" aria-label="Filtrar a lista de OS" className="flex flex-wrap items-center gap-1.5 border-b border-sv-regua px-[18px] py-3">
+        {PLACAS_DA_FILA.map(p => (
+          <span key={p.id} className="contents">
+            {p.separada && <span className="mx-1 w-px self-stretch bg-sv-regua" aria-hidden="true" />}
+            <button
+              type="button"
+              aria-pressed={!termo && placa === p.id}
+              disabled={bloqueado}
+              onClick={() => escolherPlaca(p.id)}
+              className={`${TOM_DA_PLACA[p.tom]} ${termo ? 'opacity-45' : ''}`}
+            >
+              {p.rotulo}
+              <span className={numeroDaPlaca}>{bloqueado ? '' : contagem[p.id]}</span>
+            </button>
+          </span>
+        ))}
+        <div className="ml-auto flex flex-wrap items-center gap-1.5">
+          <button type="button" className={placaLeve} aria-pressed={minhas} disabled={bloqueado} onClick={() => setMinhas(atual => !atual)}>
+            <PessoaIcon size={16} />
+            Minhas
+          </button>
+          <div className="relative inline-flex" ref={menuRef}>
+            <button
+              ref={botaoSedesRef}
+              type="button"
+              className={placaLeve}
+              aria-expanded={menuSedes}
+              aria-haspopup="true"
+              aria-pressed={sedes.length > 0}
+              disabled={bloqueado}
+              onClick={() => setMenuSedes(atual => !atual)}
+            >
+              <LocalIcon size={16} />
+              Sedes
+              {sedes.length > 0 && <span className={numeroDaPlaca}>{sedes.length}</span>}
+              <SetaBaixoIcon size={16} />
+            </button>
+            {menuSedes && (
+              <div
+                role="group"
+                aria-label="Sedes"
+                className="absolute right-0 top-[38px] z-10 grid max-h-[60vh] min-w-[200px] gap-0.5 overflow-y-auto rounded-[3px] border-2 border-sv-regua-forte bg-sv-placa p-2 shadow-[0_8px_20px_var(--sv-sombra)]"
+              >
+                {catalogoFalhou && (
+                  <span role="status" className="flex max-w-[260px] items-start gap-1.5 px-1 pb-1 text-[13px] text-sv-tinta-2">
+                    <AvisoIcon size={14} className="mt-0.5 shrink-0" />
+                    O cadastro de sedes não carregou: aparecem só as sedes que têm OS.
+                  </span>
+                )}
+                {opcoesDeSede.length === 0 && <span className="px-1 text-[13px] text-sv-tinta-2">Nenhuma sede no seu território.</span>}
+                {opcoesDeSede.map((sede, i) => (
+                  <label key={sede} className="flex min-h-7 items-center gap-2 rounded-[2px] px-1 text-[14px] hover:bg-sv-chao">
+                    <input
+                      type="checkbox"
+                      autoFocus={i === 0}
+                      className="h-4 w-4"
+                      checked={sedes.includes(sede)}
+                      onChange={event =>
+                        setSedes(atual => (event.target.checked ? [...atual, sede] : atual.filter(s => s !== sede)))
+                      }
+                    />
+                    {sede}
+                  </label>
+                ))}
+                {sedes.length > 0 && (
+                  <div className="mt-1 border-t border-sv-regua pt-1.5">
+                    <button type="button" className={linkBotao} onClick={() => setSedes([])}>
+                      Limpar sedes
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+          <button
+            type="button"
+            className={placaLeve}
+            aria-pressed={concluidas}
+            disabled={bloqueado}
+            onClick={() => setConcluidas(atual => !atual)}
+          >
+            <OkCirculoIcon size={16} />
+            Concluídas
+          </button>
+        </div>
+      </div>
+
+      <div aria-live="polite">
+        {termo && (
+          <div className="border-b border-sv-regua bg-sv-placa px-[18px] py-1.5 text-[13px] text-sv-tinta-2">
+            Buscando <b className="text-sv-tinta">“{termo}”</b> em todas as OS, inclusive concluídas:{' '}
+            <span className="tabular-nums">{plural(linhas.length, 'resultado', 'resultados')}</span> ·{' '}
+            <button type="button" className={linkBotao} onClick={limparBusca}>
+              limpar busca
+            </button>
+          </div>
+        )}
+      </div>
+
+      <div
+        className={`grid min-h-0 flex-1 ${selecionada ? 'grid-cols-[minmax(0,1fr)_clamp(360px,32vw,460px)]' : 'grid-cols-[minmax(0,1fr)]'}`}
+      >
+        {/* `overflow-auto` nos dois eixos, como em Terceiros: no desktop a tabela cabe e nada
+            rola de lado; abaixo dele (fora do alvo) a soma das colunas fixas passa da
+            largura e o resto fica alcançável pela rolagem, em vez de perdido. */}
+        <div className="@container min-h-0 overflow-auto">{corpoDaLista()}</div>
+        {selecionada && (
+          <section aria-label={`OS ${selecionada}`} className="flex min-h-0 flex-col border-l-2 border-sv-regua-forte bg-sv-placa">
+            <div className="grid gap-1 border-b border-sv-regua px-4 pb-3 pt-3.5">
+              <div className="flex items-center gap-2">
+                <h2 className="font-placa text-[32px] font-extrabold leading-none tracking-[0.01em] tabular-nums">{selecionada}</h2>
+                <button type="button" onClick={fechar} aria-label="Fechar a OS (Esc)" title="Fechar (Esc)" className={`${botaoIcone} ml-auto`}>
+                  <FecharIcon size={16} />
+                </button>
+              </div>
+              {aberta && (
+                <>
+                  <p className="text-[16px] font-semibold">{repairMojibake(aberta.ticket.subject)}</p>
+                  <p className="text-[13px] text-sv-tinta-2">
+                    {[aberta.sede, aberta.local, aberta.classificacao || 'sem classificação', repairMojibake(aberta.ticket.requester || '')]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </p>
+                </>
+              )}
+            </div>
+            <div className="grid justify-items-start gap-2 px-4 py-3 text-[14px] text-sv-tinta-2">
+              {aberta ? (
+                <>
+                  {!naLista && <p>Ela está fora do filtro atual da lista.</p>}
+                  <p>O painel da OS chega na próxima entrega. Por enquanto, a conversa, a etapa e as ações ficam na Caixa de Entrada.</p>
+                  <button type="button" className={linkBotao} onClick={() => abrirNaCaixa(aberta.ticket.id)}>
+                    Abrir na Caixa
+                  </button>
+                </>
+              ) : osCarregando ? (
+                <p role="status">Carregando as OS…</p>
+              ) : osFalharam ? (
+                // ⚠️ Sem a lista, não dá para dizer que a OS não existe: ela só não chegou.
+                <p>As OS não carregaram, então ainda não dá para mostrar a {selecionada}. Tente de novo pela lista.</p>
+              ) : (
+                <p>
+                  A {selecionada} não está entre as OS que você vê: ou não existe, ou é de fora do seu território.
+                </p>
+              )}
+            </div>
+          </section>
+        )}
+      </div>
+
+      <div className="flex h-[30px] shrink-0 items-center gap-4 overflow-hidden whitespace-nowrap border-t border-sv-regua px-[18px] text-[12px] text-sv-tinta-2 max-md:hidden">
+        {[
+          [['CTRL K'], 'busca em tudo'],
+          [['J', 'K'], 'anda'],
+          [['ENTER'], 'abre'],
+          [['ESC'], 'fecha'],
+        ].map(([teclasDoAtalho, oQue]) => (
+          <span key={String(oQue)} className="inline-flex items-center gap-1">
+            {(teclasDoAtalho as string[]).map(t => (
+              <kbd key={t} className="rounded-[2px] border-[1.5px] border-sv-tinta-3 px-1 font-placa text-[11px] font-bold text-sv-tinta">
+                {t}
+              </kbd>
+            ))}{' '}
+            {oQue as string}
+          </span>
+        ))}
+      </div>
+    </div>
+  );
+}
