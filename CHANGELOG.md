@@ -3,6 +3,38 @@
 Registro consolidado das mudanças. O histórico granular (com o "porquê") está
 nas mensagens de commit; este arquivo agrupa por tema para leitura rápida.
 
+## 2026-12-08 (Gestão nova, F2.1c: o compositor e a linha do tempo nova)
+
+- **O painel da OS escreve** (`src/views/gestao/CompositorDaOs.tsx`): compositor no rodapé
+  com Nota interna (padrão, amarela) e Solicitante (azul, só Admin/Gestor), sem a aba
+  Diretoria. O "para onde vai" fica sempre à vista, colado no botão, e é só leitura ("Não sai
+  do Serv3 · só a equipe vê" / "Vai por e-mail para X, com cópia para …"). Anexos em chips,
+  teto de texto, Ctrl+Enter envia, R foca o compositor, Esc no campo só tira o foco.
+- **Um caminho só de envio** (`src/hooks/useCompositorDaOs.ts` + `compositorDaOs.ts`): o envio
+  saiu de dentro do `ConversaModal` (Gestão antiga) para um hook que o modal e o painel
+  dividem — upload → ação `escrever` → `notifyTicketPublicReply`; nota interna sai antes do
+  e-mail. O "Aguardo retorno" ficou no modal, com estado próprio (é PATCH, não mensagem).
+- **Rascunho por OS, só em memória**, numa guarda que mora na Gestão: sobrevive a J/K e a
+  fechar o painel. O envio guarda a OS de onde saiu: resultado, limpeza, aviso e e-mail vão
+  para ela, nunca para a OS que está na tela quando a resposta chega. Um envio de cada vez.
+- **Linha do tempo nova** (`src/views/gestao/LinhaDoTempo.tsx`): autor · data, etiqueta
+  "Nota interna", "→ solicitante" nas respostas da equipe, anexos em chips. A regra de nota
+  interna, avaliação e anexos é a mesma da Caixa (`lerEntrada`, extraído do `TicketHistory`);
+  a Caixa não muda.
+- Defeitos achados pelo auditor e consertados antes do commit: (1) resposta perdida + fechar
+  o painel ou ir a outra OS e voltar + reenvio gravava a entrada DUAS vezes — a chave de
+  idempotência do `useEscrever` agora é por OS e mora junto do rascunho (a Caixa também
+  ganhou: antes descartava a chave ao trocar de OS); (2) 11 anexos subiam todos e ficavam
+  órfãos no Storage antes de o servidor recusar — o teto de 10 é conferido antes do upload.
+- Revisões: seguranca LIBERA COM RESSALVAS (2 rodadas; aberta só a antiga da F2.2b: o e-mail
+  ainda sai do navegador, e "nota interna não manda e-mail" é garantia da tela); auditor
+  APROVADO COM RESSALVAS (2 rodadas). Ressalvas abertas: o erro do envio da OS A só aparece
+  quando a pessoa volta à A; Caixa e Gestão têm chaves separadas para a mesma OS (reenvio na
+  OUTRA tela depois de resposta perdida ainda pode duplicar).
+- Verificação: vitest 1988; integração 1478/0; E2E 91/91; mutantes vermelho→verde (do front,
+  M1–M8; do Chefe: e-mail seguindo a OS da tela, chave sem a guarda, chave única, teto
+  desligado). Visual conferido no app real (emulador), temas official e dark, 1366 e 1024.
+
 ## 2026-12-08 (Gestão nova, F2.1b: o painel da OS, só leitura)
 
 - **Selecionar uma OS na Gestão nova abre o painel à direita** (`src/views/gestao/PainelDaOs.tsx`):

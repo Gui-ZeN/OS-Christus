@@ -26,11 +26,13 @@ import {
 import { useApp } from '../../context/AppContext';
 import { useAgora } from '../../hooks/useAgora';
 import { useAtalhosDaLista } from '../../hooks/useAtalhosDaLista';
+import { criarGuardaDeRascunhos } from '../../hooks/compositorDaOs';
 import { gravarOsNaUrl, lerOsDaUrl } from '../../navegacao/url';
 import { fetchCatalog, type CatalogSite } from '../../services/catalogApi';
 import { linhaDaOs, type LinhaDeOs } from '../../utils/linhaDaOs';
 import { repairMojibake } from '../../utils/text';
 import { ETAPAS_DA_FILA, PLACAS_DA_FILA, contarPlacas, recortarFila, type PlacaDaFila } from './fila';
+import { ID_DO_TEXTO_DO_COMPOSITOR } from './CompositorDaOs';
 import { CabecalhoDoPainel, PainelDaOs } from './PainelDaOs';
 
 /**
@@ -39,7 +41,7 @@ import { CabecalhoDoPainel, PainelDaOs } from './PainelDaOs';
  * Desenho: `.impeccable/prototipo/gestao.html`, aprovado pelo dono. Nasce AO LADO da
  * Gestão antiga (`OsBoardView`), que continua no menu até esta cobrir tudo. Selecionar
  * uma OS grava `?os=`, acende a linha e abre o painel de leitura (`PainelDaOs`, F2.1b);
- * o compositor e as ações vêm nas fatias seguintes. Nada aqui grava no servidor.
+ * o compositor do painel (F2.1c) escreve na OS; as ações vêm na F2.1d.
  */
 
 const plural = (n: number, um: string, varios: string) => `${n} ${n === 1 ? um : varios}`;
@@ -175,6 +177,9 @@ export function GestaoView() {
   const [foco, setFoco] = useState<string | null>(selecionada);
 
   const raizRef = useRef<HTMLDivElement>(null);
+  // Os rascunhos do compositor, por OS e só na memória: trocar de OS (J/K) ou fechar o
+  // painel não perde o texto. Ninguém aqui os ouve: digitar não redesenha a lista.
+  const [rascunhos] = useState(criarGuardaDeRascunhos);
   const buscaRef = useRef<HTMLInputElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const botaoSedesRef = useRef<HTMLButtonElement>(null);
@@ -305,6 +310,14 @@ export function GestaoView() {
     },
     onAbrir: () => {
       if (indiceDoFoco >= 0) selecionar(linhas[indiceDoFoco].ticket.id);
+    },
+    // R escreve: leva o foco ao compositor da OS aberta (se houver um na tela).
+    onTecla: tecla => {
+      if (tecla !== 'r' && tecla !== 'R') return false;
+      const campo = document.getElementById(ID_DO_TEXTO_DO_COMPOSITOR);
+      if (!campo) return false;
+      campo.focus();
+      return true;
     },
   });
 
@@ -648,7 +661,8 @@ export function GestaoView() {
           <section
             role="region"
             aria-label={`OS ${selecionada}`}
-            className="min-h-0 overflow-y-auto overflow-x-hidden border-l-2 border-sv-regua-forte bg-sv-placa"
+            // `scroll-pb`: o Tab que desce pela conversa não para escondido atrás do compositor, que gruda no pé.
+            className="flex min-h-0 scroll-pb-48 flex-col overflow-y-auto overflow-x-hidden border-l-2 border-sv-regua-forte bg-sv-placa"
           >
             {mostrada ? (
               <PainelDaOs
@@ -658,6 +672,7 @@ export function GestaoView() {
                 foraDoFiltro={Boolean(aberta) && !naLista}
                 onFechar={fechar}
                 onAbrirNaCaixa={abrirNaCaixa}
+                rascunhos={rascunhos}
               />
             ) : (
               <>
@@ -687,6 +702,8 @@ export function GestaoView() {
           [['CTRL K'], 'busca em tudo'],
           [['J', 'K'], 'anda'],
           [['ENTER'], 'abre'],
+          [['R'], 'escreve'],
+          [['CTRL', 'ENTER'], 'envia'],
           [['ESC'], 'fecha'],
         ].map(([teclasDoAtalho, oQue]) => (
           <span key={String(oQue)} className="inline-flex items-center gap-1">

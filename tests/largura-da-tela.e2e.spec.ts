@@ -429,11 +429,17 @@ for (const tema of ['official', 'dark']) {
         if (!(await painel.locator('details').evaluate(d => (d as HTMLDetailsElement).open))) {
           await painel.getByText('Detalhe da OS').click();
         }
-        await aguardarAnimacoes(page);
-        const elemento = await medirEstouro(page);
-        if (elemento.sobra > 0) estouros.push(`${largura}px elemento (+${elemento.sobra}px, ${elemento.culpado})`);
-        const texto = await medirTextoNoPainel(page, HOSTIL);
-        if (texto.sobra !== 0) estouros.push(`${largura}px texto (+${texto.sobra}px, ${texto.culpado})`);
+        // Os dois modos do compositor (F2.1c): o do solicitante escreve o e-mail e as cópias hostis.
+        for (const modo of ['Nota interna', 'Solicitante']) {
+          // O rádio fica escondido e a placa é o rótulo: clica-se nela, como a pessoa faz.
+          await painel.locator('label').filter({ has: page.getByRole('radio', { name: modo }) }).click();
+          await expect(painel.getByRole('radio', { name: modo })).toBeChecked();
+          await aguardarAnimacoes(page);
+          const elemento = await medirEstouro(page);
+          if (elemento.sobra > 0) estouros.push(`${largura}px ${modo} elemento (+${elemento.sobra}px, ${elemento.culpado})`);
+          const texto = await medirTextoNoPainel(page, HOSTIL);
+          if (texto.sobra !== 0) estouros.push(`${largura}px ${modo} texto (+${texto.sobra}px, ${texto.culpado})`);
+        }
       }
       expect(estouros, `texto hostil fora do painel: ${estouros.join(' | ')}`).toEqual([]);
     } finally {

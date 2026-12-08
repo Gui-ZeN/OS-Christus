@@ -19,21 +19,24 @@ import { ATTENTION_KIND_LABEL, ATTENTION_KIND_WHY } from '../../constants/attent
 import { useAttachmentPreview } from '../../context/AttachmentPreviewContext';
 import { useHistoricoAnterior, usePrimeiraPaginaDoHistorico } from '../../hooks/useHistoricoDaOs';
 import { fetchDirectory, type DirectoryVendor } from '../../services/directoryApi';
+import type { GuardaDeRascunhos } from '../../hooks/compositorDaOs';
 import type { Ticket } from '../../types';
 import { activeSuspension, resolvedAttentionOf } from '../../utils/agenda';
 import type { LinhaDeOs } from '../../utils/linhaDaOs';
 import { contarAcontecidos, lerMarcos } from '../../utils/marcos';
 import { bloqueioParaAvancar } from '../../utils/statusChangeGuard';
 import { repairMojibake } from '../../utils/text';
-import { TicketHistory } from '../inbox/TicketHistory';
 import { terceirosDaOs } from '../terceiros/vinculo';
+import { CompositorDaOs } from './CompositorDaOs';
+import { LinhaDoTempo } from './LinhaDoTempo';
 
 /**
- * O PAINEL DA OS NA GESTÃO NOVA (F2.1b, 12/2026) — só leitura.
+ * O PAINEL DA OS NA GESTÃO NOVA (F2.1b, 12/2026).
  *
- * Desenho: o `aside.painel` de `.impeccable/prototipo/gestao.html`. Nesta fatia ele
- * LÊ a OS inteira; o compositor chega na F2.1c e as ações (trocar etapa, atribuir,
- * "mudar" o quando anda, água, PDF) na F2.1d. Até lá elas não aparecem nem desligadas:
+ * Desenho: o `aside.painel` de `.impeccable/prototipo/gestao.html`. Ele LÊ a OS inteira
+ * e, desde a F2.1c, escreve nela pelo compositor do rodapé (nota interna ou resposta ao
+ * solicitante). As ações (trocar etapa, atribuir, "mudar" o quando anda, água, PDF)
+ * chegam na F2.1d. Até lá elas não aparecem nem desligadas:
  * botão cinza que não faz nada ensina a não clicar. O que ainda só a Caixa faz fica
  * atrás do "Abrir na Caixa".
  *
@@ -65,7 +68,6 @@ const diaMesHora = (data: Date) => DIA_MES_HORA.format(data).replace(',', '');
 const plural = (n: number, um: string, varios: string) => `${n} ${n === 1 ? um : varios}`;
 /** Texto de gente e de e-mail: quebra em qualquer ponto em vez de alargar o painel. */
 const quebra = '[overflow-wrap:anywhere]';
-const semAcao = () => {};
 
 /** A linha do id com o fechar: igual com ou sem a OS na lista. */
 export function CabecalhoDoPainel({ id, onFechar, children }: { id: string; onFechar: () => void; children?: ReactNode }) {
@@ -260,9 +262,11 @@ export interface PainelDaOsProps {
   foraDoFiltro: boolean;
   onFechar: () => void;
   onAbrirNaCaixa: (id: string) => void;
+  /** Os rascunhos do compositor, por OS: moram na Gestão para sobreviver ao painel fechado. */
+  rascunhos: GuardaDeRascunhos;
 }
 
-export function PainelDaOs({ linha, agora, sumiu, foraDoFiltro, onFechar, onAbrirNaCaixa }: PainelDaOsProps) {
+export function PainelDaOs({ linha, agora, sumiu, foraDoFiltro, onFechar, onAbrirNaCaixa, rascunhos }: PainelDaOsProps) {
   const { ticket } = linha;
   const { openAttachment } = useAttachmentPreview();
   // A OS que sumiu não está mais na lista do contexto: buscar o histórico dela não teria onde gravar.
@@ -429,25 +433,22 @@ export function PainelDaOs({ linha, agora, sumiu, foraDoFiltro, onFechar, onAbri
           ) : null}
         </div>
         {historia.length > 0 ? (
-          // ⚠️ `anywhere` em tudo: o corpo do e-mail usa `break-words`, que não encolhe a
-          // largura mínima, e um link comprido alargava o painel para fora da tela.
-          <div className="[&_*]:[overflow-wrap:anywhere]">
-            <TicketHistory
-              ticketId={ticket.id}
-              history={historia}
-              canManageStatus={false}
-              isSending={false}
-              hasOlderHistory={anteriores.temAnteriores}
-              isLoadingOlderHistory={anteriores.carregando}
-              onLoadOlderHistory={anterioresDeOutra ? undefined : pedirAnteriores}
-              onUpdateItemTime={semAcao}
-              onOpenAttachment={openAttachment}
-            />
-          </div>
+          <LinhaDoTempo
+            ticketId={ticket.id}
+            history={historia}
+            temAnteriores={anteriores.temAnteriores}
+            carregandoAnteriores={anteriores.carregando}
+            onCarregarAnteriores={anterioresDeOutra ? undefined : pedirAnteriores}
+            onAbrirAnexo={openAttachment}
+          />
         ) : (
           !primeira.carregando && !primeira.falhou && <p className="text-[13px] text-sv-tinta-2">Nada registrado nesta OS ainda.</p>
         )}
       </section>
+
+      {/* ⚠️ A OS que saiu da lista não recebe mensagem: foi apagada ou deixou o território, e
+          o servidor recusaria. O aviso lá em cima já diz por quê. */}
+      {!sumiu && <CompositorDaOs ticket={ticket} guarda={rascunhos} />}
     </>
   );
 }

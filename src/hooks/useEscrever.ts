@@ -33,27 +33,34 @@ export type ResultadoDaEscrita = { ok: true; ticket: Ticket } | { ok: false; inc
  * meio-tempo, e um anexo que outra pessoa subiu depois SUMIA da OS. Aqui vai só o texto
  * e os anexos DESTA mensagem; o servidor acrescenta.
  *
- * CHAVE POR TENTATIVA: nasce no primeiro envio e fica até o sucesso. Clique repetido ou
- * rede que reenvia chegam com a mesma chave, e o servidor responde `repetida` em vez de
- * gravar duas vezes. Trocar de OS descarta a chave.
+ * CHAVE POR TENTATIVA, POR OS: nasce no primeiro envio e fica até o sucesso. Clique
+ * repetido ou rede que reenvia chegam com a mesma chave, e o servidor responde `repetida`
+ * em vez de gravar duas vezes.
+ *
+ * ⚠️ `chaves` (12/2026, auditoria da F2.1c): era UMA chave, descartada ao trocar de OS.
+ * Na Gestão nova o rascunho sobrevive a J/K e a fechar o painel, e a chave não: resposta
+ * perdida na A, ida à B e volta, e o reenvio da A gravava a entrada DUAS vezes. Quem
+ * guarda o rascunho passa aqui onde guardar a chave, para ela viver o mesmo tanto.
  */
-export function useEscrever() {
+export function useEscrever(chaves?: Map<string, string>) {
   const { aplicarOsDaAcao, refreshTickets } = useApp();
-  const tentativa = useRef<{ osId: string; chave: string } | null>(null);
+  const propria = useRef<Map<string, string>>(new Map());
+  const mapa = chaves ?? propria.current;
 
   return async (osId: string, dados: DadosDaEscrita): Promise<ResultadoDaEscrita> => {
-    if (tentativa.current?.osId !== osId) tentativa.current = { osId, chave: novaChave('nota') };
-    const r = await executarAcao(osId, 'escrever', tentativa.current.chave, dados);
+    const chave = mapa.get(osId) ?? novaChave('nota');
+    mapa.set(osId, chave);
+    const r = await executarAcao(osId, 'escrever', chave, dados);
 
     if (r.ok === true) {
-      tentativa.current = null;
+      mapa.delete(osId);
       aplicarOsDaAcao(r.ticket);
       return { ok: true, ticket: r.ticket };
     }
     // ⚠️ A chave já gravou OUTRO pedido: a 1ª tentativa passou e só a resposta se perdeu
     // (o texto ou os anexos mudaram entre as duas). A próxima precisa de chave nova.
     if (r.codigo === 'chave-em-uso') {
-      tentativa.current = null;
+      mapa.delete(osId);
       void refreshTickets({ silent: true });
       return { ok: false, incerto: true, mensagem: AVISO_ESCRITA_ANTERIOR_GRAVADA };
     }

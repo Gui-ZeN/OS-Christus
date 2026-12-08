@@ -4,13 +4,11 @@ import { ModalShell } from '../../components/ui/ModalShell';
 import { TicketHistory } from '../inbox/TicketHistory';
 import { useApp } from '../../context/AppContext';
 import { useAttachmentPreview } from '../../context/AttachmentPreviewContext';
-import { notifyTicketPublicReply } from '../../services/ticketEmail';
-import { uploadMessageAttachment } from '../../services/ticketStorage';
 import { mensagemDeErro } from '../../utils/errorMessage';
 import { repairMojibake } from '../../utils/text';
-import { textoPassaDoTeto, useEscrever } from '../../hooks/useEscrever';
+import { useCompositorDaOs } from '../../hooks/useCompositorDaOs';
 import { AvisoDoTeto } from '../../components/ui/AvisoDoTeto';
-import type { HistoryItem, TicketAttachment } from '../../types';
+import type { HistoryItem } from '../../types';
 
 /**
  * A conversa da OS, sem a OS inteira em volta.
@@ -30,8 +28,9 @@ import type { HistoryItem, TicketAttachment } from '../../types';
  * Continua fora, e de propósito: trocar etapa junto (é o outro botão) e cadastro de
  * terceiro. Quem precisa disso tem o link para a OS completa, a um clique.
  *
- * O envio reusa `notifyTicketPublicReply`, o MESMO serviço da Inbox. Um segundo
- * botão de responder não pode virar um segundo jeito de mandar e-mail.
+ * O envio (anexo → ação `escrever` → `notifyTicketPublicReply`, o MESMO serviço da
+ * Inbox) mora no `useCompositorDaOs`, que o painel da Gestão nova também usa. Um
+ * segundo botão de responder não pode virar um segundo jeito de mandar e-mail.
  */
 export function ConversaModal({ ticketId, onClose }: { ticketId: string; onClose: () => void }) {
   const { tickets, currentUser, updateTicket, setActiveTicketId, navigateTo } = useApp();
@@ -41,23 +40,17 @@ export function ConversaModal({ ticketId, onClose }: { ticketId: string; onClose
   const ticket = tickets.find(item => item.id === ticketId) || null;
   const { openAttachment } = useAttachmentPreview();
 
-  const [texto, setTexto] = useState('');
-  /** Interna é o PADRÃO: errar para dentro custa um registro a mais; errar para fora
-      manda para o cliente o que era da casa. */
-  const [modo, setModo] = useState<'interna' | 'publica'>('interna');
-  const [arquivos, setArquivos] = useState<File[]>([]);
-  const [enviando, setEnviando] = useState(false);
-  const [aviso, setAviso] = useState('');
-  const [erro, setErro] = useState('');
-  const escrever = useEscrever();
-  // Só a equipe (Admin/Gestor) responde ao solicitante; o servidor recusa o resto.
-  const podeResponderAoSolicitante = currentUser?.role === 'Admin' || currentUser?.role === 'Gestor';
-  const modos = podeResponderAoSolicitante ? (['interna', 'publica'] as const) : (['interna'] as const);
+  /** Interna é o PADRÃO (do hook): errar para dentro custa um registro a mais; errar
+      para fora manda para o cliente o que era da casa. */
+  const compositor = useCompositorDaOs(ticket);
+  const { texto, modo, modos, arquivos, destinatarios, tetoEstourado, aviso, erro } = compositor;
+  // O "Aguardo retorno" é um PATCH, não uma mensagem: fica aqui, com estado próprio.
+  const [marcando, setMarcando] = useState(false);
+  const [erroDoRetorno, setErroDoRetorno] = useState('');
+  const enviando = compositor.enviando || marcando;
 
   if (!ticket) return null;
-  const tetoEstourado = textoPassaDoTeto(texto.trim());
 
-  const destinatarios = [ticket.requesterEmail, ...(ticket.requesterCcEmails || [])].filter(Boolean);
   const aguardaDesde = ticket.followUpRequestedAt ? new Date(ticket.followUpRequestedAt) : null;
 
   /**
@@ -70,9 +63,9 @@ export function ConversaModal({ ticketId, onClose }: { ticketId: string; onClose
    */
   const marcarAguardando = async (aguardando: boolean) => {
     if (enviando) return;
-    setEnviando(true);
-    setErro('');
-    setAviso('');
+    setMarcando(true);
+    setErroDoRetorno('');
+    compositor.limparRetorno();
     try {
       const agora = new Date();
       const entrada: HistoryItem = {
@@ -89,11 +82,11 @@ export function ConversaModal({ ticketId, onClose }: { ticketId: string; onClose
         followUpRequestedAt: aguardando ? agora : null,
         history: [...(ticket.history || []), entrada],
       });
-      if (!ok) setErro('Não foi possível registrar. Tente de novo.');
+      if (!ok) setErroDoRetorno('Não foi possível registrar. Tente de novo.');
     } catch (e) {
-      setErro(mensagemDeErro(e, 'Não foi possível registrar.'));
+      setErroDoRetorno(mensagemDeErro(e, 'Não foi possível registrar.'));
     } finally {
-      setEnviando(false);
+      setMarcando(false);
     }
   };
 
@@ -103,74 +96,9 @@ export function ConversaModal({ ticketId, onClose }: { ticketId: string; onClose
     onClose();
   };
 
-  const enviar = async () => {
-    const mensagem = texto.trim();
-    if (!mensagem || enviando || tetoEstourado) return;
-    setEnviando(true);
-    setErro('');
-    setAviso('');
-    try {
-      // Anexos SOBEM antes de gravar: se a subida falhar, nada foi registrado e a
-      // pessoa tenta de novo com o texto na mão. Gravar primeiro deixaria a entrada
-      // no histórico prometendo um anexo que não existe.
-      let anexos: TicketAttachment[] = [];
-      if (arquivos.length > 0) {
-        try {
-          anexos = await Promise.all(
-            arquivos.map(arquivo =>
-              uploadMessageAttachment(ticket.id, modo === 'interna' ? 'internal' : 'public', arquivo)
-            )
-          );
-        } catch (e) {
-          setErro(mensagemDeErro(e, 'Falha ao subir o anexo. Nada foi registrado — tente de novo.'));
-          return;
-        }
-      }
-
-      // Grava PRIMEIRO, envia depois: mensagem que saiu por e-mail e não ficou na OS
-      // é pior que mensagem não enviada — ninguém sabe que ela existe. Pela ação
-      // `escrever` (F2.2a): o servidor monta a entrada (tipo, visibilidade, remetente) —
-      // a mesma da Caixa — e acrescenta os anexos à lista da OS.
-      const resultado = await escrever(ticket.id, {
-        modo: modo === 'interna' ? 'interna' : 'solicitante',
-        texto: mensagem,
-        anexos: anexos.filter(anexo => anexo.path).map(anexo => ({ path: String(anexo.path), name: anexo.name })),
-      });
-      if (resultado.ok === false) {
-        const motivo = resultado.incerto ? resultado.mensagem : `A mensagem não foi registrada: ${resultado.mensagem}`;
-        setErro(`${motivo.trim()} Seu texto foi mantido.`);
-        return;
-      }
-      setTexto('');
-      setArquivos([]);
-
-      // Nota interna NÃO manda e-mail — é o ponto dela. Sair daqui antes de chamar o
-      // serviço de envio é o que garante isso, em vez de depender de um parâmetro.
-      if (modo === 'interna') {
-        setAviso('Nota interna registrada. Ninguém foi notificado.');
-        return;
-      }
-
-      // A OS como o servidor a devolveu: destinatário e cópias de agora, não os de quando o modal abriu.
-      const envio = await notifyTicketPublicReply(
-        resultado.ticket,
-        currentUser?.name || 'Gestão',
-        mensagem,
-        anexos,
-        resultado.ticket.requesterCcEmails || []
-      );
-      if (envio === 'no-recipient') {
-        setAviso('Mensagem registrada na OS, mas ela não tem e-mail de solicitante — nada foi enviado.');
-      } else if (envio === 'failed') {
-        setAviso('Mensagem registrada na OS, mas o e-mail NÃO saiu. Tente reenviar pela OS completa.');
-      } else {
-        setAviso('Mensagem registrada e enviada.');
-      }
-    } catch (e) {
-      setErro(mensagemDeErro(e, 'Falha ao enviar a mensagem.'));
-    } finally {
-      setEnviando(false);
-    }
+  const enviar = () => {
+    setErroDoRetorno('');
+    void compositor.enviar();
   };
 
   return (
@@ -199,7 +127,7 @@ export function ConversaModal({ ticketId, onClose }: { ticketId: string; onClose
             </button>
             <button
               type="button"
-              onClick={() => void enviar()}
+              onClick={enviar}
               disabled={!texto.trim() || enviando || Boolean(tetoEstourado)}
               className={`inline-flex items-center gap-2 rounded-sm px-4 py-2 text-sm font-medium text-white disabled:opacity-60 ${
                 modo === 'interna' ? 'bg-roman-sidebar hover:bg-roman-sidebar-light' : 'bg-roman-primary hover:bg-roman-primary/90'
@@ -236,7 +164,7 @@ export function ConversaModal({ ticketId, onClose }: { ticketId: string; onClose
             <button
               key={m}
               type="button"
-              onClick={() => setModo(m)}
+              onClick={() => compositor.setModo(m)}
               className={`flex-1 rounded-sm px-3 py-1.5 text-sm font-medium transition-colors ${
                 modo === m
                   ? m === 'interna'
@@ -253,7 +181,7 @@ export function ConversaModal({ ticketId, onClose }: { ticketId: string; onClose
         <label className="block">
           <textarea
             value={texto}
-            onChange={event => setTexto(event.target.value)}
+            onChange={event => compositor.setTexto(event.target.value)}
             rows={4}
             placeholder={
               modo === 'interna'
@@ -280,7 +208,7 @@ export function ConversaModal({ ticketId, onClose }: { ticketId: string; onClose
                 {arquivo.name}
                 <button
                   type="button"
-                  onClick={() => setArquivos(prev => prev.filter((_, idx) => idx !== i))}
+                  onClick={() => compositor.tirarAnexo(i)}
                   className="ml-0.5 hover:text-roman-danger"
                 >
                   <X size={14} />
@@ -302,7 +230,7 @@ export function ConversaModal({ ticketId, onClose }: { ticketId: string; onClose
                 // ⚠️ Ler os arquivos ANTES de limpar o campo: o updater do setState pode
                 // rodar depois (com o texto já digitado, sempre roda), e aí lia a lista vazia.
                 const novos = Array.from(event.target.files || []);
-                setArquivos(prev => [...prev, ...novos]);
+                compositor.anexar(novos);
                 event.target.value = '';
               }}
             />
@@ -356,7 +284,9 @@ export function ConversaModal({ ticketId, onClose }: { ticketId: string; onClose
         </div>
 
         {aviso && <div className="rounded-sm border border-roman-border bg-roman-bg p-3 text-sm text-roman-text-main">{aviso}</div>}
-        {erro && <div className="rounded-sm border border-roman-danger/35 bg-roman-danger/12 p-3 text-sm text-roman-danger">{erro}</div>}
+        {(erroDoRetorno || erro) && (
+          <div className="rounded-sm border border-roman-danger/35 bg-roman-danger/12 p-3 text-sm text-roman-danger">{erroDoRetorno || erro}</div>
+        )}
       </div>
     </ModalShell>
   );

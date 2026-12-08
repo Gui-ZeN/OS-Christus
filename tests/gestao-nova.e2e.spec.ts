@@ -160,8 +160,9 @@ test.describe('Gestão (nova)', () => {
     // A lista não mostra concluídas: a primeira está viva e tem o "quando anda".
     await expect(painel.getByText('Quando anda')).toBeVisible();
     await expect(painel.getByRole('heading', { name: 'Linha do tempo' })).toBeVisible();
-    // Nesta fatia o painel só lê: nenhuma ação, nem desligada.
-    await expect(painel.getByRole('button', { name: /trocar etapa|atribuir|registrar|escrever/i })).toHaveCount(0);
+    // O painel escreve (F2.1c), mas as ações da OS são da F2.1d: nenhuma, nem desligada.
+    await expect(painel.getByRole('form', { name: 'Escrever na OS' })).toBeVisible();
+    await expect(painel.getByRole('button', { name: /trocar etapa|atribuir/i })).toHaveCount(0);
   });
 
   test('Esc fecha o painel e devolve o foco à linha', async ({ page }) => {
@@ -523,4 +524,355 @@ test.describe('Gestão (nova): ressalvas da auditoria da F2.1b', () => {
     await page.keyboard.press('j');
     await expect(page).toHaveURL(new RegExp(`[?&]os=${primeira}(&|$)`));
   });
+});
+
+/**
+ * O COMPOSITOR DO PAINEL (F2.1c): nota interna e resposta ao solicitante pela ação
+ * `escrever`, o mesmo caminho da conversa da Gestão antiga. Os testes conferem o
+ * DOCUMENTO (o histórico embutido e a subcoleção), não só a tela.
+ *
+ * Duas OS travadas há 5000 e 4999 dias: ficam no topo da lista, a A logo acima da B.
+ */
+const COMP_A = 'OS-99561';
+const COMP_B = 'OS-99562';
+const campoDoCompositor = (page: Page, id: string) => painelDe(page, id).locator('#compositor-da-os-texto');
+const ehAcao = (url: URL) => url.pathname === '/api/tickets' && url.searchParams.get('route') === 'acao';
+/** O rádio fica escondido e a placa é o rótulo: clica-se nela, como a pessoa faz. */
+async function escolherModo(page: Page, id: string, modo: 'Nota interna' | 'Solicitante') {
+  await painelDe(page, id).locator('label').filter({ has: page.getByRole('radio', { name: modo }) }).click();
+  await expect(painelDe(page, id).getByRole('radio', { name: modo })).toBeChecked();
+}
+
+async function entradasDe(id: string, texto: string) {
+  const ref = db().collection('tickets').doc(id);
+  const embutidas = (((await ref.get()).data()?.history || []) as Array<Record<string, unknown>>).filter(e => e.text === texto);
+  const naSubcolecao = (await ref.collection('historyEntries').where('text', '==', texto).get()).docs.map(d => d.data());
+  return { embutidas, naSubcolecao };
+}
+
+/** Os e-mails que a tela pediu (nenhum sai daqui: a rota responde 200 sem enviar). */
+/** Os pedidos da ação do servidor que a tela fez (só os POST). */
+function acoesPedidas(page: Page) {
+  const acoes: Array<Record<string, unknown>> = [];
+  page.on('request', r => {
+    if (r.method() === 'POST' && ehAcao(new URL(r.url()))) acoes.push(JSON.parse(r.postData() || '{}'));
+  });
+  return acoes;
+}
+
+const pdf = (name: string) => ({ name, mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4\n%%EOF\n') });
+
+async function gravarEmails(page: Page) {
+  const emails: Array<Record<string, unknown>> = [];
+  await page.route(
+    url => url.pathname === '/api/mail',
+    route => {
+      if (route.request().method() === 'POST') emails.push(JSON.parse(route.request().postData() || '{}'));
+      return route.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true}' });
+    }
+  );
+  return emails;
+}
+
+test.describe('Gestão (nova): o compositor do painel', () => {
+  test.beforeEach(async () => {
+    for (const [id, dias] of [[COMP_A, 5000], [COMP_B, 4999]] as const) {
+      await semearOs(id, `E2E Gestão: compositor ${id}`, {
+        status: 'Aguardando Parecer Técnico',
+        stageEnteredAt: new Date(Date.now() - dias * 86_400_000),
+        history: [{ id: `h-${id}`, type: 'customer', visibility: 'public', sender: 'Solicitante E2E', time: new Date(), text: 'abertura' }],
+      });
+    }
+  });
+
+  test.afterAll(async () => {
+    for (const id of [COMP_A, COMP_B]) await db().recursiveDelete(db().collection('tickets').doc(id));
+  });
+
+  test('nota interna: R foca, Ctrl+Enter grava como interna, nenhum e-mail sai e a entrada aparece', async ({ page }) => {
+    const emails = await gravarEmails(page);
+    await entrarPeloLink(page, `/?view=gestao&os=${COMP_A}`, adminEmail);
+    const painel = painelDe(page, COMP_A);
+    await expect(painel.getByText(`E2E Gestão: compositor ${COMP_A}`)).toBeVisible({ timeout: 20000 });
+
+    // Nota interna é o padrão, e o compositor diz que não sai.
+    await expect(painel.getByRole('radio', { name: 'Nota interna' })).toBeChecked();
+    await expect(painel.getByText('só a equipe vê')).toBeVisible();
+
+    await page.locator('body').click({ position: { x: 5, y: 5 } });
+    await page.keyboard.press('r');
+    await expect(campoDoCompositor(page, COMP_A)).toBeFocused();
+    await expect(campoDoCompositor(page, COMP_A)).toHaveValue('');
+
+    const nota = `nota pela Gestão nova ${Date.now()}`;
+    await page.keyboard.type(nota);
+    await page.keyboard.press('Control+Enter');
+
+    await expect(painel.getByText('Nota interna registrada. Ninguém foi notificado.')).toBeVisible({ timeout: 15000 });
+    await expect(campoDoCompositor(page, COMP_A)).toHaveValue('');
+    await expect(painel.getByRole('listitem').filter({ hasText: nota }).getByText('Nota interna', { exact: true })).toBeVisible();
+
+    const { embutidas, naSubcolecao } = await entradasDe(COMP_A, nota);
+    expect(embutidas).toHaveLength(1);
+    expect(embutidas[0]).toMatchObject({ type: 'internal', visibility: 'internal' });
+    expect(naSubcolecao).toHaveLength(1);
+    expect(naSubcolecao[0]).toMatchObject({ type: 'internal', visibility: 'internal', ticketId: COMP_A });
+    expect(emails).toEqual([]);
+  });
+
+  test('solicitante: diz para quem vai, grava como pública e pede o e-mail pelo serviço da Caixa', async ({ page }) => {
+    const emails = await gravarEmails(page);
+    await db().collection('tickets').doc(COMP_A).update({ requesterCcEmails: ['copia.e2e@test.local'] });
+    await entrarPeloLink(page, `/?view=gestao&os=${COMP_A}`, adminEmail);
+    const painel = painelDe(page, COMP_A);
+    await expect(painel.getByText(`E2E Gestão: compositor ${COMP_A}`)).toBeVisible({ timeout: 20000 });
+
+    await escolherModo(page, COMP_A, 'Solicitante');
+    await expect(painel.getByText(/Vai por e-mail para solicitante@test\.local, com cópia para copia\.e2e@test\.local/)).toBeVisible();
+
+    const mensagem = `resposta pela Gestão nova ${Date.now()}`;
+    await campoDoCompositor(page, COMP_A).fill(mensagem);
+    await painel.getByRole('button', { name: 'Enviar e-mail' }).click();
+
+    await expect(painel.getByText('Mensagem registrada e enviada.')).toBeVisible({ timeout: 15000 });
+    await expect(campoDoCompositor(page, COMP_A)).toHaveValue('');
+    const { embutidas, naSubcolecao } = await entradasDe(COMP_A, mensagem);
+    expect(embutidas).toHaveLength(1);
+    expect(embutidas[0]).toMatchObject({ type: 'tech', visibility: 'public' });
+    expect(naSubcolecao[0]).toMatchObject({ type: 'tech', visibility: 'public' });
+
+    const daOs = emails.filter(e => e.ticketId === COMP_A);
+    expect(daOs).toHaveLength(1);
+    expect(daOs[0]).toMatchObject({ trigger: 'EMAIL-NOVA-MENSAGEM', toEmail: 'solicitante@test.local', ccEmail: 'copia.e2e@test.local' });
+    expect(JSON.stringify(daOs[0])).toContain(mensagem);
+  });
+
+  test('erro no envio: a mensagem aparece, o texto fica e nada é gravado', async ({ page }) => {
+    await gravarEmails(page);
+    await page.route(
+      url => ehAcao(url),
+      route =>
+        route.request().method() === 'POST'
+          ? route.fulfill({ status: 500, contentType: 'application/json', body: '{"ok":false,"error":"falha de ensaio"}' })
+          : route.continue()
+    );
+    await entrarPeloLink(page, `/?view=gestao&os=${COMP_A}`, adminEmail);
+    const painel = painelDe(page, COMP_A);
+    await expect(painel.getByText(`E2E Gestão: compositor ${COMP_A}`)).toBeVisible({ timeout: 20000 });
+
+    const nota = `nota que não passa ${Date.now()}`;
+    await campoDoCompositor(page, COMP_A).fill(nota);
+    await painel.getByRole('button', { name: 'Registrar' }).click();
+
+    await expect(painel.getByRole('alert')).toContainText('A mensagem não foi registrada: falha de ensaio Seu texto foi mantido.');
+    await expect(campoDoCompositor(page, COMP_A)).toHaveValue(nota);
+    await expect(painel.getByRole('button', { name: 'Registrar' })).toBeEnabled();
+    const { embutidas, naSubcolecao } = await entradasDe(COMP_A, nota);
+    expect([...embutidas, ...naSubcolecao]).toEqual([]);
+  });
+
+  test('o rascunho é da OS: J/K e fechar o painel devolvem cada texto à sua OS', async ({ page }) => {
+    await entrarPeloLink(page, `/?view=gestao&os=${COMP_A}`, adminEmail);
+    await expect(painelDe(page, COMP_A).getByText(`E2E Gestão: compositor ${COMP_A}`)).toBeVisible({ timeout: 20000 });
+
+    await campoDoCompositor(page, COMP_A).fill('rascunho de A');
+    // Esc no campo só tira o foco: o painel com texto digitado não fecha.
+    await page.keyboard.press('Escape');
+    await expect(campoDoCompositor(page, COMP_A)).not.toBeFocused();
+    await expect(painelDe(page, COMP_A)).toBeVisible();
+
+    await page.keyboard.press('j');
+    await expect(page).toHaveURL(new RegExp(`[?&]os=${COMP_B}(&|$)`));
+    await expect(campoDoCompositor(page, COMP_B)).toHaveValue('');
+    await campoDoCompositor(page, COMP_B).fill('rascunho de B');
+    await page.keyboard.press('Escape');
+
+    await page.keyboard.press('k');
+    await expect(campoDoCompositor(page, COMP_A)).toHaveValue('rascunho de A');
+    await page.keyboard.press('j');
+    await expect(campoDoCompositor(page, COMP_B)).toHaveValue('rascunho de B');
+
+    // Fechar o painel (o segundo Esc) também não perde: o rascunho mora na Gestão.
+    await page.keyboard.press('Escape');
+    await expect(painelDe(page, COMP_B)).toHaveCount(0);
+    await page.locator(`tr[data-os="${COMP_A}"] button`).first().click();
+    await expect(campoDoCompositor(page, COMP_A)).toHaveValue('rascunho de A');
+  });
+
+  test('trocar de OS no meio do envio: grava na OS de onde saiu e não limpa o rascunho da outra', async ({ page }) => {
+    let liberar: () => void = () => {};
+    const liberado = new Promise<void>(resolve => (liberar = resolve));
+    await page.route(
+      url => ehAcao(url),
+      async route => {
+        await liberado;
+        await route.continue();
+      }
+    );
+    await entrarPeloLink(page, `/?view=gestao&os=${COMP_A}`, adminEmail);
+    await expect(painelDe(page, COMP_A).getByText(`E2E Gestão: compositor ${COMP_A}`)).toBeVisible({ timeout: 20000 });
+
+    const nota = `nota que sai da A ${Date.now()}`;
+    await campoDoCompositor(page, COMP_A).fill(nota);
+    await page.keyboard.press('Control+Enter');
+    await expect(painelDe(page, COMP_A).getByRole('button', { name: 'Registrando…' })).toBeDisabled();
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('j');
+    await expect(page).toHaveURL(new RegExp(`[?&]os=${COMP_B}(&|$)`));
+    await campoDoCompositor(page, COMP_B).fill('rascunho de B');
+    // Um envio de cada vez: a B espera, e diz por quê.
+    await expect(painelDe(page, COMP_B).getByText(`A mensagem da ${COMP_A} ainda está saindo`)).toBeVisible();
+    await expect(painelDe(page, COMP_B).getByRole('button', { name: 'Registrar' })).toBeDisabled();
+
+    liberar();
+    await expect.poll(async () => (await entradasDe(COMP_A, nota)).embutidas.length, { timeout: 15000 }).toBe(1);
+    // O envio da A terminou na tela (a vez foi liberada) antes de olhar a B.
+    await expect(painelDe(page, COMP_B).getByText(`A mensagem da ${COMP_A} ainda está saindo`)).toHaveCount(0, { timeout: 15000 });
+    // O rascunho da B primeiro: limpo por engano, o botão também desligaria, e o motivo sumiria.
+    await expect(campoDoCompositor(page, COMP_B)).toHaveValue('rascunho de B');
+    await expect(painelDe(page, COMP_B).getByRole('button', { name: 'Registrar' })).toBeEnabled({ timeout: 15000 });
+    const naB = await entradasDe(COMP_B, nota);
+    expect([...naB.embutidas, ...naB.naSubcolecao]).toEqual([]);
+
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('k');
+    await expect(campoDoCompositor(page, COMP_A)).toHaveValue('');
+    await expect(painelDe(page, COMP_A).getByText('Nota interna registrada. Ninguém foi notificado.')).toBeVisible();
+  });
+
+  test('trocar de OS no meio de uma resposta ao solicitante: o e-mail vai ao solicitante da OS de onde saiu', async ({ page }) => {
+    // A B tem OUTRO solicitante: se o e-mail seguisse a OS da tela, ele iria para cá.
+    await db().collection('tickets').doc(COMP_B).update({ requesterEmail: 'outro.solicitante@test.local' });
+    const emails = await gravarEmails(page);
+    let liberar: () => void = () => {};
+    const liberado = new Promise<void>(resolve => (liberar = resolve));
+    await page.route(
+      url => ehAcao(url),
+      async route => {
+        await liberado;
+        await route.continue();
+      }
+    );
+    await entrarPeloLink(page, `/?view=gestao&os=${COMP_A}`, adminEmail);
+    await expect(painelDe(page, COMP_A).getByText(`E2E Gestão: compositor ${COMP_A}`)).toBeVisible({ timeout: 20000 });
+
+    await escolherModo(page, COMP_A, 'Solicitante');
+    const mensagem = `resposta que sai da A ${Date.now()}`;
+    await campoDoCompositor(page, COMP_A).fill(mensagem);
+    await page.keyboard.press('Control+Enter');
+    await expect(painelDe(page, COMP_A).getByRole('button', { name: 'Enviando…' })).toBeDisabled();
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('j');
+    await expect(page).toHaveURL(new RegExp(`[?&]os=${COMP_B}(&|$)`));
+    await expect(campoDoCompositor(page, COMP_B)).toBeVisible();
+
+    liberar();
+    await expect.poll(() => emails.length, { timeout: 15000 }).toBe(1);
+    expect(emails[0]).toMatchObject({ ticketId: COMP_A, toEmail: 'solicitante@test.local' });
+    expect(JSON.stringify(emails[0])).toContain(mensagem);
+    expect(JSON.stringify(emails[0])).not.toContain('outro.solicitante@test.local');
+    const naA = await entradasDe(COMP_A, mensagem);
+    expect(naA.embutidas).toHaveLength(1);
+    expect(naA.embutidas[0]).toMatchObject({ type: 'tech', visibility: 'public' });
+    const naB = await entradasDe(COMP_B, mensagem);
+    expect([...naB.embutidas, ...naB.naSubcolecao]).toEqual([]);
+  });
+
+  test('anexo que não sobe: nada é gravado, e o texto e o anexo ficam', async ({ page }) => {
+    const acoes = acoesPedidas(page);
+    await page.route(
+      url => url.pathname === '/api/attachments',
+      route => route.fulfill({ status: 500, contentType: 'application/json', body: '{"ok":false,"error":"upload de ensaio falhou"}' })
+    );
+    await entrarPeloLink(page, `/?view=gestao&os=${COMP_A}`, adminEmail);
+    const painel = painelDe(page, COMP_A);
+    await expect(painel.getByText(`E2E Gestão: compositor ${COMP_A}`)).toBeVisible({ timeout: 20000 });
+
+    const nota = `nota com anexo que falha ${Date.now()}`;
+    await campoDoCompositor(page, COMP_A).fill(nota);
+    await painel.locator('input[type=file]').setInputFiles(pdf('falha.pdf'));
+    await painel.getByRole('button', { name: 'Registrar' }).click();
+
+    await expect(painel.getByRole('alert')).toBeVisible({ timeout: 15000 });
+    await expect(campoDoCompositor(page, COMP_A)).toHaveValue(nota);
+    await expect(painel.locator('form').getByText('falha.pdf')).toBeVisible();
+    expect(acoes).toEqual([]);
+    const { embutidas, naSubcolecao } = await entradasDe(COMP_A, nota);
+    expect([...embutidas, ...naSubcolecao]).toEqual([]);
+  });
+
+  test('onze anexos: a tela barra antes de subir qualquer um', async ({ page }) => {
+    const acoes = acoesPedidas(page);
+    const uploads: string[] = [];
+    page.on('request', r => {
+      if (r.method() === 'POST' && new URL(r.url()).pathname === '/api/attachments') uploads.push(r.url());
+    });
+    await entrarPeloLink(page, `/?view=gestao&os=${COMP_A}`, adminEmail);
+    const painel = painelDe(page, COMP_A);
+    await expect(painel.getByText(`E2E Gestão: compositor ${COMP_A}`)).toBeVisible({ timeout: 20000 });
+
+    const nota = `nota com onze anexos ${Date.now()}`;
+    await campoDoCompositor(page, COMP_A).fill(nota);
+    await painel.locator('input[type=file]').setInputFiles(Array.from({ length: 11 }, (_, i) => pdf(`onze-${i}.pdf`)));
+    await painel.getByRole('button', { name: 'Registrar' }).click();
+
+    await expect(painel.getByRole('alert')).toContainText('limite é 10 por mensagem');
+    await expect(campoDoCompositor(page, COMP_A)).toHaveValue(nota);
+    await page.waitForTimeout(1000);
+    expect(uploads).toEqual([]);
+    expect(acoes).toEqual([]);
+  });
+
+  /**
+   * ⚠️ AUDITORIA DA F2.1c: a chave de idempotência era uma só e se perdia ao trocar de OS
+   * ou fechar o painel, enquanto o rascunho sobrevivia. Resposta perdida (o servidor gravou,
+   * a tela não soube), ida e volta, reenvio: a entrada aparecia DUAS vezes.
+   */
+  for (const caminho of ['fechar e reabrir o painel', 'ir à B, enviar lá e voltar'] as const) {
+    test(`resposta perdida e reenvio depois de ${caminho}: uma entrada só`, async ({ page }) => {
+      let pedidos = 0;
+      await page.route(
+        url => ehAcao(url),
+        async route => {
+          pedidos += 1;
+          if (pedidos === 1) {
+            // O servidor grava; a resposta não chega à tela.
+            await route.fetch();
+            return route.abort('failed');
+          }
+          return route.continue();
+        }
+      );
+      await entrarPeloLink(page, `/?view=gestao&os=${COMP_A}`, adminEmail);
+      await expect(painelDe(page, COMP_A).getByText(`E2E Gestão: compositor ${COMP_A}`)).toBeVisible({ timeout: 20000 });
+
+      const nota = `nota de resposta perdida ${Date.now()}`;
+      await campoDoCompositor(page, COMP_A).fill(nota);
+      await painelDe(page, COMP_A).getByRole('button', { name: 'Registrar' }).click();
+      await expect(painelDe(page, COMP_A).getByRole('alert')).toContainText('O servidor não respondeu', { timeout: 15000 });
+      await expect.poll(async () => (await entradasDe(COMP_A, nota)).embutidas.length).toBe(1);
+      await page.locator('body').click({ position: { x: 5, y: 5 } });
+
+      if (caminho === 'fechar e reabrir o painel') {
+        await page.keyboard.press('Escape');
+        await expect(painelDe(page, COMP_A)).toHaveCount(0);
+        await page.locator(`tr[data-os="${COMP_A}"] button`).first().click();
+      } else {
+        await page.keyboard.press('j');
+        await expect(page).toHaveURL(new RegExp(`[?&]os=${COMP_B}(&|$)`));
+        await campoDoCompositor(page, COMP_B).fill('nota da B no meio');
+        await painelDe(page, COMP_B).getByRole('button', { name: 'Registrar' }).click();
+        await expect(painelDe(page, COMP_B).getByText('Nota interna registrada.', { exact: false })).toBeVisible({ timeout: 15000 });
+        await page.locator('body').click({ position: { x: 5, y: 5 } });
+        await page.keyboard.press('k');
+      }
+      await expect(campoDoCompositor(page, COMP_A)).toHaveValue(nota);
+      await painelDe(page, COMP_A).getByRole('button', { name: 'Registrar' }).click();
+
+      await expect(painelDe(page, COMP_A).getByText('Nota interna registrada. Ninguém foi notificado.')).toBeVisible({ timeout: 15000 });
+      const { embutidas, naSubcolecao } = await entradasDe(COMP_A, nota);
+      expect(embutidas).toHaveLength(1);
+      expect(naSubcolecao).toHaveLength(1);
+    });
+  }
 });

@@ -320,6 +320,25 @@ test.describe('escrever na OS pela ação do servidor', () => {
     expect(((await lerOs()).attachments || []).map((a: { name?: string }) => a.name)).toContain('planta.pdf');
   });
 
+  /**
+   * ⚠️ O "Aguardo retorno" ficou no modal quando o envio saiu para o `useCompositorDaOs`
+   * (F2.1c), com estado próprio: este teste é o que prova que ele não se perdeu na mudança.
+   */
+  test('na Gestão, Aguardo retorno e Já retornaram gravam na OS', async ({ page }) => {
+    await loginWithPassword(page, adminEmail, password);
+    await page.goto('/?view=os-board');
+    const linha = page.locator('table tbody tr').filter({ hasText: OS_ID });
+    await linha.getByTitle('Conversa').click();
+    const modal = page.getByRole('dialog');
+    await expect(modal.getByText('Conversa da OS').first()).toBeVisible();
+
+    await modal.getByRole('button', { name: 'Aguardo retorno' }).click();
+    await expect(modal.getByText(/Aguardando retorno desde/)).toBeVisible({ timeout: 15000 });
+    await expect.poll(async () => Boolean((await lerOs()).followUpRequestedAt), { timeout: 15000 }).toBe(true);
+    await modal.getByRole('button', { name: 'Já retornaram' }).click();
+    await expect.poll(async () => (await lerOs()).followUpRequestedAt ?? null, { timeout: 15000 }).toBeNull();
+  });
+
   test('texto acima do teto: a tela avisa e não grava', async ({ page }) => {
     const { patches, acoes } = gravarPedidos(page);
     await abrirOs(page, adminEmail);
