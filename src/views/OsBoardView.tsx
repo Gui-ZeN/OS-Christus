@@ -3,6 +3,7 @@ import { RecurrencePanel } from './RecurrencePanel';
 import { ArrowRightLeft, Droplets, FileDown, MessageSquare, Search, SlidersHorizontal, TriangleAlert, UserRound, X, CalendarClock, PauseCircle } from 'lucide-react';
 import { suspensaVigente } from '../../api/_lib/estadoDaOs.js';
 import { useAgora } from '../hooks/useAgora';
+import { useAlternarAgua } from '../hooks/useAlternarAgua';
 import { SUSPENSION_REASON_LABEL } from '../constants/agenda';
 import { useApp } from '../context/AppContext';
 import { fetchCatalog, type CatalogSite } from '../services/catalogApi';
@@ -22,6 +23,7 @@ import { bloqueioParaAvancar } from '../utils/statusChangeGuard';
 import type { Ticket } from '../types';
 import { ConversaModal } from './osboard/ConversaModal';
 import { EtapaModal } from './osboard/EtapaModal';
+import { diasNaEtapa, linhaDoPdf } from './osboard/linhaDoPdf';
 import { ProximaAcaoModal } from './osboard/ProximaAcaoModal';
 import { passaNoRecorte } from './osboard/recorte';
 import { ResponsavelModal } from './osboard/ResponsavelModal';
@@ -32,21 +34,6 @@ const NONE = 'none';
 const comoOpcoes = (valores: string[]): OpcaoDeFiltro[] => valores.map(v => ({ value: v, label: v }));
 // Ordem de leitura pelas SEIS etapas, não pelos treze status do banco.
 const STATUS_ORDER = ORDEM_DAS_ETAPAS as string[];
-
-/**
- * Há quanto tempo a OS está NESTA etapa — não a idade dela.
- *
- * São perguntas diferentes e a tabela respondia a errada: OS aberta há 40 dias e
- * movida ontem não está parada há 40 dias. `stageEnteredAt` é carimbado pelo servidor
- * a cada transição; sem ele (9 OS na produção), cai para a abertura.
- */
-function diasNaEtapa(ticket: Ticket): string {
-  const desde = coerceDate(ticket.stageEnteredAt, ticket.time);
-  const dias = Math.floor((Date.now() - desde.getTime()) / 86_400_000);
-  if (dias <= 0) return 'hoje';
-  if (dias === 1) return '1 dia';
-  return `${dias} dias`;
-}
 
 /**
  * A linha do tempo em texto — é ela que o leitor de tela anuncia e o mouse revela.
@@ -219,7 +206,7 @@ function SeloDeBloqueio({ ticket }: { ticket: Ticket }) {
  * na Caixa de Entrada. Para Admin/Gestor (ver canAccess no App).
  */
 export function OsBoardView() {
-  const { tickets, ticketsLoading, ticketsError, navigateTo, setActiveTicketId, osBoardFilter, setOsBoardFilter, currentUser, updateTicket } = useApp();
+  const { tickets, ticketsLoading, ticketsError, navigateTo, setActiveTicketId, osBoardFilter, setOsBoardFilter, currentUser } = useApp();
   // As duas ações que dispensam abrir a OS inteira. Guardam o ID, não a OS: os
   // modais resolvem a versão viva do contexto, senão o que eles mostram congela no
   // instante em que abriram — a resposta enviada não aparecia na própria conversa.
@@ -229,9 +216,9 @@ export function OsBoardView() {
   const [proximaAcaoDe, setProximaAcaoDe] = useState<string | null>(null);
   const [responsavelDe, setResponsavelDe] = useState<string | null>(null);
   const [pdfDaLista, setPdfDaLista] = useState(false);
-  // Qual OS está salvando o toggle de chuva agora. Por id, não booleano, pelo mesmo
-  // motivo do PDF: são várias linhas, e um booleano só travaria todas ao mesmo tempo.
-  const [chuvaDe, setChuvaDe] = useState<string | null>(null);
+  // O toggle de chuva mora no gancho que a Gestão nova também usa. Aqui, com uma OS
+  // salvando, as outras linhas esperam (`algumSalvando`), como sempre foi nesta tela.
+  const { alternar: alternarAgua, algumSalvando: chuvaSalvando } = useAlternarAgua();
   // Só no telefone: no desktop os filtros estão sempre abertos (`md:contents`), e este
   // estado nem é consultado.
   const [filtrosAbertos, setFiltrosAbertos] = useState(false);
@@ -383,35 +370,13 @@ export function OsBoardView() {
 
   /**
    * MARCAR/DESMARCAR GOTEIRA DIRETO NA FILA — o mesmo campo `waterIssue` que já
-   * existia só no painel rápido da Caixa de Entrada.
-   *
-   * ⚠️ É ESTE CAMPO QUE ALIMENTA O AVISO DE CHUVA. O e-mail que sai quando começa a
-   * chover em Fortaleza lista as OS com `waterIssue === true` — ligar aqui é o que
-   * põe esta OS nessa lista; não é um rótulo cosmético na tela.
+   * existia só no painel rápido da Caixa de Entrada. O porquê (é o que alimenta o
+   * aviso de chuva) está em `hooks/useAlternarAgua`.
    */
   const alternarChuva = async (ticket: Ticket) => {
-    if (chuvaDe) return;
-    setChuvaDe(ticket.id);
-    try {
-      const proximo = !ticket.waterIssue;
-      const ok = await updateTicket(ticket.id, {
-        waterIssue: proximo,
-        history: [
-          ...ticket.history,
-          {
-            id: crypto.randomUUID(),
-            type: 'system',
-            sender: currentUser?.name || 'Sistema',
-            time: new Date(),
-            text: proximo ? 'Marcado risco de goteira/infiltração.' : 'Desmarcado risco de goteira/infiltração.',
-            visibility: 'internal',
-          },
-        ],
-      });
-      if (!ok) window.alert('Não foi possível salvar. Verifique a conexão e tente de novo.');
-    } finally {
-      setChuvaDe(null);
-    }
+    // Uma de cada vez nesta tela: com outra salvando, o clique não vale (o botão já está desligado).
+    if (chuvaSalvando) return;
+    if ((await alternarAgua(ticket)) === false) window.alert('Não foi possível salvar. Verifique a conexão e tente de novo.');
   };
 
   /**
@@ -429,27 +394,11 @@ export function OsBoardView() {
    * O servidor ainda decide QUAIS podem sair: ele confere o território de cada OS e
    * declara no cabeçalho o que cortou.
    */
-  const linhasParaPdf = () =>
-    filtered.map(({ ticket, siteLabel, macro, service: svc, team: tm }) => {
-      const travada = bloqueioParaAvancar(ticket);
-      return [
-        ticket.id,
-        repairMojibake(ticket.subject),
-        siteLabel || '—',
-        svc || macro || '—',
-        tm || '—',
-        ticket.responsible?.name || '—',
-        // A trava vai junto porque está na tela e é o motivo de a OS não andar —
-        // uma lista de cobrança sem ela manda cobrar quem não pode fazer nada.
-        suspensaVigente(ticket, new Date())
-          ? `Suspensa (estava em ${etapaDoStatus(ticket.status)})`
-          : travada ? `${etapaDoStatus(ticket.status)} · travada` : etapaDoStatus(ticket.status),
-        // Mesmo número da tela, incluindo o asterisco: papel e tela discordando sobre
-        // o andamento da mesma OS é como nasce "o sistema está errado".
-        `${contarAcontecidos(ticket)}/6${contarAcontecidos(ticket) > contarMarcos(ticket) ? '*' : ''}`,
-        diasNaEtapa(ticket),
-      ];
-    });
+  // As colunas de cada linha moram em `osboard/linhaDoPdf`, as mesmas da Gestão nova.
+  const linhasParaPdf = () => {
+    const agoraDoPdf = new Date();
+    return filtered.map(({ ticket, siteLabel }) => linhaDoPdf(ticket, siteLabel, agoraDoPdf));
+  };
 
   const exportarLista = async () => {
     if (pdfDaLista) return;
@@ -466,7 +415,8 @@ export function OsBoardView() {
           responsavel: responsible.map(
             valor => responsibleOptions.find(o => o.value === valor)?.label || valor
           ),
-          etapa: status, busca: search, travadas: bloqueadas, agua,
+          // `suspensas` faltava (F2.1d): o papel do recorte de suspensas dizia "Sem filtros".
+          etapa: status, busca: search, travadas: bloqueadas, agua, suspensas,
           mostrarEncerradas: showClosed, ordem,
         },
         total: tickets.length,
@@ -821,7 +771,7 @@ export function OsBoardView() {
                       <button
                         type="button"
                         onClick={() => void alternarChuva(ticket)}
-                        disabled={chuvaDe !== null}
+                        disabled={chuvaSalvando}
                         title={
                           ticket.waterIssue
                             ? 'Marcada — sai da lista de goteira quando chover. Clique para desmarcar.'
@@ -993,7 +943,7 @@ export function OsBoardView() {
                     <button
                       type="button"
                       onClick={() => void alternarChuva(ticket)}
-                      disabled={chuvaDe !== null}
+                      disabled={chuvaSalvando}
                       title={
                         ticket.waterIssue
                           ? 'Marcada — sai da lista de goteira quando chover. Clique para desmarcar.'

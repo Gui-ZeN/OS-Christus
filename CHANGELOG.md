@@ -3,6 +3,37 @@
 Registro consolidado das mudanças. O histórico granular (com o "porquê") está
 nas mensagens de commit; este arquivo agrupa por tema para leitura rápida.
 
+## 2026-12-08 (Gestão nova, F2.1d: ações do painel, água e PDF da lista)
+
+- **O painel da OS age** (`src/views/gestao/PainelDaOs.tsx`): "Trocar etapa" (primária),
+  "Escrever" (foca o compositor) e "Atribuir", mais "combinar"/"mudar" no Quando anda. Abrem
+  os MESMOS modais da Gestão antiga (`views/osboard/`), como o dono decidiu (modal, não a
+  gaveta do protótipo). OS que sumiu da lista não tem ação. Tecla E abre a troca de etapa;
+  com modal aberto, J/K/E/R/Esc da lista ficam mudos e o foco volta ao botão ao fechar.
+- **Água como botão** (`aria-pressed`) na linha e no painel, num gancho só para as duas
+  Gestões (`src/hooks/useAlternarAgua.ts`, saiu da `OsBoardView`): mesmo PATCH `waterIssue`,
+  mesma entrada no histórico, um clique por vez por OS. A gota da linha não seleciona a OS.
+  Em OS encerrada o título avisa que ela fica fora do aviso de chuva.
+- **"PDF da lista" na Gestão nova**: as OS da tela, na ordem da tela; a linha do papel é uma
+  função comum às duas Gestões (`src/views/osboard/linhaDoPdf.ts`). O cabeçalho
+  (`descreverRecorte`) passou a dizer Suspensas, Sem responsável, Minhas e a ordem da fila.
+  Com busca, só a busca vai ao papel. Botão desligado com a lista vazia.
+- **Defeitos de antes consertados de passagem**: a Gestão antiga não mandava `suspensas` e o
+  papel das suspensas dizia "Sem filtros — fila completa"; dois testes de
+  `exportar-lista-da-gestao` estavam quebrados desde set/2026 (`<select>` virou
+  `FiltroMultiplo`) sem ninguém ver, porque o spec não estava no `test:e2e:ci` — corrigidos e
+  incluídos na suíte.
+- **Motivo da troca de etapa só quando o servidor exige** (voltar, pular, cancelar, reabrir):
+  o `EtapaModal` usa a mesma `motivoExigido` da ação. Vale nas duas Gestões; a Caixa ainda
+  pede sempre.
+- Ressalvas do auditor consertadas antes do commit: PDF de zero OS; "Inclui encerradas" no
+  papel de placas que nunca as mostram; responsável só com e-mail saía "—" no papel (agora
+  sai o e-mail, também na antiga); título da água prometia o aviso de chuva em OS encerrada;
+  modal de OS que sumiu reabria sozinho se ela voltasse.
+- Revisões: seguranca LIBERA COM RESSALVAS (anteriores à fatia: PDF da lista sem registro na
+  auditoria, cabeçalho sem teto de texto, `filtros: null` → 500); auditor APROVADO COM
+  RESSALVAS.
+
 ## 2026-12-08 (Gestão nova, F2.1c: o compositor e a linha do tempo nova)
 
 - **O painel da OS escreve** (`src/views/gestao/CompositorDaOs.tsx`): compositor no rodapé

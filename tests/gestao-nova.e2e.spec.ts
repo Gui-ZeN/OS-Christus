@@ -2,6 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { getApps, initializeApp } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
 import { loginWithPassword } from './e2e/login';
+import { textoDoPdf } from './pdfTexto';
 
 /**
  * GESTÃO (NOVA), F2.1a: a lista nasce ao lado da Gestão antiga (12/2026).
@@ -59,7 +60,8 @@ test.describe('Gestão (nova)', () => {
     const primeira = linhas(page).first();
     const id = (await primeira.getAttribute('data-os'))!;
     expect(id).toMatch(/^OS-\d+$/);
-    await primeira.getByRole('button', { name: new RegExp(id) }).click();
+    // Ancorado no início: desde a F2.1d a gota da linha também leva o id ("Água (goteira) na OS-…").
+    await primeira.getByRole('button', { name: new RegExp(`^${id}`) }).click();
 
     await expect(page).toHaveURL(new RegExp(`[?&]os=${id}(&|$)`));
     await expect(page.getByRole('region', { name: `OS ${id}` })).toBeVisible();
@@ -160,9 +162,11 @@ test.describe('Gestão (nova)', () => {
     // A lista não mostra concluídas: a primeira está viva e tem o "quando anda".
     await expect(painel.getByText('Quando anda')).toBeVisible();
     await expect(painel.getByRole('heading', { name: 'Linha do tempo' })).toBeVisible();
-    // O painel escreve (F2.1c), mas as ações da OS são da F2.1d: nenhuma, nem desligada.
+    // O painel escreve (F2.1c) e, desde a F2.1d, tem as três ações, ligadas.
     await expect(painel.getByRole('form', { name: 'Escrever na OS' })).toBeVisible();
-    await expect(painel.getByRole('button', { name: /trocar etapa|atribuir/i })).toHaveCount(0);
+    for (const acao of ['Trocar etapa', 'Escrever', 'Atribuir']) {
+      await expect(painel.getByRole('button', { name: acao, exact: true })).toBeEnabled();
+    }
   });
 
   test('Esc fecha o painel e devolve o foco à linha', async ({ page }) => {
@@ -875,4 +879,244 @@ test.describe('Gestão (nova): o compositor do painel', () => {
       expect(naSubcolecao).toHaveLength(1);
     });
   }
+});
+
+/**
+ * AS AÇÕES DO PAINEL (F2.1d): trocar etapa, atribuir e "combinar" abrem os MODAIS da
+ * Gestão antiga (decisão do dono, 07/12); a água se aperta na linha e na placa do painel;
+ * o "PDF da lista" leva as OS da tela e o recorte. Os testes conferem o DOCUMENTO.
+ */
+const ETAPA_OS = 'OS-99581';
+const DONO_OS = 'OS-99582';
+const AGUA_OS = 'OS-99583';
+const SUSP_OS = 'OS-99584';
+const ACOES_OS = [ETAPA_OS, DONO_OS, AGUA_OS, SUSP_OS];
+// Classificada: sem isso a OS fica travada, e sair do Parecer pede classificação.
+const CLASSIFICADA = { macroServiceId: 'm-e2e', macroServiceName: 'Civil', serviceCatalogId: 's-e2e', serviceCatalogName: 'Pintura' };
+const lerOs = async (id: string) => (await db().collection('tickets').doc(id).get()).data() || {};
+const entradasDeAgua = async (id: string) =>
+  (((await lerOs(id)).history || []) as Array<Record<string, unknown>>).filter(e => e.type === 'system' && /goteira/.test(String(e.text)));
+const botaoDaAcao = (page: Page, id: string, nome: string) => painelDe(page, id).getByRole('button', { name: nome, exact: true });
+
+test.describe('Gestão (nova): as ações do painel', () => {
+  test.beforeEach(async ({ page }) => {
+    await semearOs(ETAPA_OS, 'E2E Gestão: troca de etapa', { status: 'Nova OS', ...CLASSIFICADA });
+    await semearOs(DONO_OS, 'E2E Gestão: atribuir e combinar', { ...CLASSIFICADA, responsible: null, nextAction: null });
+    await semearOs(AGUA_OS, 'E2E Gestão: água', { ...CLASSIFICADA, waterIssue: false });
+    await semearOs(SUSP_OS, 'E2E Gestão: suspensa', {
+      ...CLASSIFICADA,
+      attention: { state: 'suspensa', reason: 'outro', note: 'e2e', reviewAt: new Date(Date.now() + 10 * 86_400_000) },
+    });
+    // Nenhum e-mail sai daqui: os testes são sobre o documento.
+    await page.route(
+      url => url.pathname === '/api/mail',
+      route => route.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true}' })
+    );
+  });
+
+  test.afterAll(async () => {
+    for (const id of ACOES_OS) await db().recursiveDelete(db().collection('tickets').doc(id));
+  });
+
+  test('trocar etapa: a seguinte sem motivo; voltar pede o motivo e o grava', async ({ page }) => {
+    const acoes = acoesPedidas(page);
+    await entrarPeloLink(page, `/?view=gestao&os=${ETAPA_OS}`, adminEmail);
+    const painel = painelDe(page, ETAPA_OS);
+    await expect(painel.getByText('E2E Gestão: troca de etapa')).toBeVisible({ timeout: 20000 });
+    const dialogo = page.getByRole('dialog', { name: 'Trocar etapa' });
+    const salvar = dialogo.getByRole('button', { name: 'Trocar etapa', exact: true });
+
+    // Nova OS → Em análise: a casa seguinte, sem motivo.
+    await botaoDaAcao(page, ETAPA_OS, 'Trocar etapa').click();
+    await dialogo.getByRole('combobox').first().selectOption('Em análise');
+    await expect(dialogo.getByText('(opcional: a OS anda uma casa)')).toBeVisible();
+    await expect(salvar).toBeEnabled();
+    await salvar.click();
+    await expect(dialogo).toHaveCount(0);
+    await expect.poll(async () => (await lerOs(ETAPA_OS)).status, { timeout: 15000 }).toBe('Aguardando Parecer Técnico');
+    expect(acoes).toHaveLength(1);
+    expect(acoes[0]).toMatchObject({ acao: 'trocar-etapa' });
+    expect(acoes[0].dados).toMatchObject({ etapa: 'Em análise', de: 'Nova OS' });
+    expect(acoes[0].dados).not.toHaveProperty('motivo');
+    // O painel e a linha mostram a etapa nova sem recarregar.
+    await expect(painel.getByText(/^Em análise/).first()).toBeVisible();
+    await expect(page.locator(`tr[data-os="${ETAPA_OS}"]`)).toContainText('Em análise');
+
+    // Em análise → Nova OS: voltar pede o motivo, e ele vai gravado.
+    await botaoDaAcao(page, ETAPA_OS, 'Trocar etapa').click();
+    await dialogo.getByRole('combobox').first().selectOption('Nova OS');
+    await expect(dialogo.getByText(/\(obrigatório/)).toBeVisible();
+    await expect(salvar).toBeDisabled();
+    const motivo = `volta para a triagem ${Date.now()}`;
+    await dialogo.getByLabel('Por quê').fill(motivo);
+    await expect(salvar).toBeEnabled();
+    await salvar.click();
+    await expect(dialogo).toHaveCount(0);
+    await expect.poll(async () => (await lerOs(ETAPA_OS)).status, { timeout: 15000 }).toBe('Nova OS');
+    const historia = ((await lerOs(ETAPA_OS)).history || []) as Array<Record<string, unknown>>;
+    expect(historia.filter(e => e.motivo === motivo)).toHaveLength(1);
+    await expect(page.locator(`tr[data-os="${ETAPA_OS}"]`)).toContainText('Nova OS');
+  });
+
+  test('atribuir grava o responsável; "combinar" grava a próxima ação; o foco volta ao botão', async ({ page }) => {
+    await entrarPeloLink(page, `/?view=gestao&os=${DONO_OS}`, adminEmail);
+    const painel = painelDe(page, DONO_OS);
+    await expect(painel.getByText('E2E Gestão: atribuir e combinar')).toBeVisible({ timeout: 20000 });
+    await expect(painel.getByText('Sem responsável')).toBeVisible();
+
+    const atribuir = botaoDaAcao(page, DONO_OS, 'Atribuir');
+    await atribuir.click();
+    const dono = page.getByRole('dialog', { name: 'Responsável pela OS' });
+    await dono.getByRole('combobox').selectOption(managerEmail);
+    await dono.getByRole('button', { name: 'Salvar' }).click();
+    await expect(dono).toHaveCount(0);
+    await expect(atribuir).toBeFocused();
+    await expect.poll(async () => (await lerOs(DONO_OS)).responsible?.email, { timeout: 15000 }).toBe(managerEmail);
+    await expect(painel.getByText('Com Gestor E2E')).toBeVisible();
+    await expect(page.locator(`tr[data-os="${DONO_OS}"]`)).toContainText('Gestor E2E');
+
+    const combinar = painel.getByRole('button', { name: 'combinar', exact: true });
+    await combinar.click();
+    const proxima = page.getByRole('dialog', { name: 'Próxima ação' });
+    const oQue = `cobrar o eletricista ${Date.now()}`;
+    await proxima.getByPlaceholder(/O que vai acontecer/).fill(oQue);
+    await proxima.getByRole('button', { name: 'Amanhã 9h' }).click();
+    await proxima.getByRole('button', { name: 'Salvar' }).click();
+    await expect(proxima).toHaveCount(0);
+    await expect.poll(async () => (await lerOs(DONO_OS)).nextAction?.what, { timeout: 15000 }).toBe(oQue);
+    await expect(painel.getByText(oQue)).toBeVisible();
+    // Com a ação escrita, o link vira "mudar".
+    await expect(painel.getByRole('button', { name: 'mudar', exact: true })).toBeVisible();
+  });
+
+  test('tecla E abre o modal; com ele aberto J/K/R não agem; Esc fecha só o modal e o foco volta', async ({ page }) => {
+    await entrarPeloLink(page, `/?view=gestao&os=${ETAPA_OS}`, adminEmail);
+    const painel = painelDe(page, ETAPA_OS);
+    await expect(painel.getByText('E2E Gestão: troca de etapa')).toBeVisible({ timeout: 20000 });
+    await expect.poll(() => linhas(page).count()).toBeGreaterThan(1);
+    await page.locator('body').click({ position: { x: 5, y: 5 } });
+
+    await page.keyboard.press('e');
+    const dialogo = page.getByRole('dialog', { name: 'Trocar etapa' });
+    await expect(dialogo).toBeVisible();
+    const url = page.url();
+    for (const tecla of ['j', 'k', 'j', 'r']) await page.keyboard.press(tecla);
+    await page.waitForTimeout(300);
+    expect(page.url()).toBe(url);
+    await expect(dialogo).toBeVisible();
+    await expect(campoDoCompositor(page, ETAPA_OS)).not.toBeFocused();
+
+    await page.keyboard.press('Escape');
+    await expect(dialogo).toHaveCount(0);
+    await expect(painel).toBeVisible();
+    expect(page.url()).toBe(url);
+    await expect(botaoDaAcao(page, ETAPA_OS, 'Trocar etapa')).toBeFocused();
+  });
+
+  test('água na linha: dois cliques seguidos gravam uma vez, e a linha não é selecionada', async ({ page }) => {
+    await entrarPeloLink(page, '/?view=gestao', adminEmail);
+    const linha = page.locator(`tr[data-os="${AGUA_OS}"]`);
+    await expect(linha).toHaveCount(1, { timeout: 20000 });
+    const gota = linha.getByRole('button', { name: `Água (goteira) na ${AGUA_OS}` });
+    await expect(gota).toHaveAttribute('aria-pressed', 'false');
+
+    // Um clique por vez por OS: o segundo, com o primeiro no ar, não desfaz o primeiro.
+    await gota.dblclick();
+    await expect(gota).toHaveAttribute('aria-pressed', 'true');
+    await expect.poll(async () => (await lerOs(AGUA_OS)).waterIssue, { timeout: 15000 }).toBe(true);
+    await page.waitForTimeout(1000);
+    expect((await lerOs(AGUA_OS)).waterIssue).toBe(true);
+    const entradas = await entradasDeAgua(AGUA_OS);
+    expect(entradas).toHaveLength(1);
+    expect(entradas[0]).toMatchObject({ text: 'Marcado risco de goteira/infiltração.', visibility: 'internal' });
+    // Quem marcou: o servidor carimba o papel junto do nome ("Admin Teste (Admin)").
+    expect(String(entradas[0].sender)).toContain('Admin Teste');
+    // A água não abre a OS.
+    await expect(page).not.toHaveURL(/[?&]os=/);
+    await expect(painelDe(page, AGUA_OS)).toHaveCount(0);
+
+    // No painel, a placa da água é o mesmo campo.
+    await linha.locator('td').first().getByRole('button').click();
+    const placa = painelDe(page, AGUA_OS).getByRole('button', { name: 'Água', exact: true });
+    await expect(placa).toHaveAttribute('aria-pressed', 'true');
+    await placa.click();
+    await expect(placa).toHaveAttribute('aria-pressed', 'false');
+    await expect(gota).toHaveAttribute('aria-pressed', 'false');
+    await expect.poll(async () => (await lerOs(AGUA_OS)).waterIssue, { timeout: 15000 }).toBe(false);
+    await expect.poll(async () => (await entradasDeAgua(AGUA_OS)).length, { timeout: 15000 }).toBe(2);
+    expect((await entradasDeAgua(AGUA_OS))[1]).toMatchObject({ text: 'Desmarcado risco de goteira/infiltração.' });
+  });
+
+  test('água que não grava: volta atrás e diz, sem window.alert', async ({ page }) => {
+    const dialogos: string[] = [];
+    page.on('dialog', d => {
+      dialogos.push(d.message());
+      void d.dismiss();
+    });
+    await page.route(
+      url => url.pathname === '/api/tickets',
+      route =>
+        route.request().method() === 'PATCH'
+          ? route.fulfill({ status: 500, contentType: 'application/json', body: '{"ok":false,"error":"ensaio"}' })
+          : route.continue()
+    );
+    await entrarPeloLink(page, `/?view=gestao&os=${AGUA_OS}`, adminEmail);
+    const placa = painelDe(page, AGUA_OS).getByRole('button', { name: 'Água', exact: true });
+    await expect(placa).toHaveAttribute('aria-pressed', 'false', { timeout: 20000 });
+    await placa.click();
+    await expect(page.getByRole('alert').filter({ hasText: `A água da ${AGUA_OS} não mudou` })).toBeVisible({ timeout: 15000 });
+    await expect(placa).toHaveAttribute('aria-pressed', 'false');
+    expect(dialogos).toEqual([]);
+    expect((await lerOs(AGUA_OS)).waterIssue).toBe(false);
+  });
+
+  test('PDF da lista: as OS da tela, na ordem da tela, e o recorte escrito no papel', async ({ page }) => {
+    const pedidos: Array<{ linhas: string[][]; filtros: Record<string, unknown>; total: number }> = [];
+    const papeis: string[] = [];
+    await page.route(
+      url => url.pathname === '/api/tickets' && url.searchParams.get('route') === 'lista-pdf',
+      async route => {
+        pedidos.push(JSON.parse(route.request().postData() || '{}'));
+        const resposta = await route.fetch();
+        const corpo = await resposta.body();
+        papeis.push(textoDoPdf(corpo));
+        await route.fulfill({ response: resposta, body: corpo });
+      }
+    );
+    await entrarPeloLink(page, '/?view=gestao', adminEmail);
+    await expect.poll(() => linhas(page).count(), { timeout: 20000 }).toBeGreaterThan(1);
+    const pdf = page.getByRole('button', { name: 'PDF da lista' });
+
+    // O recorte das suspensas.
+    await page.getByRole('toolbar', { name: 'Filtrar a lista de OS' }).getByRole('button', { name: /^Suspensas/ }).click();
+    await expect(page.locator(`tr[data-os="${SUSP_OS}"]`)).toHaveCount(1);
+    const naTela = await page.locator('table tbody tr[data-os]').evaluateAll(trs => trs.map(t => t.getAttribute('data-os')));
+    expect(naTela.length).toBeGreaterThan(0);
+    await pdf.click();
+    await expect.poll(() => papeis.length, { timeout: 15000 }).toBe(1);
+    expect(pedidos[0].linhas.map(l => l[0])).toEqual(naTela);
+    expect(pedidos[0].filtros).toEqual({
+      sede: [], etapa: [], travadas: false, suspensas: true, agua: false, semResponsavel: false, minhas: false,
+      mostrarEncerradas: false, ordem: 'fila',
+    });
+    expect(papeis[0]).toContain('Somente suspensas');
+    expect(papeis[0]).toContain(`${naTela.length} de`);
+    expect(papeis[0]).toContain(SUSP_OS);
+
+    // Com busca, só a busca: a placa marcada não foi aplicada e não vai ao papel.
+    await page.getByRole('searchbox').fill(AGUA_OS);
+    await expect.poll(() => linhas(page).count()).toBe(1);
+    await pdf.click();
+    await expect.poll(() => papeis.length, { timeout: 15000 }).toBe(2);
+    expect(pedidos[1].linhas.map(l => l[0])).toEqual([AGUA_OS]);
+    expect(pedidos[1].filtros).toEqual({ busca: AGUA_OS, mostrarEncerradas: true, ordem: 'fila' });
+    expect(papeis[1]).toContain(`Busca: "${AGUA_OS}"`);
+    expect(papeis[1]).not.toContain('Somente suspensas');
+
+    // Lista vazia: o botão desliga, e nenhum papel de zero OS é pedido.
+    await page.getByRole('searchbox').fill('zzqqxx-nada-existe');
+    await expect.poll(() => linhas(page).count()).toBe(0);
+    await expect(pdf).toBeDisabled();
+    expect(pedidos).toHaveLength(2);
+  });
 });

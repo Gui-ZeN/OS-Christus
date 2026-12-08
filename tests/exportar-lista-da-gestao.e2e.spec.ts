@@ -56,13 +56,23 @@ test.describe('exportar a lista da Gestão em PDF', () => {
     return { download, pdf: readFileSync((await download.path())!) };
   }
 
+  /**
+   * Uma sede no filtro da Gestão antiga. ⚠️ Era um `<select>` até o 6ca71c9 (10/09),
+   * quando virou `FiltroMultiplo`: o seletor antigo quebrou os dois primeiros testes, e
+   * ninguém viu porque este spec não está na lista do `test:e2e:ci`.
+   */
+  async function filtrarSede(page: import('@playwright/test').Page, sede: string) {
+    await page.getByRole('button', { name: 'Filtrar por sede' }).click();
+    await page.getByRole('checkbox', { name: new RegExp(`^${sede}\\b`) }).check();
+    await page.keyboard.press('Escape');
+  }
+
   test('o arquivo traz as OS do recorte e diz de que recorte saiu', async ({ page }) => {
     await loginWithPassword(page, adminEmail, password);
     await page.goto('/?view=os-board');
 
     // Um filtro de verdade, como o da operação: uma sede.
-    const sede = page.locator('select').first();
-    await sede.selectOption('SUL3');
+    await filtrarSede(page, 'SUL3');
     const linhas = page.locator('table tbody tr');
     await expect.poll(() => linhas.count()).toBeGreaterThan(0);
     const esperadas = await linhas.count();
@@ -99,11 +109,24 @@ test.describe('exportar a lista da Gestão em PDF', () => {
     const forasteira = (await page.locator('table tbody tr').filter({ hasText: 'PQL3' })
       .first().locator('td:first-child').innerText()).trim();
 
-    await page.locator('select').first().selectOption('SUL3');
+    await filtrarSede(page, 'SUL3');
     await expect.poll(() => page.locator('table tbody tr').count()).toBeGreaterThan(0);
 
     const { pdf } = await baixarLista(page);
     expect(textoDoPdf(pdf)).not.toContain(forasteira);
+  });
+
+  test('o recorte de suspensas vai escrito no papel (antes saía "Sem filtros")', async ({ page }) => {
+    // F2.1d: a tela não mandava `suspensas` e o servidor não o descrevia. A lista de
+    // suspensas circulava como se fosse a fila completa.
+    await loginWithPassword(page, adminEmail, password);
+    await page.goto('/?view=os-board');
+    await page.getByRole('button', { name: /^Suspensas \(/ }).click();
+
+    const { pdf } = await baixarLista(page);
+    const texto = textoDoPdf(pdf);
+    expect(texto).toContain('Somente suspensas');
+    expect(texto).not.toContain('Sem filtros');
   });
 
   test('o Gestor exporta o que ele enxerga', async ({ page }) => {

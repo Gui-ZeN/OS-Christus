@@ -10,9 +10,11 @@ import {
   FecharIcon,
   PausaIcon,
   PessoaIcon,
+  ResponderIcon,
   SetaDireitaIcon,
+  TrocarEtapaIcon,
 } from '../../components/icons/src';
-import { acao, botaoIcone, linkBotao } from '../../components/sv/denso';
+import { acao, acaoPrincipal, botaoIcone, linkBotao } from '../../components/sv/denso';
 import { Placa } from '../../components/sv/Placa';
 import { SUSPENSION_REASON_LABEL } from '../../constants/agenda';
 import { ATTENTION_KIND_LABEL, ATTENTION_KIND_WHY } from '../../constants/attentionKind';
@@ -27,7 +29,7 @@ import { contarAcontecidos, lerMarcos } from '../../utils/marcos';
 import { bloqueioParaAvancar } from '../../utils/statusChangeGuard';
 import { repairMojibake } from '../../utils/text';
 import { terceirosDaOs } from '../terceiros/vinculo';
-import { CompositorDaOs } from './CompositorDaOs';
+import { CompositorDaOs, ID_DO_TEXTO_DO_COMPOSITOR } from './CompositorDaOs';
 import { LinhaDoTempo } from './LinhaDoTempo';
 
 /**
@@ -35,10 +37,13 @@ import { LinhaDoTempo } from './LinhaDoTempo';
  *
  * Desenho: o `aside.painel` de `.impeccable/prototipo/gestao.html`. Ele LÊ a OS inteira
  * e, desde a F2.1c, escreve nela pelo compositor do rodapé (nota interna ou resposta ao
- * solicitante). As ações (trocar etapa, atribuir, "mudar" o quando anda, água, PDF)
- * chegam na F2.1d. Até lá elas não aparecem nem desligadas:
- * botão cinza que não faz nada ensina a não clicar. O que ainda só a Caixa faz fica
- * atrás do "Abrir na Caixa".
+ * solicitante). Desde a F2.1d tem as ações: trocar etapa, atribuir e o "combinar/mudar"
+ * do quando anda abrem os MODAIS da Gestão antiga (`views/osboard`, decisão do dono,
+ * 07/12: modal, não a gaveta do protótipo), e a água é um botão na placa. O que ainda só
+ * a Caixa faz fica atrás do "Abrir na Caixa".
+ *
+ * ⚠️ OS QUE SUMIU DA LISTA NÃO TEM AÇÃO: foi apagada ou deixou o território, o servidor
+ * recusaria, e os modais leem a OS viva do contexto, onde ela não está mais.
  *
  * ⚠️ É `section`, não `aside` como no protótipo: o `index.css` pinta de BRANCO o
  * contorno de foco de todo botão dentro de `aside` (é a regra da barra lateral, que é
@@ -84,8 +89,24 @@ export function CabecalhoDoPainel({ id, onFechar, children }: { id: string; onFe
   );
 }
 
-/** Etapa, responsável, água, suspensão e trava, em placas. */
-function Sinais({ linha }: { linha: LinhaDeOs }) {
+/**
+ * O título da água. ⚠️ ENCERRADA NÃO ENTRA NO AVISO DE CHUVA (`selecionarPontosDeGoteira`,
+ * `api/_lib/rainAlert.js`, só OS abertas): o botão mostra o campo gravado, mas prometer o
+ * aviso ali seria falso (auditor, F2.1d).
+ */
+export const tituloDaAgua = (encerrada: boolean) =>
+  encerrada
+    ? 'Água / goteira: OS encerrada, fica fora do aviso de chuva'
+    : 'Água / goteira: entra no aviso de chuva';
+
+/** A água da OS como placa que se aperta: o mesmo campo do botão da lista (`useAlternarAgua`). */
+export interface AguaDoPainel {
+  onAlternar: () => void;
+  salvando: boolean;
+}
+
+/** Etapa, responsável, água, suspensão e trava, em placas. Com `agua`, a água vira botão. */
+function Sinais({ linha, agua }: { linha: LinhaDeOs; agua?: AguaDoPainel }) {
   const bloqueio = linha.travada ? bloqueioParaAvancar(linha.ticket) : null;
   const etapa = linha.encerrada ? (
     <Placa tom={linha.etapa === ETAPA.CONCLUIDA ? 'verde' : 'neutra'}>{linha.etapa}</Placa>
@@ -107,11 +128,34 @@ function Sinais({ linha }: { linha: LinhaDeOs }) {
           <span className="min-w-0">{linha.responsavel ? `Com ${linha.responsavel}` : 'Sem responsável'}</span>
         </Placa>
       )}
-      {linha.agua && (
-        <Placa tom="azul-contorno">
+      {agua ? (
+        /*
+         * ⚠️ O ESTADO É O DO DOCUMENTO (`waterIssue`), não o `linha.agua`, que esconde a água
+         * das encerradas: o botão de uma concluída marcada apareceria solto e ligaria o que já
+         * está ligado. O texto é o mesmo nos dois estados (desvio do "Sem água" do protótipo):
+         * botão de alternar diz o estado por `aria-pressed`, e "Sem água, não pressionado"
+         * seria uma negação dupla no leitor de tela. Solta, a placa fica tracejada e cinza.
+         */
+        <button
+          type="button"
+          aria-pressed={Boolean(linha.ticket.waterIssue)}
+          aria-disabled={agua.salvando || undefined}
+          onClick={agua.onAlternar}
+          title={tituloDaAgua(linha.encerrada)}
+          className={`inline-flex min-h-8 items-center gap-1.5 rounded-[3px] border-2 bg-sv-placa px-2.5 py-0.5 font-placa text-[14px] font-extrabold uppercase leading-tight tracking-[0.05em] hover:bg-sv-chao aria-disabled:cursor-wait ${
+            linha.ticket.waterIssue ? 'border-sv-azul text-sv-azul' : 'border-dashed border-sv-tinta-3 text-sv-tinta-2'
+          }`}
+        >
           <AguaIcon size={14} />
           Água
-        </Placa>
+        </button>
+      ) : (
+        linha.agua && (
+          <Placa tom="azul-contorno">
+            <AguaIcon size={14} />
+            Água
+          </Placa>
+        )
       )}
       {linha.suspensa && (
         <Placa>
@@ -134,9 +178,10 @@ function Sinais({ linha }: { linha: LinhaDeOs }) {
 
 /**
  * "Quando anda": a mesma leitura da faixa da Caixa (`NextActionStrip`) — a próxima ação
- * escrita por alguém ganha da proposta do sistema; suspensa diz até quando. Só leitura.
+ * escrita por alguém ganha da proposta do sistema; suspensa diz até quando. Com
+ * `onCombinar`, o link "combinar" (nada escrito por ninguém) ou "mudar" abre o modal.
  */
-function QuandoAnda({ ticket, agora }: { ticket: Ticket; agora: Date }) {
+function QuandoAnda({ ticket, agora, onCombinar }: { ticket: Ticket; agora: Date; onCombinar?: () => void }) {
   const suspensao = activeSuspension(ticket, agora);
   const resolvida = suspensao ? null : resolvedAttentionOf(ticket);
   const vencida = Boolean(resolvida && resolvida.dueAt.getTime() < agora.getTime());
@@ -181,6 +226,16 @@ function QuandoAnda({ ticket, agora }: { ticket: Ticket; agora: Date }) {
       {/* Vermelho só para o atraso: é a única coisa aqui que é alerta. */}
       {atrasada && <b className="mr-1 font-semibold text-sv-vermelho">Atrasada:</b>}
       {texto}
+      {onCombinar && (
+        <>
+          {' '}
+          {/* "mudar" quando alguém já escreveu (a próxima ação ou a suspensão); a proposta do
+              sistema não é de ninguém, e sobre ela ainda é preciso "combinar". */}
+          <button type="button" aria-haspopup="dialog" className={`${linkBotao} ml-1`} onClick={onCombinar}>
+            {ticket.nextAction?.what || suspensao ? 'mudar' : 'combinar'}
+          </button>
+        </>
+      )}
     </p>
   );
 }
@@ -264,9 +319,17 @@ export interface PainelDaOsProps {
   onAbrirNaCaixa: (id: string) => void;
   /** Os rascunhos do compositor, por OS: moram na Gestão para sobreviver ao painel fechado. */
   rascunhos: GuardaDeRascunhos;
+  /** Abre o modal da ação. O `ModalShell` devolve o foco, ao fechar, ao botão que o abriu. */
+  onAcao: (acao: AcaoDoPainel) => void;
+  agua: AguaDoPainel;
 }
 
-export function PainelDaOs({ linha, agora, sumiu, foraDoFiltro, onFechar, onAbrirNaCaixa, rascunhos }: PainelDaOsProps) {
+export type AcaoDoPainel = 'etapa' | 'responsavel' | 'proxima';
+
+/** O seletor do "Trocar etapa": a tecla E aperta este botão (`GestaoView`). */
+export const BOTAO_TROCAR_ETAPA = '[data-acao-da-os="etapa"]';
+
+export function PainelDaOs({ linha, agora, sumiu, foraDoFiltro, onFechar, onAbrirNaCaixa, rascunhos, onAcao, agua }: PainelDaOsProps) {
   const { ticket } = linha;
   const { openAttachment } = useAttachmentPreview();
   // A OS que sumiu não está mais na lista do contexto: buscar o histórico dela não teria onde gravar.
@@ -330,9 +393,47 @@ export function PainelDaOs({ linha, agora, sumiu, foraDoFiltro, onFechar, onAbri
         </CabecalhoDoPainel>
         <p className={`text-[16px] font-semibold leading-snug ${quebra}`}>{repairMojibake(ticket.subject)}</p>
         <p className={`text-[13px] text-sv-tinta-2 ${quebra}`}>{meta}</p>
-        <Sinais linha={linha} />
-        {!linha.encerrada && <QuandoAnda ticket={ticket} agora={agora} />}
+        <Sinais linha={linha} agua={sumiu ? undefined : agua} />
+        {!linha.encerrada && <QuandoAnda ticket={ticket} agora={agora} onCombinar={sumiu ? undefined : () => onAcao('proxima')} />}
       </div>
+
+      {/*
+       * As ações, como no protótipo: a principal em azul e um pouco mais larga. Concluída e
+       * cancelada também têm as três, como na Gestão antiga: o modal de etapa oferece
+       * reabrir (com motivo). `flex-wrap`, e não a grade de 3 colunas do protótipo: no painel
+       * de 360px (1024) os rótulos não cabem lado a lado, e quebrar a linha é melhor que
+       * passar da borda.
+       */}
+      {!sumiu && (
+        <div className="flex flex-wrap gap-1.5 border-b border-sv-regua px-4 py-2.5">
+          <button
+            type="button"
+            data-acao-da-os="etapa"
+            aria-haspopup="dialog"
+            aria-keyshortcuts="E"
+            title="Trocar etapa (E)"
+            className={`${acaoPrincipal} grow-[1.25]`}
+            onClick={() => onAcao('etapa')}
+          >
+            <TrocarEtapaIcon size={16} />
+            Trocar etapa
+          </button>
+          <button
+            type="button"
+            aria-keyshortcuts="R"
+            title="Escrever na OS (R)"
+            className={`${acao} grow`}
+            onClick={() => document.getElementById(ID_DO_TEXTO_DO_COMPOSITOR)?.focus()}
+          >
+            <ResponderIcon size={16} />
+            Escrever
+          </button>
+          <button type="button" aria-haspopup="dialog" className={`${acao} grow`} onClick={() => onAcao('responsavel')}>
+            <PessoaIcon size={16} />
+            Atribuir
+          </button>
+        </div>
+      )}
 
       {(sumiu || foraDoFiltro) && (
         <p role="status" className="flex items-start gap-2 border-b border-sv-regua bg-sv-chao px-4 py-2 text-[13px] text-sv-tinta-2">

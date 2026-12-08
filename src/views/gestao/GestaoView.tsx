@@ -5,8 +5,10 @@ import {
   AlertaCirculoIcon,
   AtualizarIcon,
   AvisoIcon,
+  BaixarDocumentoIcon,
   BuscarIcon,
   CarregandoIcon,
+  FecharIcon,
   LocalIcon,
   OkCirculoIcon,
   PausaIcon,
@@ -16,6 +18,7 @@ import {
 } from '../../components/icons/src';
 import {
   acao,
+  botaoIcone,
   linkBotao,
   numeroDaPlaca,
   placaFiltro,
@@ -25,15 +28,23 @@ import {
 } from '../../components/sv/denso';
 import { useApp } from '../../context/AppContext';
 import { useAgora } from '../../hooks/useAgora';
+import { useAlternarAgua } from '../../hooks/useAlternarAgua';
 import { useAtalhosDaLista } from '../../hooks/useAtalhosDaLista';
 import { criarGuardaDeRascunhos } from '../../hooks/compositorDaOs';
 import { gravarOsNaUrl, lerOsDaUrl } from '../../navegacao/url';
 import { fetchCatalog, type CatalogSite } from '../../services/catalogApi';
+import { baixarPdfDaLista } from '../../services/ticketsApi';
+import type { Ticket } from '../../types';
+import { mensagemDeErro } from '../../utils/errorMessage';
 import { linhaDaOs, type LinhaDeOs } from '../../utils/linhaDaOs';
 import { repairMojibake } from '../../utils/text';
-import { ETAPAS_DA_FILA, PLACAS_DA_FILA, contarPlacas, recortarFila, type PlacaDaFila } from './fila';
+import { EtapaModal } from '../osboard/EtapaModal';
+import { linhaDoPdf } from '../osboard/linhaDoPdf';
+import { ProximaAcaoModal } from '../osboard/ProximaAcaoModal';
+import { ResponsavelModal } from '../osboard/ResponsavelModal';
+import { ETAPAS_DA_FILA, PLACAS_DA_FILA, contarPlacas, filtrosDoPdf, recortarFila, type PlacaDaFila } from './fila';
 import { ID_DO_TEXTO_DO_COMPOSITOR } from './CompositorDaOs';
-import { CabecalhoDoPainel, PainelDaOs } from './PainelDaOs';
+import { BOTAO_TROCAR_ETAPA, CabecalhoDoPainel, PainelDaOs, tituloDaAgua, type AcaoDoPainel } from './PainelDaOs';
 
 /**
  * GESTÃO (NOVA) — a lista de OS na Sinalização de Obra (F2.1a, 12/2026).
@@ -41,7 +52,8 @@ import { CabecalhoDoPainel, PainelDaOs } from './PainelDaOs';
  * Desenho: `.impeccable/prototipo/gestao.html`, aprovado pelo dono. Nasce AO LADO da
  * Gestão antiga (`OsBoardView`), que continua no menu até esta cobrir tudo. Selecionar
  * uma OS grava `?os=`, acende a linha e abre o painel de leitura (`PainelDaOs`, F2.1b);
- * o compositor do painel (F2.1c) escreve na OS; as ações vêm na F2.1d.
+ * o compositor do painel (F2.1c) escreve na OS; as ações (F2.1d) abrem os modais da
+ * Gestão antiga, a água se aperta na linha e no painel, e o "PDF da lista" leva o recorte.
  */
 
 const plural = (n: number, um: string, varios: string) => `${n} ${n === 1 ? um : varios}`;
@@ -183,17 +195,26 @@ export function GestaoView() {
   const buscaRef = useRef<HTMLInputElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const botaoSedesRef = useRef<HTMLButtonElement>(null);
+  // O modal de ação aberto, pela OS que ele mexe (os modais leem a OS viva do contexto).
+  const [modal, setModal] = useState<{ acao: AcaoDoPainel; id: string } | null>(null);
+  // ⚠️ A OS SUMIU COM O MODAL ABERTO: o modal some sozinho (sem OS, não desenha), mas o
+  // estado ficava, e a OS voltando no próximo poll reabria o modal do nada (auditor, F2.1d).
+  useEffect(() => {
+    if (modal && !tickets.some(t => t.id === modal.id)) setModal(null);
+  }, [modal, tickets]);
+  const { alternar: alternarAgua, salvandoAgua } = useAlternarAgua();
+  const [gerandoPdf, setGerandoPdf] = useState(false);
+  // O erro da água e o do PDF, sem `window.alert`: uma frase só, na faixa abaixo das placas.
+  const [aviso, setAviso] = useState<string | null>(null);
 
   const termo = busca.trim();
   const meuEmail = currentUser?.email || '';
-  const linhas = useMemo(
-    () => recortarFila(todas, { placa, minhas, sedes, concluidas, busca, meuEmail }),
-    [todas, placa, minhas, sedes, concluidas, busca, meuEmail]
+  const escolhas = useMemo(
+    () => ({ placa, minhas, sedes, concluidas, busca, meuEmail }),
+    [placa, minhas, sedes, concluidas, busca, meuEmail]
   );
-  const contagem = useMemo(
-    () => contarPlacas(todas, { placa, minhas, sedes, concluidas, busca, meuEmail }),
-    [todas, placa, minhas, sedes, concluidas, busca, meuEmail]
-  );
+  const linhas = useMemo(() => recortarFila(todas, escolhas), [todas, escolhas]);
+  const contagem = useMemo(() => contarPlacas(todas, escolhas), [todas, escolhas]);
 
   // Sedes das OS + as do cadastro que a pessoa alcança, como na Gestão antiga: sede
   // recém-criada, ainda sem OS, também aparece.
@@ -266,6 +287,54 @@ export function GestaoView() {
     setBusca('');
   };
 
+  /**
+   * ⚠️ A ÁGUA DA LINHA NÃO ABRE A OS: o clique para no botão (`stopPropagation`), senão a
+   * linha inteira seria selecionada junto. Um clique por vez por OS (o gancho ignora o
+   * segundo com o primeiro no ar). O estado novo aparece na hora (o `updateTicket` é
+   * otimista) e volta atrás, com o aviso, se não gravar.
+   */
+  const trocarAgua = async (ticket: Ticket) => {
+    setAviso(null);
+    if ((await alternarAgua(ticket)) === false) {
+      setAviso(`A água da ${ticket.id} não mudou. Verifique a conexão e tente de novo.`);
+    }
+  };
+
+  /**
+   * O PDF DA LISTA: as linhas são as da tela, na ordem da tela, e o recorte vai escrito
+   * no papel (`filtrosDoPdf`). As colunas e o porquê de as linhas saírem daqui estão em
+   * `osboard/linhaDoPdf`; o servidor ainda confere o território de cada OS.
+   */
+  const exportarPdf = async () => {
+    if (gerandoPdf) return;
+    setGerandoPdf(true);
+    setAviso(null);
+    try {
+      const agoraDoPdf = new Date();
+      const blob = await baixarPdfDaLista({
+        linhas: linhas.map(l => linhaDoPdf(l.ticket, l.sede, agoraDoPdf)),
+        filtros: filtrosDoPdf(escolhas),
+        total: tickets.length,
+      });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = 'gestao-de-os.pdf';
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+    } catch (erro) {
+      setAviso(mensagemDeErro(erro, 'O PDF da lista não saiu. Confira a conexão e tente de novo.'));
+    } finally {
+      setGerandoPdf(false);
+    }
+  };
+
+  const abrirAcao = (acao: AcaoDoPainel) => {
+    if (selecionada) setModal({ acao, id: selecionada });
+  };
+
   // Ao montar com `?os=`, devolve o `view=gestao` que o efeito de URL do AppContext tira
   // ao entrar na tela: sem ele, o link copiado depois de recarregar não abriria a Gestão.
   useEffect(() => {
@@ -312,7 +381,16 @@ export function GestaoView() {
       if (indiceDoFoco >= 0) selecionar(linhas[indiceDoFoco].ticket.id);
     },
     // R escreve: leva o foco ao compositor da OS aberta (se houver um na tela).
+    // E troca a etapa: aperta o botão do painel, com o foco nele antes, para o modal
+    // devolver o foco ao botão quando fechar (o `ModalShell` guarda quem tinha o foco).
     onTecla: tecla => {
+      if (tecla === 'e' || tecla === 'E') {
+        const botao = document.querySelector<HTMLButtonElement>(BOTAO_TROCAR_ETAPA);
+        if (!botao) return false;
+        botao.focus();
+        botao.click();
+        return true;
+      }
       if (tecla !== 'r' && tecla !== 'R') return false;
       const campo = document.getElementById(ID_DO_TEXTO_DO_COMPOSITOR);
       if (!campo) return false;
@@ -467,12 +545,28 @@ export function GestaoView() {
                   </button>
                 </td>
                 <td className={`${c} px-0 text-center ${MUITO_ESTREITA}`}>
-                  {linha.agua && (
-                    <span className="inline-flex text-sv-azul" title="Água / goteira: entra no aviso de chuva">
-                      <AguaIcon size={16} />
-                      <span className="sr-only">água</span>
-                    </span>
-                  )}
+                  {/* Marcada, a gota fica sempre; solta, aparece no hover e no foco da linha
+                      (como no protótipo). O estado é o do documento: ver a placa do painel. */}
+                  <button
+                    type="button"
+                    aria-pressed={Boolean(ticket.waterIssue)}
+                    aria-disabled={salvandoAgua(ticket.id) || undefined}
+                    aria-label={`Água (goteira) na ${ticket.id}`}
+                    title={tituloDaAgua(linha.encerrada)}
+                    onClick={event => {
+                      event.stopPropagation();
+                      void trocarAgua(ticket);
+                    }}
+                    className={`inline-flex h-[26px] w-[26px] items-center justify-center rounded-[3px] border-0 bg-transparent align-middle hover:bg-sv-chao aria-disabled:cursor-wait ${
+                      ticket.waterIssue ? 'text-sv-azul' : 'text-sv-tinta-2 hover:text-sv-tinta'
+                    } ${
+                      ticket.waterIssue || salvandoAgua(ticket.id) || i === indiceDoFoco
+                        ? ''
+                        : 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100'
+                    }`}
+                  >
+                    <AguaIcon size={16} />
+                  </button>
                 </td>
                 <td className={c} title={repairMojibake(ticket.subject)}>
                   <div className={umaLinha}>{repairMojibake(ticket.subject)}</div>
@@ -634,7 +728,37 @@ export function GestaoView() {
             <OkCirculoIcon size={16} />
             Concluídas
           </button>
+          {/* As OS da lista NA TELA, na ordem da tela, com o recorte escrito no papel.
+              Desligado com a lista vazia, como na antiga: PDF de zero OS é papel que não diz nada. */}
+          <button
+            type="button"
+            className={placaLeve}
+            aria-disabled={gerandoPdf || undefined}
+            disabled={bloqueado || linhas.length === 0}
+            title={linhas.length === 0 ? 'Nenhuma OS neste recorte' : undefined}
+            onClick={() => void exportarPdf()}
+          >
+            {gerandoPdf ? (
+              <CarregandoIcon size={16} className="animate-spin motion-reduce:animate-none" />
+            ) : (
+              <BaixarDocumentoIcon size={16} />
+            )}
+            {gerandoPdf ? 'Gerando PDF…' : 'PDF da lista'}
+          </button>
         </div>
+      </div>
+
+      {/* Sempre montada: região viva que nasce junto com o texto não é lida. */}
+      <div role="alert">
+        {aviso && (
+          <div className="flex items-start gap-2 border-b border-sv-regua bg-sv-placa px-[18px] py-1.5 text-[13px] text-sv-tinta">
+            <AlertaCirculoIcon size={14} className="mt-0.5 shrink-0 text-sv-vermelho" />
+            <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{aviso}</span>
+            <button type="button" className={`${botaoIcone} -my-1`} aria-label="Fechar o aviso" onClick={() => setAviso(null)}>
+              <FecharIcon size={14} />
+            </button>
+          </div>
+        )}
       </div>
 
       <div aria-live="polite">
@@ -673,6 +797,8 @@ export function GestaoView() {
                 onFechar={fechar}
                 onAbrirNaCaixa={abrirNaCaixa}
                 rascunhos={rascunhos}
+                onAcao={abrirAcao}
+                agua={{ onAlternar: () => void trocarAgua(mostrada.ticket), salvando: salvandoAgua(mostrada.ticket.id) }}
               />
             ) : (
               <>
@@ -702,6 +828,7 @@ export function GestaoView() {
           [['CTRL K'], 'busca em tudo'],
           [['J', 'K'], 'anda'],
           [['ENTER'], 'abre'],
+          [['E'], 'etapa'],
           [['R'], 'escreve'],
           [['CTRL', 'ENTER'], 'envia'],
           [['ESC'], 'fecha'],
@@ -716,6 +843,13 @@ export function GestaoView() {
           </span>
         ))}
       </div>
+
+      {/* Os mesmos modais da Gestão antiga. ⚠️ Com um deles aberto, J/K/E/R/Esc da lista
+          ficam mudos: a guarda de `useAtalhosDaLista` olha `[role=dialog][aria-modal=true]`,
+          que o `ModalShell` é. O Esc é do modal, e o foco volta ao botão que o abriu. */}
+      {modal?.acao === 'etapa' && <EtapaModal ticketId={modal.id} onClose={() => setModal(null)} />}
+      {modal?.acao === 'responsavel' && <ResponsavelModal ticketId={modal.id} onClose={() => setModal(null)} />}
+      {modal?.acao === 'proxima' && <ProximaAcaoModal ticketId={modal.id} onClose={() => setModal(null)} />}
     </div>
   );
 }

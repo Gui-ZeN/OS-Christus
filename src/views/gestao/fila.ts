@@ -143,3 +143,31 @@ export function recortarFila(linhas: LinhaDeOs[], escolhas: EscolhasDaFila): Lin
   if (termo) return ordenarFila(linhas.filter(linha => matchesSearch(textoDaBusca(linha), termo)));
   return ordenarFila(baseDaFila(linhas, escolhas).filter(linha => passaNaPlaca(linha, escolhas.placa)));
 }
+
+/**
+ * O recorte da lista na língua do "PDF da lista" (`descreverRecorte` em
+ * `api/_lib/listaPdf.js`), que o escreve no cabeçalho do papel.
+ *
+ * ⚠️ COM BUSCA, SÓ A BUSCA, como em `recortarFila`: ela ignora placa, Minhas, Sedes e
+ * Concluídas. Mandar a placa marcada junto escreveria no papel um filtro que a lista
+ * não aplicou.
+ */
+export function filtrosDoPdf(escolhas: EscolhasDaFila): Record<string, unknown> {
+  const termo = escolhas.busca.trim();
+  if (termo) return { busca: termo, mostrarEncerradas: true, ordem: 'fila' };
+  const { placa } = escolhas;
+  return {
+    sede: escolhas.sedes,
+    etapa: placa.startsWith('etapa:') ? [placa.slice('etapa:'.length)] : [],
+    travadas: placa === 'travadas',
+    suspensas: placa === 'suspensas',
+    agua: placa === 'agua',
+    semResponsavel: placa === 'sem-responsavel',
+    minhas: escolhas.minhas,
+    // ⚠️ Só "Todas" deixa a encerrada passar: Travadas, Suspensas, Água, Sem responsável e
+    // as etapas nunca a mostram, com Concluídas ligado ou não. Seguir só o botão escrevia
+    // "Inclui encerradas" num papel sem nenhuma (auditor, F2.1d).
+    mostrarEncerradas: escolhas.concluidas && placa === 'todas',
+    ordem: 'fila',
+  };
+}

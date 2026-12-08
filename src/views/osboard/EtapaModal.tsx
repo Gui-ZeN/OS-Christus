@@ -16,6 +16,7 @@ import {
 } from '../../services/catalogApi';
 import { useTrocaDeEtapa } from '../../hooks/useTrocaDeEtapa';
 import { ORDEM_DAS_ETAPAS, etapaDe, statusCanonicoDaEtapa } from '../../../api/_lib/etapas.js';
+import { motivoExigido } from '../../../api/_lib/acoesDaOs.js';
 import { repairMojibake } from '../../utils/text';
 
 /**
@@ -139,8 +140,20 @@ export function EtapaModal({ ticketId, onClose }: { ticketId: string; onClose: (
   // Acima do teto o servidor recusa e a OS não encerra; a lista diz por quê.
   const avisoGrandeDemais =
     encerrando && avisarSolicitante && avisoChegaAoSolicitante && !listaCabeNoAviso(destinatarios);
+  /*
+   * ⚠️ O MOTIVO É OBRIGATÓRIO SÓ QUANDO O SERVIDOR EXIGE (F2.1d): voltar, pular, cancelar
+   * ou reabrir. A função é a MESMA da ação (`api/_lib/acoesDaOs.js`), não um espelho.
+   * Antes o modal pedia motivo sempre, e andar uma casa (o caso comum) custava uma frase
+   * que ninguém lê. Sem etapa escolhida, o rótulo diz "obrigatório" até saber o destino.
+   */
+  const motivoObrigatorio = !destino || motivoExigido(ticket.status, destino);
   const podeSalvar =
-    Boolean(destino) && motivo.trim().length > 0 && !impedimento && !salvando && !avisoSemNinguem && !avisoGrandeDemais;
+    Boolean(destino) &&
+    (!motivoObrigatorio || motivo.trim().length > 0) &&
+    !impedimento &&
+    !salvando &&
+    !avisoSemNinguem &&
+    !avisoGrandeDemais;
 
   const salvar = async () => {
     if (!podeSalvar || !destino) return;
@@ -158,7 +171,8 @@ export function EtapaModal({ ticketId, onClose }: { ticketId: string; onClose: (
       // tira do catálogo.
       const resultado = await trocarEtapa(ticket, {
         etapa: destino,
-        motivo: motivo.trim(),
+        // Opcional quando a etapa anda uma casa: vazio não vai.
+        ...(motivo.trim() ? { motivo: motivo.trim() } : {}),
         data: dataDaEtapa,
         // Só com os dois escolhidos: campo vazio o servidor recusa (`classificacao-invalida`),
         // e cancelar uma OS do Parecer não precisa de classificação.
@@ -278,11 +292,17 @@ export function EtapaModal({ ticketId, onClose }: { ticketId: string; onClose: (
         )}
 
         <label className="block">
-          <span className="mb-1 block text-sm font-medium text-roman-text-main">Por quê</span>
+          <span className="mb-1 block text-sm font-medium text-roman-text-main">
+            Por quê{' '}
+            <span className="font-normal text-roman-text-sub">
+              {motivoObrigatorio ? '(obrigatório: voltar, pular, cancelar ou reabrir)' : '(opcional: a OS anda uma casa)'}
+            </span>
+          </span>
           <textarea
             value={motivo}
             onChange={event => setMotivo(event.target.value)}
             rows={3}
+            required={motivoObrigatorio}
             placeholder="Uma linha basta — fica no histórico da OS."
             className="w-full resize-y rounded-sm border border-roman-border bg-roman-surface px-3 py-2 text-sm text-roman-text-main outline-none focus:border-roman-primary"
           />

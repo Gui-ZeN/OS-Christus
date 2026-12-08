@@ -72,6 +72,24 @@ describe('o recorte escrito no cabeçalho', () => {
     expect(r.filtros).toContain('Somente problemas de água');
     expect(r.filtros).toContain('Busca: "quadra"');
   });
+
+  it('escreve Suspensas, Sem responsável e Minhas, que antes saíam como "Sem filtros"', () => {
+    const r = descreverRecorte({ suspensas: true, semResponsavel: true, minhas: true }, { total: 207, exibidas: 3 });
+    expect(r.filtros).toContain('Somente suspensas');
+    expect(r.filtros).toContain('Somente sem responsável');
+    expect(r.filtros).toContain('Somente as minhas');
+    expect(r.filtros).not.toContain('Sem filtros');
+    // Cada um sozinho também estreita: nenhum depende do outro para aparecer.
+    for (const filtro of ['suspensas', 'semResponsavel', 'minhas']) {
+      expect(descreverRecorte({ [filtro]: true }, { total: 9, exibidas: 1 }).filtros).not.toContain('Sem filtros');
+    }
+  });
+
+  it('a ordem da Gestão nova é dita como ela é, e não como "mais recentes"', () => {
+    const r = descreverRecorte({ ordem: 'fila' }, { total: 9, exibidas: 9 });
+    expect(r.filtros).toContain('Travadas e sem andamento primeiro');
+    expect(r.filtros).not.toContain('Mais recentes primeiro');
+  });
 });
 
 describe('o arquivo, aberto', () => {

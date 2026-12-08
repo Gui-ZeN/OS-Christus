@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { Ticket } from '../../src/types';
 import { linhaDaOs, type LinhaDeOs } from '../../src/utils/linhaDaOs';
-import { ETAPAS_DA_FILA, PLACAS_DA_FILA, contarPlacas, recortarFila, type EscolhasDaFila } from '../../src/views/gestao/fila';
+import { ETAPAS_DA_FILA, PLACAS_DA_FILA, contarPlacas, filtrosDoPdf, recortarFila, type EscolhasDaFila } from '../../src/views/gestao/fila';
+import { descreverRecorte } from '../../api/_lib/listaPdf.js';
 
 /**
  * A FILA DA GESTÃO NOVA (F2.1a): placas, recortes, busca e ordem, sobre OS montadas
@@ -171,5 +172,34 @@ describe('"sem andamento" é a regra do servidor', () => {
   it('outra atenção do servidor não é "sem andamento"', () => {
     const [linha] = montar([os({ stageEnteredAt: haDias(30), operationalAttention: { kind: 'revisar-mensagem', dueAt: agora, sourceId: 'm' } })]);
     expect(linha.semAndamento).toBe(false);
+  });
+});
+
+describe('o recorte que vai escrito no PDF da lista', () => {
+  const papel = (e: EscolhasDaFila) => descreverRecorte(filtrosDoPdf(e), { total: 9, exibidas: 1 }).filtros;
+
+  it('cada placa de problema e o Minhas aparecem no papel', () => {
+    expect(papel(escolhas({ placa: 'suspensas' }))).toContain('Somente suspensas');
+    expect(papel(escolhas({ placa: 'sem-responsavel' }))).toContain('Somente sem responsável');
+    expect(papel(escolhas({ placa: 'travadas' }))).toContain('Somente travadas');
+    expect(papel(escolhas({ placa: 'agua' }))).toContain('Somente problemas de água');
+    expect(papel(escolhas({ minhas: true }))).toContain('Somente as minhas');
+    expect(papel(escolhas({ placa: 'etapa:Em orçamento', sedes: ['BN', 'PQL3'] }))).toContain('Sede: BN, PQL3 · Etapa: Em orçamento');
+    expect(papel(escolhas())).toContain('Sem filtros');
+    expect(papel(escolhas({ concluidas: true }))).toContain('Inclui encerradas');
+  });
+
+  it('Concluídas com uma placa de problema ou de etapa NÃO diz que inclui encerradas', () => {
+    // Essas placas nunca mostram encerrada; o papel não pode dizer que sim.
+    for (const placa of ['travadas', 'suspensas', 'agua', 'sem-responsavel', 'etapa:Em orçamento'] as const) {
+      expect(papel(escolhas({ placa, concluidas: true })), placa).toContain('Sem encerradas e canceladas');
+    }
+  });
+
+  it('com busca, só a busca: a placa marcada não foi aplicada e não vai ao papel', () => {
+    const texto = papel(escolhas({ busca: ' torneira ', placa: 'suspensas', minhas: true, sedes: ['BN'] }));
+    expect(texto).toContain('Busca: "torneira"');
+    expect(texto).toContain('Inclui encerradas');
+    expect(texto).not.toMatch(/suspensas|minhas|Sede:/);
   });
 });

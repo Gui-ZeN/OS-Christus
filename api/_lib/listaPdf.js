@@ -53,10 +53,23 @@ export function descreverRecorte(filtros = {}, { total = 0, exibidas = 0 } = {})
   if (filtros.busca) estreita.push(`Busca: "${String(filtros.busca).trim()}"`);
   if (filtros.travadas) estreita.push('Somente travadas');
   if (filtros.agua) estreita.push('Somente problemas de água');
+  // ⚠️ OS TRÊS ABAIXO FICAVAM DE FORA (F2.1d): a lista de suspensas saía no papel como
+  // "Sem filtros — fila completa", a afirmação falsa que este cabeçalho existe para evitar.
+  if (filtros.suspensas) estreita.push('Somente suspensas');
+  if (filtros.semResponsavel) estreita.push('Somente sem responsável');
+  // "Minhas" de quem? De quem gerou: o nome sai no topo do papel ("Gerado em … · Fulano").
+  if (filtros.minhas) estreita.push('Somente as minhas (responsável: quem gerou)');
 
+  // A Gestão nova não ordena por data: agrupa (travadas, sem andamento, o resto) e,
+  // dentro do grupo, a mais parada na etapa primeiro. "Mais recentes" ali seria falso.
+  const ordem = filtros.ordem === 'parada'
+    ? 'Mais paradas primeiro'
+    : filtros.ordem === 'fila'
+      ? 'Travadas e sem andamento primeiro, depois as mais paradas na etapa'
+      : 'Mais recentes primeiro';
   const sempre = [
     filtros.mostrarEncerradas ? 'Inclui encerradas e canceladas' : 'Sem encerradas e canceladas',
-    filtros.ordem === 'parada' ? 'Mais paradas primeiro' : 'Mais recentes primeiro',
+    ordem,
   ];
 
   return {
