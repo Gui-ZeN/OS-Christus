@@ -1,0 +1,453 @@
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { ETAPA } from '../../../api/_lib/etapas.js';
+import {
+  AbrirForaIcon,
+  AguaIcon,
+  AlertaCirculoIcon,
+  AtualizarIcon,
+  CarregandoIcon,
+  CopiarIcon,
+  FecharIcon,
+  PausaIcon,
+  PessoaIcon,
+  SetaDireitaIcon,
+} from '../../components/icons/src';
+import { acao, botaoIcone, linkBotao } from '../../components/sv/denso';
+import { Placa } from '../../components/sv/Placa';
+import { SUSPENSION_REASON_LABEL } from '../../constants/agenda';
+import { ATTENTION_KIND_LABEL, ATTENTION_KIND_WHY } from '../../constants/attentionKind';
+import { useAttachmentPreview } from '../../context/AttachmentPreviewContext';
+import { useHistoricoAnterior, usePrimeiraPaginaDoHistorico } from '../../hooks/useHistoricoDaOs';
+import { fetchDirectory, type DirectoryVendor } from '../../services/directoryApi';
+import type { Ticket } from '../../types';
+import { activeSuspension, resolvedAttentionOf } from '../../utils/agenda';
+import type { LinhaDeOs } from '../../utils/linhaDaOs';
+import { contarAcontecidos, lerMarcos } from '../../utils/marcos';
+import { bloqueioParaAvancar } from '../../utils/statusChangeGuard';
+import { repairMojibake } from '../../utils/text';
+import { TicketHistory } from '../inbox/TicketHistory';
+import { terceirosDaOs } from '../terceiros/vinculo';
+
+/**
+ * O PAINEL DA OS NA GESTÃO NOVA (F2.1b, 12/2026) — só leitura.
+ *
+ * Desenho: o `aside.painel` de `.impeccable/prototipo/gestao.html`. Nesta fatia ele
+ * LÊ a OS inteira; o compositor chega na F2.1c e as ações (trocar etapa, atribuir,
+ * "mudar" o quando anda, água, PDF) na F2.1d. Até lá elas não aparecem nem desligadas:
+ * botão cinza que não faz nada ensina a não clicar. O que ainda só a Caixa faz fica
+ * atrás do "Abrir na Caixa".
+ *
+ * ⚠️ É `section`, não `aside` como no protótipo: o `index.css` pinta de BRANCO o
+ * contorno de foco de todo botão dentro de `aside` (é a regra da barra lateral, que é
+ * escura). No painel branco o foco sumiria.
+ */
+
+const FUSO = 'America/Fortaleza';
+const DATA_E_HORA = new Intl.DateTimeFormat('pt-BR', {
+  day: '2-digit',
+  month: '2-digit',
+  year: 'numeric',
+  hour: '2-digit',
+  minute: '2-digit',
+  timeZone: FUSO,
+});
+const DIA_MES_HORA = new Intl.DateTimeFormat('pt-BR', {
+  day: '2-digit',
+  month: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+  timeZone: FUSO,
+});
+const DATA = new Intl.DateTimeFormat('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: FUSO });
+const dataEHora = (data: Date) => DATA_E_HORA.format(data).replace(',', '');
+const diaMesHora = (data: Date) => DIA_MES_HORA.format(data).replace(',', '');
+
+const plural = (n: number, um: string, varios: string) => `${n} ${n === 1 ? um : varios}`;
+/** Texto de gente e de e-mail: quebra em qualquer ponto em vez de alargar o painel. */
+const quebra = '[overflow-wrap:anywhere]';
+const semAcao = () => {};
+
+/** A linha do id com o fechar: igual com ou sem a OS na lista. */
+export function CabecalhoDoPainel({ id, onFechar, children }: { id: string; onFechar: () => void; children?: ReactNode }) {
+  return (
+    <div className="flex items-center gap-2">
+      <h2 className="font-placa text-[32px] font-extrabold leading-none tracking-[0.01em] tabular-nums">{id}</h2>
+      <span className="ml-auto inline-flex items-center gap-1">
+        {children}
+        <button type="button" onClick={onFechar} aria-label="Fechar a OS (Esc)" title="Fechar (Esc)" className={botaoIcone}>
+          <FecharIcon size={16} />
+        </button>
+      </span>
+    </div>
+  );
+}
+
+/** Etapa, responsável, água, suspensão e trava, em placas. */
+function Sinais({ linha }: { linha: LinhaDeOs }) {
+  const bloqueio = linha.travada ? bloqueioParaAvancar(linha.ticket) : null;
+  const etapa = linha.encerrada ? (
+    <Placa tom={linha.etapa === ETAPA.CONCLUIDA ? 'verde' : 'neutra'}>{linha.etapa}</Placa>
+  ) : (
+    <Placa tom={linha.semAndamento ? 'amarelo' : 'neutra'}>
+      <span title={linha.semAndamento ? 'Sem andamento' : undefined}>
+        {linha.etapa}
+        {!linha.suspensa && <span className="tabular-nums"> · {plural(linha.dias, 'dia', 'dias')}</span>}
+        {linha.semAndamento && <span className="sr-only">, sem andamento</span>}
+      </span>
+    </Placa>
+  );
+  return (
+    <div className="flex flex-wrap gap-1.5">
+      {etapa}
+      {!linha.encerrada && (
+        <Placa className={`max-w-full ${quebra}`}>
+          <PessoaIcon size={14} className="shrink-0" />
+          <span className="min-w-0">{linha.responsavel ? `Com ${linha.responsavel}` : 'Sem responsável'}</span>
+        </Placa>
+      )}
+      {linha.agua && (
+        <Placa tom="azul-contorno">
+          <AguaIcon size={14} />
+          Água
+        </Placa>
+      )}
+      {linha.suspensa && (
+        <Placa>
+          <PausaIcon size={14} />
+          Suspensa{linha.suspensaAte ? ` até ${linha.suspensaAte}` : ''}
+        </Placa>
+      )}
+      {bloqueio && (
+        <Placa tom="vermelho" className={`max-w-full ${quebra}`}>
+          <span
+            aria-hidden="true"
+            className="inline-block h-3.5 w-3.5 shrink-0 rounded-[2px] bg-[repeating-linear-gradient(-45deg,var(--sv-amarelo)_0_4px,var(--sv-zebra-escura)_4px_8px)]"
+          />
+          <span className="min-w-0">Travada · {bloqueio.motivo}</span>
+        </Placa>
+      )}
+    </div>
+  );
+}
+
+/**
+ * "Quando anda": a mesma leitura da faixa da Caixa (`NextActionStrip`) — a próxima ação
+ * escrita por alguém ganha da proposta do sistema; suspensa diz até quando. Só leitura.
+ */
+function QuandoAnda({ ticket, agora }: { ticket: Ticket; agora: Date }) {
+  const suspensao = activeSuspension(ticket, agora);
+  const resolvida = suspensao ? null : resolvedAttentionOf(ticket);
+  const vencida = Boolean(resolvida && resolvida.dueAt.getTime() < agora.getTime());
+  /*
+   * ⚠️ "ATRASADA" SÓ PARA A AÇÃO QUE ALGUÉM COMBINOU, como na Caixa. A proposta do
+   * sistema vencida não é promessa descumprida de ninguém: lá ela só ganha destaque,
+   * e aqui ganha peso no texto, sem o vermelho de alerta.
+   */
+  const atrasada = vencida && !resolvida?.proposta;
+  let texto: ReactNode;
+  if (suspensao) {
+    texto = (
+      <>
+        Suspensa por {SUSPENSION_REASON_LABEL[suspensao.reason] || 'outro motivo'} · revisar em{' '}
+        <span className="tabular-nums">{diaMesHora(suspensao.reviewAt)}</span>
+        {suspensao.note ? ` · ${suspensao.note}` : ''}
+      </>
+    );
+  } else if (resolvida?.proposta) {
+    texto = (
+      <>
+        <span className={vencida ? 'font-semibold' : undefined}>{ATTENTION_KIND_LABEL[resolvida.kind || ''] || 'Requer atenção'}</span>
+        {ATTENTION_KIND_WHY[resolvida.kind || ''] && (
+          <span className="text-sv-tinta-2"> ({ATTENTION_KIND_WHY[resolvida.kind || '']})</span>
+        )}{' '}
+        · até <span className="tabular-nums">{diaMesHora(resolvida.dueAt)}</span>
+      </>
+    );
+  } else if (resolvida) {
+    texto = (
+      <>
+        {resolvida.what} · <span className="tabular-nums">{diaMesHora(resolvida.dueAt)}</span>
+        {ticket.nextAction?.ownerName ? ` · ${ticket.nextAction.ownerName}` : ''}
+      </>
+    );
+  } else {
+    texto = <span className="text-sv-tinta-2">nada combinado</span>;
+  }
+  return (
+    <p className={`text-[14px] ${quebra}`}>
+      <b className="mr-2 text-[12px] font-semibold text-sv-tinta-2">Quando anda</b>
+      {/* Vermelho só para o atraso: é a única coisa aqui que é alerta. */}
+      {atrasada && <b className="mr-1 font-semibold text-sv-vermelho">Atrasada:</b>}
+      {texto}
+    </p>
+  );
+}
+
+type Diretorio = 'ocioso' | 'carregando' | 'falhou' | DirectoryVendor[];
+
+function Terceiros({ ticket, diretorio }: { ticket: Ticket; diretorio: Diretorio }) {
+  const ligados = Array.isArray(ticket.vendorIds) ? ticket.vendorIds.length > 0 : Boolean(ticket.assignedEmail?.trim());
+  if (!ligados) return <>nenhum</>;
+  if (diretorio === 'falhou') return <span className="text-sv-tinta-2">o cadastro de terceiros não carregou</span>;
+  if (!Array.isArray(diretorio)) return <span className="text-sv-tinta-2">carregando…</span>;
+  const achados = terceirosDaOs(ticket, diretorio);
+  const fora = Array.isArray(ticket.vendorIds) ? ticket.vendorIds.length - achados.length : 0;
+  const nomes = achados.map(t => t.name);
+  if (fora > 0) nomes.push(plural(fora, 'fora do cadastro', 'fora do cadastro'));
+  return <>{nomes.join(', ') || 'nenhum no cadastro'}</>;
+}
+
+/** O link público de acompanhamento, o mesmo que a Caixa copia. */
+async function copiarTexto(texto: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(texto);
+    return true;
+  } catch {
+    // Fora de contexto seguro (http na rede interna) a API não existe: o mesmo recurso da Caixa.
+    const campo = document.createElement('textarea');
+    campo.value = texto;
+    document.body.appendChild(campo);
+    campo.select();
+    const ok = document.execCommand('copy');
+    document.body.removeChild(campo);
+    return ok;
+  }
+}
+
+function Marcos({ ticket }: { ticket: Ticket }) {
+  const marcos = lerMarcos(ticket);
+  return (
+    <div className="px-4 pb-3">
+      <p className="text-[12px] font-semibold text-sv-tinta-2">
+        Marcos · <span className="tabular-nums">{contarAcontecidos(ticket)} de 6</span> aconteceram
+      </p>
+      <ol className="mt-1.5 grid grid-cols-3 gap-x-2 gap-y-2">
+        {marcos.map(marco => (
+          <li
+            key={marco.chave}
+            className={`min-w-0 border-t-[3px] pt-1 text-[12px] ${quebra} ${
+              marco.estado === 'com-data'
+                ? 'border-sv-tinta text-sv-tinta'
+                : marco.estado === 'sem-data'
+                  ? 'border-dashed border-sv-tinta-3 text-sv-tinta-2'
+                  : 'border-sv-regua text-sv-tinta-3'
+            }`}
+          >
+            <b className="block font-semibold">{marco.rotulo}</b>
+            {marco.data ? (
+              <span className="tabular-nums">{DATA.format(marco.data)}</span>
+            ) : marco.estado === 'sem-data' ? (
+              'sem data'
+            ) : (
+              <>
+                <span aria-hidden="true">—</span>
+                <span className="sr-only">ainda não</span>
+              </>
+            )}
+          </li>
+        ))}
+      </ol>
+    </div>
+  );
+}
+
+export interface PainelDaOsProps {
+  linha: LinhaDeOs;
+  agora: Date;
+  /** A OS saiu da lista com o painel aberto (o poll não a trouxe): mostra o último estado. */
+  sumiu: boolean;
+  /** Está na lista, mas fora do filtro marcado. */
+  foraDoFiltro: boolean;
+  onFechar: () => void;
+  onAbrirNaCaixa: (id: string) => void;
+}
+
+export function PainelDaOs({ linha, agora, sumiu, foraDoFiltro, onFechar, onAbrirNaCaixa }: PainelDaOsProps) {
+  const { ticket } = linha;
+  const { openAttachment } = useAttachmentPreview();
+  // A OS que sumiu não está mais na lista do contexto: buscar o histórico dela não teria onde gravar.
+  const viva = sumiu ? null : ticket;
+  const primeira = usePrimeiraPaginaDoHistorico(viva);
+  // As OS cujo "carregar anteriores" falhou: o aviso fica na OS que pediu, mesmo que a resposta chegue com outra aberta.
+  const [anterioresFalharam, setAnterioresFalharam] = useState<ReadonlySet<string>>(() => new Set());
+  const anteriores = useHistoricoAnterior(viva, id => setAnterioresFalharam(atual => new Set(atual).add(id)));
+  const { carregar: carregarAnteriores } = anteriores;
+  // Estável: o `TicketHistory` é memo, e uma função nova a cada render o repintaria inteiro.
+  const pedirAnteriores = useCallback(() => {
+    setAnterioresFalharam(atual => {
+      if (!atual.has(ticket.id)) return atual;
+      const sem = new Set(atual);
+      sem.delete(ticket.id);
+      return sem;
+    });
+    void carregarAnteriores();
+  }, [carregarAnteriores, ticket.id]);
+  // Um pedido de cada vez (o freio da Caixa): com o de outra OS no ar, o botão desta não faria nada.
+  const anterioresDeOutra = anteriores.ocupadoCom && anteriores.ocupadoCom !== ticket.id ? anteriores.ocupadoCom : null;
+
+  const [diretorio, setDiretorio] = useState<Diretorio>('ocioso');
+  const carregarTerceiros = useCallback(() => {
+    if (diretorio !== 'ocioso' && diretorio !== 'falhou') return;
+    setDiretorio('carregando');
+    fetchDirectory()
+      .then(d => setDiretorio(d.vendors))
+      .catch(erro => {
+        console.error('Gestão: o cadastro de terceiros não carregou.', erro);
+        setDiretorio('falhou');
+      });
+  }, [diretorio]);
+
+  const [copiadoDe, setCopiadoDe] = useState<{ id: string; ok: boolean } | null>(null);
+  const copiarLink = async () => {
+    const url = `${window.location.origin}/?tracking=${encodeURIComponent(ticket.trackingToken)}`;
+    setCopiadoDe({ id: ticket.id, ok: await copiarTexto(url) });
+  };
+  // O aviso de "copiado" é daquela OS; trocar de OS com J/K o apaga.
+  useEffect(() => {
+    setCopiadoDe(null);
+  }, [ticket.id]);
+
+  const historia = ticket.history || [];
+  const requester = repairMojibake(ticket.requester || '');
+  const meta = [linha.sede, linha.local, linha.classificacao || 'sem classificação', requester].filter(Boolean).join(' · ');
+
+  return (
+    <>
+      <div className="grid gap-2 border-b border-sv-regua px-4 pb-3 pt-3.5">
+        <CabecalhoDoPainel id={ticket.id} onFechar={onFechar}>
+          {/* ⚠️ OS que sumiu da lista não vai para a Caixa: lá ela não existe, e o contexto cai
+              na primeira OS da lista. A pessoa agiria na OS errada achando que era esta (auditor). */}
+          {!sumiu && (
+            <button type="button" className={`${linkBotao} mr-1 gap-1 text-[13px]`} onClick={() => onAbrirNaCaixa(ticket.id)}>
+              <AbrirForaIcon size={14} />
+              Abrir na Caixa
+            </button>
+          )}
+        </CabecalhoDoPainel>
+        <p className={`text-[16px] font-semibold leading-snug ${quebra}`}>{repairMojibake(ticket.subject)}</p>
+        <p className={`text-[13px] text-sv-tinta-2 ${quebra}`}>{meta}</p>
+        <Sinais linha={linha} />
+        {!linha.encerrada && <QuandoAnda ticket={ticket} agora={agora} />}
+      </div>
+
+      {(sumiu || foraDoFiltro) && (
+        <p role="status" className="flex items-start gap-2 border-b border-sv-regua bg-sv-chao px-4 py-2 text-[13px] text-sv-tinta-2">
+          <AlertaCirculoIcon size={14} className="mt-0.5 shrink-0" />
+          {sumiu
+            ? 'Esta OS saiu da sua lista: foi apagada ou deixou o seu território. O que aparece aqui é o último estado que chegou, e ela não abre na Caixa.'
+            : 'Ela está fora do filtro atual da lista.'}
+        </p>
+      )}
+
+      <details
+        className="group border-b border-sv-regua"
+        onToggle={event => {
+          if (event.currentTarget.open) carregarTerceiros();
+        }}
+      >
+        <summary className="flex min-h-9 cursor-pointer list-none items-center gap-2 px-4 py-2 text-[13px] font-semibold text-sv-tinta-2 hover:text-sv-tinta focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-sv-azul [&::-webkit-details-marker]:hidden">
+          <SetaDireitaIcon size={14} className="shrink-0 group-open:rotate-90" />
+          Detalhe da OS
+        </summary>
+        <dl className={`grid grid-cols-[112px_minmax(0,1fr)] gap-x-2.5 gap-y-1 px-4 pb-3 text-[13px] ${quebra}`}>
+          <dt className="text-sv-tinta-2">Aberta em</dt>
+          <dd className="tabular-nums">{dataEHora(ticket.time)}</dd>
+          <dt className="text-sv-tinta-2">Quem abriu</dt>
+          <dd>{requester || '—'}</dd>
+          <dt className="text-sv-tinta-2">E-mail</dt>
+          <dd>{ticket.requesterEmail || 'não informado'}</dd>
+          <dt className="text-sv-tinta-2">Em cópia (CC)</dt>
+          <dd>{Array.isArray(ticket.requesterCcEmails) && ticket.requesterCcEmails.length > 0 ? ticket.requesterCcEmails.join(', ') : 'ninguém'}</dd>
+          <dt className="text-sv-tinta-2">Local</dt>
+          <dd>{linha.local || '—'}</dd>
+          <dt className="text-sv-tinta-2">Classificação</dt>
+          <dd>{linha.classificacao || 'sem classificação'}</dd>
+          <dt className="text-sv-tinta-2">Equipe</dt>
+          <dd>{ticket.assignedTeam || 'sem equipe'}</dd>
+          <dt className="text-sv-tinta-2">Urgência</dt>
+          <dd>{ticket.priority || 'não definida'}</dd>
+          <dt className="text-sv-tinta-2">Terceiros</dt>
+          <dd>
+            <Terceiros ticket={ticket} diretorio={diretorio} />
+            {diretorio === 'falhou' && (
+              <>
+                {' · '}
+                <button type="button" className={linkBotao} onClick={carregarTerceiros}>
+                  tentar de novo
+                </button>
+              </>
+            )}
+          </dd>
+          <dt className="text-sv-tinta-2">Acompanhamento</dt>
+          <dd>
+            {ticket.trackingToken ? (
+              <span className="inline-flex flex-wrap items-center gap-x-2">
+                <button type="button" className={`${linkBotao} gap-1`} onClick={() => void copiarLink()}>
+                  <CopiarIcon size={14} />
+                  copiar link
+                </button>
+                <span aria-live="polite" className="text-sv-tinta-2">
+                  {copiadoDe?.id === ticket.id && (copiadoDe.ok ? 'copiado' : 'não deu para copiar')}
+                </span>
+              </span>
+            ) : (
+              'sem link'
+            )}
+          </dd>
+        </dl>
+        <Marcos ticket={ticket} />
+      </details>
+
+      <section aria-label="Linha do tempo" className="px-4 pb-4 pt-3">
+        <h3 className="mb-2 text-[13px] font-semibold text-sv-tinta-2">Linha do tempo</h3>
+        {/* Sempre montado (vazio quando não há o que dizer): região viva que nasce junto com o texto não é lida. */}
+        <div aria-live="polite" className="[&>*]:mb-2">
+          {primeira.carregando ? (
+            <p className="inline-flex items-center gap-2 text-[13px] text-sv-tinta-2">
+              <CarregandoIcon size={14} className="animate-spin motion-reduce:animate-none" />
+              Carregando o histórico completo…
+            </p>
+          ) : primeira.falhou ? (
+            <div className="grid justify-items-start gap-1.5 text-[13px]">
+              <p className="inline-flex items-start gap-2 text-sv-tinta">
+                <AlertaCirculoIcon size={14} className="mt-0.5 shrink-0 text-sv-vermelho" />
+                {historia.length > 0
+                  ? `O histórico completo não carregou. Abaixo, ${plural(historia.length, 'registro recente que veio', 'registros recentes que vieram')} com a lista.`
+                  : 'O histórico desta OS não carregou.'}
+              </p>
+              <button type="button" className={acao} onClick={primeira.tentarDeNovo}>
+                <AtualizarIcon size={16} />
+                Tentar de novo
+              </button>
+            </div>
+          ) : anterioresFalharam.has(ticket.id) ? (
+            <p className="text-[13px] text-sv-tinta">As mensagens anteriores não carregaram. Tente de novo pelo botão abaixo.</p>
+          ) : anterioresDeOutra && anteriores.temAnteriores ? (
+            <p className="text-[13px] text-sv-tinta-2">
+              As mensagens anteriores da {anterioresDeOutra} ainda estão chegando; depois, dá para pedir as desta.
+            </p>
+          ) : null}
+        </div>
+        {historia.length > 0 ? (
+          // ⚠️ `anywhere` em tudo: o corpo do e-mail usa `break-words`, que não encolhe a
+          // largura mínima, e um link comprido alargava o painel para fora da tela.
+          <div className="[&_*]:[overflow-wrap:anywhere]">
+            <TicketHistory
+              ticketId={ticket.id}
+              history={historia}
+              canManageStatus={false}
+              isSending={false}
+              hasOlderHistory={anteriores.temAnteriores}
+              isLoadingOlderHistory={anteriores.carregando}
+              onLoadOlderHistory={anterioresDeOutra ? undefined : pedirAnteriores}
+              onUpdateItemTime={semAcao}
+              onOpenAttachment={openAttachment}
+            />
+          </div>
+        ) : (
+          !primeira.carregando && !primeira.falhou && <p className="text-[13px] text-sv-tinta-2">Nada registrado nesta OS ainda.</p>
+        )}
+      </section>
+    </>
+  );
+}

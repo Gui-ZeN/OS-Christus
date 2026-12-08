@@ -30,9 +30,10 @@ import { CatalogMacroService, CatalogRegion, CatalogServiceItem, CatalogSite, fe
 import { DirectoryTeam, DirectoryUser, DirectoryVendor, fetchDirectory, upsertVendor } from '../services/directoryApi';
 import { fetchSettings, saveSettings } from '../services/settingsApi';
 import { uploadMessageAttachment } from '../services/ticketStorage';
-import { deleteTicketInApi, fetchTicketHistoryPage } from '../services/ticketsApi';
+import { deleteTicketInApi } from '../services/ticketsApi';
 import { getAuthenticatedActorHeaders } from '../services/actorHeaders';
 import { useTrocaDeEtapa } from '../hooks/useTrocaDeEtapa';
+import { useHistoricoAnterior } from '../hooks/useHistoricoDaOs';
 import { textoPassaDoTeto, useEscrever } from '../hooks/useEscrever';
 import { AvisoDoTetoDoCampo, EVENTO_TEXTO_TROCADO } from '../components/ui/AvisoDoTeto';
 import { formatDateTimeSafe } from '../utils/date';
@@ -126,7 +127,6 @@ export function InboxView() {
     ticketsLoading,
     refreshTickets,
     updateTicket,
-    mergeTicketHistoryPage,
     addTicket,
     currentUser,
   } = useApp();
@@ -1483,28 +1483,15 @@ export function InboxView() {
   const [showCancelTicketModal, setShowCancelTicketModal] = useState(false);
   const [showReopenTicketModal, setShowReopenTicketModal] = useState(false);
   const [isDeletingTicket, setIsDeletingTicket] = useState(false);
-  const [historyLoadingTicketId, setHistoryLoadingTicketId] = useState<string | null>(null);
   // Chaves de idempotência dos comandos financeiros, por escopo (mesmo padrão da
   // FinanceView): retry após falha reusa a chave, então o servidor faz replay em
   // vez de criar um segundo lançamento.
 
   const { toast, showToast } = useToast();
 
-  const handleLoadOlderHistory = useCallback(async () => {
-    const cursor = activeTicket.historyPagination?.nextCursor;
-    if (!activeTicket.id || !cursor || historyLoadingTicketId) return;
-
-    setHistoryLoadingTicketId(activeTicket.id);
-    try {
-      const page = await fetchTicketHistoryPage(activeTicket.id, { cursor, limit: 50 });
-      mergeTicketHistoryPage(activeTicket.id, page.history, page.nextCursor);
-    } catch (error) {
-      console.error('[InboxView] Failed to load older ticket history', activeTicket.id, error);
-      showToast('Não foi possível carregar mensagens anteriores. Tente novamente.', 3000);
-    } finally {
-      setHistoryLoadingTicketId(null);
-    }
-  }, [activeTicket, historyLoadingTicketId, mergeTicketHistoryPage, showToast]);
+  const historicoAnterior = useHistoricoAnterior(activeTicket, () =>
+    showToast('Não foi possível carregar mensagens anteriores. Tente novamente.', 3000)
+  );
 
   const handleUpdateHistoryItemTime = useCallback((originalIndex: number, value: string) => {
     if (!canManageStatus || isSending) return;
@@ -2450,9 +2437,9 @@ export function InboxView() {
                 history={activeTicket.history}
                 canManageStatus={canManageStatus}
                 isSending={isSending}
-                hasOlderHistory={Boolean(activeTicket.historyPagination?.nextCursor)}
-                isLoadingOlderHistory={historyLoadingTicketId === activeTicket.id}
-                onLoadOlderHistory={handleLoadOlderHistory}
+                hasOlderHistory={historicoAnterior.temAnteriores}
+                isLoadingOlderHistory={historicoAnterior.carregando}
+                onLoadOlderHistory={historicoAnterior.carregar}
                 onUpdateItemTime={handleUpdateHistoryItemTime}
                 onOpenAttachment={openAttachment}
               />

@@ -1,4 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
+import { getApps, initializeApp } from 'firebase-admin/app';
+import { getFirestore } from 'firebase-admin/firestore';
 import { loginWithPassword } from './e2e/login';
 
 /**
@@ -270,6 +272,175 @@ test('o cabeçalho da Caixa cabe no tablet com qualquer OS aberta', async ({ pag
 
   expect(estouros, `cabeçalho fora da borda no tablet com: ${estouros.join(' | ')}`).toEqual([]);
 });
+
+/**
+ * ⚠️ TEXTO CORTADO NÃO É ELEMENTO FORA DA BORDA. O painel da Gestão corta a horizontal
+ * (`overflow-x-hidden`) e as colunas do detalhe são `minmax(0,1fr)`: a CAIXA do `dd`
+ * cabe, e um e-mail de 140 letras sem espaço passa por cima dela e some no corte. A
+ * medida por elemento ficava verde com 1100px de texto inalcançável (auditor, F2.1b).
+ * Aqui mede-se o TEXTO, pelos retângulos de um `Range`, contra a borda do painel.
+ *
+ * Fica de fora o que se corta de propósito, com reticências (`text-overflow: ellipsis`):
+ * ali o corte é o desenho, e o título leva o texto inteiro.
+ */
+async function medirTextoNoPainel(page: Page, id: string) {
+  return page.evaluate(id => {
+    const painel = document.querySelector(`section[aria-label="OS ${id}"]`);
+    if (!painel) return { sobra: -1, culpado: 'painel não achado' };
+    const borda = painel.getBoundingClientRect().right;
+    const reticencias = (el: Element) => {
+      for (let p: Element | null = el; p && p !== painel; p = p.parentElement) {
+        if (getComputedStyle(p).textOverflow === 'ellipsis') return true;
+      }
+      return false;
+    };
+    let pior = { sobra: 0, culpado: '' };
+    const andador = document.createTreeWalker(painel, NodeFilter.SHOW_TEXT);
+    for (let no = andador.nextNode(); no; no = andador.nextNode()) {
+      const pai = no.parentElement;
+      if (!pai || !no.textContent?.trim()) continue;
+      if (pai.closest('[aria-hidden="true"], .sr-only')) continue;
+      const detalhe = pai.closest('details');
+      if (detalhe && !detalhe.open && !pai.closest('summary')) continue;
+      if (reticencias(pai)) continue;
+      const faixa = document.createRange();
+      faixa.selectNodeContents(no);
+      for (const r of Array.from(faixa.getClientRects())) {
+        const sobra = Math.round(r.right - borda);
+        if (sobra > 2 && sobra > pior.sobra) pior = { sobra, culpado: `${pai.tagName.toLowerCase()} "${no.textContent.slice(0, 30)}"` };
+      }
+    }
+    return pior;
+  }, id);
+}
+
+/**
+ * A GESTÃO NOVA COM O PAINEL DA OS ABERTO (F2.1b). A varredura acima mede a tela sem
+ * OS escolhida; o painel tira de 360 a 460px da lista e traz texto de gente (assunto,
+ * e-mail, nome do responsável, corpo de e-mail). Mede nas larguras do escritório, com o
+ * detalhe aberto, percorrendo as primeiras OS: o conteúdo é dado, não layout.
+ */
+test('a Gestão nova com o painel aberto cabe no notebook e no 1024', async ({ page }) => {
+  test.setTimeout(180000);
+  await loginWithPassword(page, loginEmail, loginPassword);
+  await page.getByTitle('Gestão (nova)', { exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Gestão', exact: true })).toBeVisible();
+  const linhas = page.locator('table tbody tr[data-os]');
+  await expect.poll(() => linhas.count()).toBeGreaterThan(0);
+
+  const estouros: string[] = [];
+  for (const largura of [1366, 1280, 1024]) {
+    await page.setViewportSize({ width: largura, height: 768 });
+    const total = Math.min(await linhas.count(), 6);
+    for (let i = 0; i < total; i++) {
+      const id = (await linhas.nth(i).getAttribute('data-os'))!;
+      await linhas.nth(i).getByRole('button').first().click();
+      const painel = page.getByRole('region', { name: `OS ${id}` });
+      await expect(painel).toBeVisible();
+      const detalhe = painel.locator('details');
+      if (!(await detalhe.evaluate(d => (d as HTMLDetailsElement).open))) await painel.getByText('Detalhe da OS').click();
+      await aguardarAnimacoes(page);
+      const { sobra, culpado } = await medirEstouro(page);
+      if (sobra > 0) estouros.push(`${largura}px ${id} (+${sobra}px, ${culpado})`);
+      const texto = await medirTextoNoPainel(page, id);
+      if (texto.sobra !== 0) estouros.push(`${largura}px ${id} texto (+${texto.sobra}px, ${texto.culpado})`);
+    }
+  }
+  expect(estouros, `painel da Gestão fora da borda: ${estouros.join(' | ')}`).toEqual([]);
+});
+
+/**
+ * DADO HOSTIL: texto de gente sem espaço, de 100 a 260 caracteres, em todo campo que o
+ * painel mostra (assunto, e-mail, CC, nome, local, equipe, classificação, responsável,
+ * "quando anda") e um corpo de e-mail com URL comprida. Os dados do seed são curtos e
+ * não provariam nada. Nos dois temas: a largura não depende da cor, mas a fonte carregada
+ * e o tema são o que a pessoa vê.
+ */
+const HOSTIL = 'OS-99535';
+const W = (n: number) => 'W'.repeat(n);
+
+function db() {
+  if (!process.env.FIRESTORE_EMULATOR_HOST) {
+    throw new Error('FIRESTORE_EMULATOR_HOST é obrigatório: o teste semeia a OS de texto hostil.');
+  }
+  const nome = 'serv3-e2e-largura';
+  const app = getApps().find(a => a.name === nome) || initializeApp({ projectId: process.env.GCLOUD_PROJECT || 'os-christus' }, nome);
+  return getFirestore(app);
+}
+
+async function semearHostil() {
+  const agora = Date.now();
+  const email = 'w'.repeat(120) + '@unichristus.edu.br';
+  const url = 'https://exemplo.unichristus.edu.br/' + 'a'.repeat(260);
+  const ref = db().collection('tickets').doc(HOSTIL);
+  await db().recursiveDelete(ref);
+  await ref.set({
+    id: HOSTIL,
+    trackingToken: 'trk_os99535',
+    subject: 'Assunto' + W(220),
+    requester: 'Maria' + W(120),
+    requesterEmail: email,
+    requesterCcEmails: [email, 'cc' + email, 'outro' + email],
+    type: 'Manutenção Predial Estrutural',
+    regionId: 'universidade',
+    region: 'Universidade',
+    siteId: 'pql3',
+    sede: 'PQL3',
+    sector: 'Setor' + W(100),
+    location: 'Sala' + W(100),
+    priority: 'Alta',
+    assignedTeam: 'Equipe' + W(100),
+    macroServiceName: 'Macro' + W(80),
+    serviceCatalogName: 'Servico' + W(80),
+    waterIssue: true,
+    status: 'Aguardando Orçamento',
+    time: new Date(agora),
+    createdAt: new Date(agora),
+    updatedAt: new Date(agora),
+    stageEnteredAt: new Date(agora - 4000 * 86_400_000),
+    responsible: { name: 'Responsavel' + W(100), email: 'resp' + 'w'.repeat(80) + '@unichristus.edu.br' },
+    nextAction: { what: 'Ligar' + W(150), dueAt: new Date(agora - 86_400_000), ownerName: 'Dono' + W(80), ownerEmail: 'dono@test.local' },
+    history: Array.from({ length: 4 }, (_, i) => ({
+      id: `h-hostil-${i}`,
+      type: i === 1 ? 'internal' : 'customer',
+      visibility: i === 1 ? 'internal' : 'public',
+      sender: 'Remetente' + W(90),
+      time: new Date(agora - (5 - i) * 3_600_000),
+      text: `Veja ${url} e ${W(200)}`,
+    })),
+  });
+}
+
+for (const tema of ['official', 'dark']) {
+  test(`o painel da Gestão com texto hostil cabe, tema ${tema}`, async ({ page }) => {
+    test.setTimeout(120000);
+    await semearHostil();
+    try {
+      await page.addInitScript(t => window.localStorage.setItem('serv3-theme', t), tema);
+      await loginWithPassword(page, loginEmail, loginPassword);
+      await page.goto(`/?view=gestao&os=${HOSTIL}`);
+      const painel = page.getByRole('region', { name: `OS ${HOSTIL}` });
+      await expect(painel.getByText('Quando anda')).toBeVisible({ timeout: 20000 });
+      expect(await page.evaluate(() => document.documentElement.getAttribute('data-theme'))).toBe(tema);
+
+      const estouros: string[] = [];
+      for (const largura of [1366, 1280, 1024]) {
+        await page.setViewportSize({ width: largura, height: 768 });
+        if (!(await painel.locator('details').evaluate(d => (d as HTMLDetailsElement).open))) {
+          await painel.getByText('Detalhe da OS').click();
+        }
+        await aguardarAnimacoes(page);
+        const elemento = await medirEstouro(page);
+        if (elemento.sobra > 0) estouros.push(`${largura}px elemento (+${elemento.sobra}px, ${elemento.culpado})`);
+        const texto = await medirTextoNoPainel(page, HOSTIL);
+        if (texto.sobra !== 0) estouros.push(`${largura}px texto (+${texto.sobra}px, ${texto.culpado})`);
+      }
+      expect(estouros, `texto hostil fora do painel: ${estouros.join(' | ')}`).toEqual([]);
+    } finally {
+      await db().recursiveDelete(db().collection('tickets').doc(HOSTIL));
+    }
+  });
+}
 
 test('a porta pública cabe no celular', async ({ page }) => {
   // O formulário público é usado do celular, em pé, por quem está olhando o

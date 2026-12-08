@@ -22,6 +22,7 @@ import { isPendingUpdateStillProtecting } from '../utils/pendingTicketUpdates';
 import { mensagemDeErro } from '../utils/errorMessage';
 import { UserFacingError } from '../utils/errorMessage';
 import { ApiError } from '../services/apiClient';
+import { precisaDaPrimeiraPagina } from '../hooks/gatilhoDoHistorico';
 interface TicketUpdateOptions {
   sendEmailUpdate?: boolean;
   /** Edição pontual do horário de UMA entrada de histórico já existente
@@ -660,14 +661,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }));
   };
 
+  // Só a Caixa: a Gestão busca pela OS que ELA mostra (`hooks/useHistoricoDaOs`), não pela ativa.
   useEffect(() => {
     if (currentView !== 'inbox' || !activeTicketId) return;
     const ticket = allTickets.find(item => item.id === activeTicketId);
-    if (
-      !ticket?.historySubcollectionReady ||
-      ticket.historyPagination ||
-      historyPageRequestsRef.current.has(activeTicketId)
-    ) {
+    if (!precisaDaPrimeiraPagina(ticket) || historyPageRequestsRef.current.has(activeTicketId)) {
       return;
     }
 

@@ -3,6 +3,36 @@
 Registro consolidado das mudanças. O histórico granular (com o "porquê") está
 nas mensagens de commit; este arquivo agrupa por tema para leitura rápida.
 
+## 2026-12-08 (Gestão nova, F2.1b: o painel da OS, só leitura)
+
+- **Selecionar uma OS na Gestão nova abre o painel à direita** (`src/views/gestao/PainelDaOs.tsx`):
+  cabeçalho (número, assunto, sede · local · classificação · solicitante), placas (etapa ·
+  dias, responsável, Água, Suspensa até, Travada com o motivo), "Quando anda" só para ler
+  (mesma precedência da Caixa), "Detalhe da OS" recolhido (abertura, e-mail, **em cópia (CC)**,
+  local, classificação, equipe, urgência, terceiros, marcos reais, copiar link) e a linha do
+  tempo completa. Nenhum botão de ação: compositor e ações vêm nas F2.1c/d.
+- Decisões do dono (08/12): "Abrir na Caixa" fica no cabeçalho, sempre à vista (some quando
+  a OS saiu da lista, para não abrir outra no lugar); CCs no detalhe; a linha do tempo
+  ganha o visual novo junto com o compositor (F2.1c) — por ora é o `TicketHistory` da Caixa.
+- Histórico inteiro na Gestão por um gatilho próprio (`gatilhoDoHistorico.ts`,
+  `useHistoricoDaOs.ts`): espera 300 ms, então andar com J/K não pede uma página por OS, e
+  NÃO usa o `activeTicketId` do contexto (que cai sozinho em `tickets[0]`). O "carregar
+  anteriores" passou a ser o mesmo nas duas telas; a Caixa não muda de comportamento.
+- Defeitos achados pelo auditor e consertados antes do commit: a falha de "carregar
+  anteriores" aparecia na OS errada; "Abrir na Caixa" de uma OS que saiu da lista abria
+  outra; J a partir de uma OS que saiu pulava a 1ª linha.
+- O `largura-da-tela` passou a medir também TEXTO cortado (por `Range`), com uma OS de
+  textos enormes semeada no teste: antes, texto escondido dentro de uma coluna fixa passava
+  verde.
+- Revisões: seguranca LIBERA COM RESSALVAS (anteriores, no servidor: falta teste do 403 do
+  Gestor em `?historyTicketId=` fora do território, e a rota responde 404 × 403 e revela
+  quais números de OS existem); auditor APROVADO COM RESSALVAS (2 rodadas; os 5 mutantes
+  plantados ficaram vermelhos). Ressalva aberta: o teste de J rápido depende de tempo e pode
+  falhar com a máquina carregada. O flaky da Caixa (`inbox-stage-change:129`) foi medido:
+  40/40 na versão anterior e 20/20 nesta com a máquina livre — não é desta mudança.
+- Verificação: vitest 1975; integração 1478/0; E2E 79 + 1 flaky (o da Caixa, acima);
+  `gestao-nova` + `largura-da-tela` 24/24.
+
 ## 2026-12-07 (Gestão nova, F2.1a: a lista)
 
 - **"Gestão (nova)" no menu**, ao lado da antiga (estrangulamento), só para Admin e Gestor.

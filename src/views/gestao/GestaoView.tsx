@@ -7,7 +7,6 @@ import {
   AvisoIcon,
   BuscarIcon,
   CarregandoIcon,
-  FecharIcon,
   LocalIcon,
   OkCirculoIcon,
   PausaIcon,
@@ -17,7 +16,6 @@ import {
 } from '../../components/icons/src';
 import {
   acao,
-  botaoIcone,
   linkBotao,
   numeroDaPlaca,
   placaFiltro,
@@ -33,14 +31,15 @@ import { fetchCatalog, type CatalogSite } from '../../services/catalogApi';
 import { linhaDaOs, type LinhaDeOs } from '../../utils/linhaDaOs';
 import { repairMojibake } from '../../utils/text';
 import { ETAPAS_DA_FILA, PLACAS_DA_FILA, contarPlacas, recortarFila, type PlacaDaFila } from './fila';
+import { CabecalhoDoPainel, PainelDaOs } from './PainelDaOs';
 
 /**
  * GESTÃO (NOVA) — a lista de OS na Sinalização de Obra (F2.1a, 12/2026).
  *
  * Desenho: `.impeccable/prototipo/gestao.html`, aprovado pelo dono. Nasce AO LADO da
- * Gestão antiga (`OsBoardView`), que continua no menu até esta cobrir tudo. Nesta
- * fatia é só a lista: selecionar uma OS grava `?os=` e acende a linha; o painel da
- * OS, o compositor e as ações vêm nas fatias seguintes. Nada aqui grava no servidor.
+ * Gestão antiga (`OsBoardView`), que continua no menu até esta cobrir tudo. Selecionar
+ * uma OS grava `?os=`, acende a linha e abre o painel de leitura (`PainelDaOs`, F2.1b);
+ * o compositor e as ações vêm nas fatias seguintes. Nada aqui grava no servidor.
  */
 
 const plural = (n: number, um: string, varios: string) => `${n} ${n === 1 ? um : varios}`;
@@ -200,9 +199,26 @@ export function GestaoView() {
     return [...new Set([...todas.map(l => l.sede), ...doCadastro].filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
   }, [todas, sites, sedesDoEscopo, currentUser?.role]);
 
-  const indiceDoFoco = Math.max(0, linhas.findIndex(l => l.ticket.id === foco));
+  /*
+   * ⚠️ FOCO NUMA OS QUE NÃO ESTÁ NA LISTA (sumiu no poll, ou o filtro a tirou): nenhuma
+   * linha fica destacada, o J vai para a primeira e o K para a última. Antes a posição
+   * caía em 0 e o J somava 1: pulava a primeira linha (auditor, F2.1b). Sem nada
+   * escolhido ainda (`foco` vazio), a primeira linha continua sendo o ponto de partida.
+   */
+  const posicaoDoFoco = linhas.findIndex(l => l.ticket.id === foco);
+  const focoForaDaLista = Boolean(foco) && posicaoDoFoco === -1;
+  const indiceDoFoco = focoForaDaLista ? -1 : Math.max(0, posicaoDoFoco);
   const aberta = selecionada ? todas.find(l => l.ticket.id === selecionada) || null : null;
   const naLista = Boolean(selecionada && linhas.some(l => l.ticket.id === selecionada));
+  /*
+   * ⚠️ A OS QUE SOME DA LISTA COM O PAINEL ABERTO (o poll não a trouxe: apagada, ou saiu
+   * do território) continua no painel com o último estado que chegou, e um aviso. Sem
+   * isto o painel virava "não existe" no meio da leitura, sem dizer o que aconteceu.
+   */
+  const [ultimaVista, setUltimaVista] = useState<LinhaDeOs | null>(null);
+  if (aberta && aberta !== ultimaVista) setUltimaVista(aberta);
+  // Com a lista carregando ou falhando, sumir não quer dizer nada: valem os avisos da lista.
+  const mostrada = aberta || (!bloqueado && ultimaVista?.ticket.id === selecionada ? ultimaVista : null);
 
   // ── Ações ────────────────────────────────────────────────────────────────────
   const rolarAte = (id: string) =>
@@ -277,12 +293,19 @@ export function GestaoView() {
       if (selecionada) fechar();
     },
     onMover: passo => {
-      const proxima = linhas[Math.min(Math.max(indiceDoFoco + passo, 0), linhas.length - 1)].ticket.id;
+      const alvo = focoForaDaLista
+        ? passo === 1
+          ? 0
+          : linhas.length - 1
+        : Math.min(Math.max(indiceDoFoco + passo, 0), linhas.length - 1);
+      const proxima = linhas[alvo].ticket.id;
       setFoco(proxima);
       if (selecionada) selecionar(proxima);
       focarLinha(proxima);
     },
-    onAbrir: () => selecionar(linhas[indiceDoFoco].ticket.id),
+    onAbrir: () => {
+      if (indiceDoFoco >= 0) selecionar(linhas[indiceDoFoco].ticket.id);
+    },
   });
 
   // O menu de sedes fecha ao clicar fora dele.
@@ -621,45 +644,40 @@ export function GestaoView() {
             largura e o resto fica alcançável pela rolagem, em vez de perdido. */}
         <div className="@container min-h-0 overflow-auto">{corpoDaLista()}</div>
         {selecionada && (
-          <section aria-label={`OS ${selecionada}`} className="flex min-h-0 flex-col border-l-2 border-sv-regua-forte bg-sv-placa">
-            <div className="grid gap-1 border-b border-sv-regua px-4 pb-3 pt-3.5">
-              <div className="flex items-center gap-2">
-                <h2 className="font-placa text-[32px] font-extrabold leading-none tracking-[0.01em] tabular-nums">{selecionada}</h2>
-                <button type="button" onClick={fechar} aria-label="Fechar a OS (Esc)" title="Fechar (Esc)" className={`${botaoIcone} ml-auto`}>
-                  <FecharIcon size={16} />
-                </button>
-              </div>
-              {aberta && (
-                <>
-                  <p className="text-[16px] font-semibold">{repairMojibake(aberta.ticket.subject)}</p>
-                  <p className="text-[13px] text-sv-tinta-2">
-                    {[aberta.sede, aberta.local, aberta.classificacao || 'sem classificação', repairMojibake(aberta.ticket.requester || '')]
-                      .filter(Boolean)
-                      .join(' · ')}
-                  </p>
-                </>
-              )}
-            </div>
-            <div className="grid justify-items-start gap-2 px-4 py-3 text-[14px] text-sv-tinta-2">
-              {aberta ? (
-                <>
-                  {!naLista && <p>Ela está fora do filtro atual da lista.</p>}
-                  <p>O painel da OS chega na próxima entrega. Por enquanto, a conversa, a etapa e as ações ficam na Caixa de Entrada.</p>
-                  <button type="button" className={linkBotao} onClick={() => abrirNaCaixa(aberta.ticket.id)}>
-                    Abrir na Caixa
-                  </button>
-                </>
-              ) : osCarregando ? (
-                <p role="status">Carregando as OS…</p>
-              ) : osFalharam ? (
-                // ⚠️ Sem a lista, não dá para dizer que a OS não existe: ela só não chegou.
-                <p>As OS não carregaram, então ainda não dá para mostrar a {selecionada}. Tente de novo pela lista.</p>
-              ) : (
-                <p>
-                  A {selecionada} não está entre as OS que você vê: ou não existe, ou é de fora do seu território.
-                </p>
-              )}
-            </div>
+          // A rolagem é do painel inteiro, cabeçalho junto (como no protótipo); de lado, nunca.
+          <section
+            role="region"
+            aria-label={`OS ${selecionada}`}
+            className="min-h-0 overflow-y-auto overflow-x-hidden border-l-2 border-sv-regua-forte bg-sv-placa"
+          >
+            {mostrada ? (
+              <PainelDaOs
+                linha={mostrada}
+                agora={agora}
+                sumiu={!aberta}
+                foraDoFiltro={Boolean(aberta) && !naLista}
+                onFechar={fechar}
+                onAbrirNaCaixa={abrirNaCaixa}
+              />
+            ) : (
+              <>
+                <div className="border-b border-sv-regua px-4 pb-3 pt-3.5">
+                  <CabecalhoDoPainel id={selecionada} onFechar={fechar} />
+                </div>
+                <div className="grid justify-items-start gap-2 px-4 py-3 text-[14px] text-sv-tinta-2">
+                  {osCarregando ? (
+                    <p role="status">Carregando as OS…</p>
+                  ) : osFalharam ? (
+                    // ⚠️ Sem a lista, não dá para dizer que a OS não existe: ela só não chegou.
+                    <p>As OS não carregaram, então ainda não dá para mostrar a {selecionada}. Tente de novo pela lista.</p>
+                  ) : (
+                    <p>
+                      A {selecionada} não está entre as OS que você vê: ou não existe, ou é de fora do seu território.
+                    </p>
+                  )}
+                </div>
+              </>
+            )}
           </section>
         )}
       </div>
