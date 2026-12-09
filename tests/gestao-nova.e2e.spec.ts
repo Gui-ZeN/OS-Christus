@@ -988,6 +988,35 @@ test.describe('Gestão (nova): as ações do painel', () => {
     expect((await lerOs(ETAPA_OS)).status).toBe('Aguardando Orçamento');
   });
 
+  test('atalhos 1–6: o número é a etapa; no campo o dígito é texto; a etapa atual não faz nada', async ({ page }) => {
+    const acoes = acoesPedidas(page);
+    await entrarPeloLink(page, `/?view=gestao&os=${ETAPA_OS}`, adminEmail);
+    await expect(painelDe(page, ETAPA_OS).getByText('E2E Gestão: troca de etapa')).toBeVisible({ timeout: 20000 });
+    await botaoDaAcao(page, ETAPA_OS, 'Trocar etapa').click();
+    const dialogo = page.getByRole('dialog', { name: 'Trocar etapa' });
+    await expect(dialogo.getByRole('button', { name: /^Avançar · Contratação$/ })).toHaveAttribute('aria-keyshortcuts', '4');
+
+    // Em orçamento é a etapa atual: o 3 não está oferecido. O 1 volta e abre o motivo.
+    await page.keyboard.press('3');
+    await expect(dialogo.getByPlaceholder('Uma linha basta')).toHaveCount(0);
+    await page.keyboard.press('1');
+    const motivo = dialogo.getByPlaceholder('Uma linha basta');
+    await expect(motivo).toBeFocused();
+    await page.keyboard.press('2');
+    await expect(motivo).toHaveValue('2');
+    await expect(dialogo.getByRole('button', { name: /^Nova OS/ })).toHaveAttribute('aria-pressed', 'true');
+    expect(acoes).toHaveLength(0);
+
+    // Pular adiante pelo número grava no clique, como o botão.
+    await dialogo.getByRole('button', { name: /^Nova OS/ }).focus();
+    await page.keyboard.press('5');
+    await expect(dialogo).toHaveCount(0);
+    await expect.poll(async () => (await lerOs(ETAPA_OS)).status, { timeout: 15000 }).toBe('Aguardando Execução');
+    expect(acoes).toHaveLength(1);
+    expect(acoes[0].dados).toMatchObject({ etapa: 'Aguardando Execução', de: 'Em orçamento' });
+    expect(acoes[0].dados).not.toHaveProperty('motivo');
+  });
+
   test('pular adiante grava no clique, sem motivo; voltar exige o motivo e o grava', async ({ page }) => {
     const acoes = acoesPedidas(page);
     await entrarPeloLink(page, `/?view=gestao&os=${ETAPA_OS}`, adminEmail);

@@ -3,6 +3,20 @@
 Registro consolidado das mudanças. O histórico granular (com o "porquê") está
 nas mensagens de commit; este arquivo agrupa por tema para leitura rápida.
 
+## 2026-12-09 (Gestão nova: atalhos 1–6 no modal de etapa)
+
+- **Decisões do dono sobre as dúvidas da F2.1e:** "Concluir" continua pedindo a confirmação
+  do aviso (não grava num clique); editar uma ação já vencida continua exigindo data futura
+  (como o modal novo já faz); e os atalhos numéricos entram.
+- **Atalhos 1–6 no Trocar etapa** (`destinosDaEtapa.ts` `etapaDoAtalho`): o número é a
+  posição FIXA da etapa no fluxo — 1 Nova OS … 6 Em execução, em qualquer OS —, não a do
+  botão, que muda com a etapa atual. Concluir e Cancelar não têm número. O dígito escolhe
+  como o clique (grava ou abre a confirmação); dentro de um campo, é texto. O número aparece
+  no botão e vai no `aria-keyshortcuts`.
+- `auditor`: APROVADO (dígito com o modal fechado, durante a gravação, reabrindo, com o foco
+  no X e com Ctrl; mutantes "sem guarda de campo" e "listener desligado" vermelhos no E2E).
+  Verificado: vitest 2016, build, 59/59 nos specs da Gestão e da Caixa.
+
 ## 2026-12-09 (Gestão nova, F2.1e: modais novos, pulo sem motivo e Goteira)
 
 - **Decisão do dono: na Gestão nova, nada antigo.** As três ações do painel ganharam modais

@@ -4,7 +4,14 @@ import { SUSPENSION_REASON } from '../../src/constants/agenda';
 import type { Ticket } from '../../src/types';
 import { atalhosDeQuando, problemaNaProximaAcao, problemaNaSuspensao } from '../../src/views/agenda/logicaDaAcao';
 import { comoFechou } from '../../src/views/gestao/comoFechou';
-import { destinosDaEtapa, gravaNoClique, oQueODestinoPede, tipoDaMudanca } from '../../src/views/gestao/destinosDaEtapa';
+import {
+  atalhoDaEtapa,
+  destinosDaEtapa,
+  etapaDoAtalho,
+  gravaNoClique,
+  oQueODestinoPede,
+  tipoDaMudanca,
+} from '../../src/views/gestao/destinosDaEtapa';
 
 /**
  * AS DECISÕES DOS MODAIS DA GESTÃO NOVA (F2.1e). O JSX é fino sobre elas; o que precisa
@@ -54,6 +61,21 @@ describe('destinosDaEtapa', () => {
     expect(concluida.outras).not.toContain('Cancelada');
     expect(concluida.outras).not.toContain('Concluída');
     expect(destinosDaEtapa('Cancelada', 'Gestor').reabrirEm).toBe('Nova OS');
+  });
+});
+
+describe('atalhos 1–6: posição fixa da etapa, sem Concluir nem Cancelar', () => {
+  it('o número é sempre a mesma etapa, em qualquer OS', () => {
+    expect(['1', '2', '3', '4', '5', '6'].map(etapaDoAtalho)).toEqual([
+      'Nova OS', 'Em análise', 'Em orçamento', 'Contratação', 'Aguardando Execução', 'Em execução',
+    ]);
+    expect(atalhoDaEtapa('Em orçamento')).toBe('3');
+  });
+
+  it('fechar a OS não tem dígito', () => {
+    for (const tecla of ['0', '7', '8', '9', 'e', '!', '']) expect(etapaDoAtalho(tecla)).toBeNull();
+    expect(atalhoDaEtapa('Concluída')).toBeNull();
+    expect(atalhoDaEtapa('Cancelada')).toBeNull();
   });
 });
 

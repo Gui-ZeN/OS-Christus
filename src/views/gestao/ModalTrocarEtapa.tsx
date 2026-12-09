@@ -35,7 +35,15 @@ import { MAX_DESTINATARIOS } from '../../../api/_lib/avisoAoSolicitante.js';
 import type { Ticket } from '../../types';
 import { bloqueioParaAvancar } from '../../utils/statusChangeGuard';
 import { repairMojibake } from '../../utils/text';
-import { destinosDaEtapa, gravaNoClique, oQueODestinoPede, tipoDaMudanca, type TipoDaMudanca } from './destinosDaEtapa';
+import {
+  atalhoDaEtapa,
+  destinosDaEtapa,
+  etapaDoAtalho,
+  gravaNoClique,
+  oQueODestinoPede,
+  tipoDaMudanca,
+  type TipoDaMudanca,
+} from './destinosDaEtapa';
 
 /**
  * TROCAR ETAPA NA GESTÃO NOVA (F2.1e, 12/2026). Desenho: a `gavetaEtapa` do protótipo
@@ -70,6 +78,17 @@ const PERGUNTA_DO_MOTIVO: Record<TipoDaMudanca, string> = {
  */
 const destaque =
   'inline-flex min-h-10 grow basis-[200px] items-center justify-center gap-1.5 rounded-[3px] border-2 px-3 py-1 text-center font-placa text-[14px] font-bold uppercase leading-tight tracking-[0.05em] active:translate-y-px aria-disabled:cursor-wait aria-disabled:opacity-60';
+/** O número do atalho no botão. Fora do nome acessível: ele vai no `aria-keyshortcuts`. */
+function Atalho({ etapa }: { etapa: string }) {
+  const tecla = atalhoDaEtapa(etapa);
+  if (!tecla) return null;
+  return (
+    <kbd aria-hidden className="ml-1 rounded-[2px] border border-current px-1 font-placa text-[11px] leading-[1.3] opacity-70">
+      {tecla}
+    </kbd>
+  );
+}
+
 const destaquePrincipal = `${destaque} border-sv-azul bg-sv-azul text-sv-sobre-azul hover:brightness-110`;
 const destaqueApoio = `${destaque} border-sv-regua-forte bg-sv-placa text-sv-tinta hover:bg-sv-chao aria-pressed:bg-sv-tinta aria-pressed:text-sv-chao`;
 
@@ -263,6 +282,29 @@ function TrocaDeEtapa({
     setPedidoDeFoco(n => n + 1);
   };
 
+  /*
+   * 1–6 escolhem a etapa como o clique (grava no clique ou abre a confirmação). Só as
+   * etapas oferecidas aqui; dentro de campo o dígito é do campo. Na página toda, e não
+   * no `onKeyDown` da moldura, para valer também com o foco no próprio diálogo.
+   */
+  const oferecidas = [destinos.avancar, destinos.reabrirEm, ...destinos.outras].filter((d): d is string => Boolean(d));
+  const atalho = useRef({ oferecidas, escolher });
+  useEffect(() => {
+    atalho.current = { oferecidas, escolher };
+  });
+  useEffect(() => {
+    const tecla = (event: globalThis.KeyboardEvent) => {
+      if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.isComposing) return;
+      if ((event.target as HTMLElement | null)?.closest?.('input, textarea, select, [contenteditable="true"]')) return;
+      const etapa = etapaDoAtalho(event.key);
+      if (!etapa || !atalho.current.oferecidas.includes(etapa)) return;
+      event.preventDefault();
+      atalho.current.escolher(etapa);
+    };
+    document.addEventListener('keydown', tecla);
+    return () => document.removeEventListener('keydown', tecla);
+  }, []);
+
   const adicionarEmail = () => {
     const r = adicionarDestinatario(destinatarios, novoEmail);
     if ('erro' in r) return setErroDoEmail(r.erro);
@@ -317,11 +359,13 @@ function TrocaDeEtapa({
                 className={destaquePrincipal}
                 aria-pressed={marcado(destinos.reabrirEm)}
                 aria-disabled={ocupado}
+                aria-keyshortcuts={atalhoDaEtapa(destinos.reabrirEm) ?? undefined}
                 onClick={() => escolher(destinos.reabrirEm!)}
               >
                 <SetaLongaDireitaIcon size={16} />
                 Reabrir em {destinos.reabrirEm}
                 {reticencias(destinos.reabrirEm)}
+                <Atalho etapa={destinos.reabrirEm} />
               </button>
             </div>
           )
@@ -334,11 +378,13 @@ function TrocaDeEtapa({
                 className={destaquePrincipal}
                 aria-pressed={marcado(destinos.avancar)}
                 aria-disabled={ocupado}
+                aria-keyshortcuts={atalhoDaEtapa(destinos.avancar) ?? undefined}
                 onClick={() => escolher(destinos.avancar!)}
               >
                 {destinos.avancar === ETAPA.CONCLUIDA ? <OkCirculoIcon size={16} /> : <SetaLongaDireitaIcon size={16} />}
                 {destinos.avancar === ETAPA.CONCLUIDA ? 'Concluir' : `Avançar · ${destinos.avancar}`}
                 {reticencias(destinos.avancar)}
+                <Atalho etapa={destinos.avancar} />
               </button>
             )}
             {destinos.concluir && (
@@ -371,11 +417,13 @@ function TrocaDeEtapa({
                     className={escolha}
                     aria-pressed={marcado(d)}
                     aria-disabled={ocupado}
+                    aria-keyshortcuts={atalhoDaEtapa(d) ?? undefined}
                     onClick={() => escolher(d)}
                   >
                     {volta && <SetaEsquerdaIcon size={14} />}
                     {d}
                     {reticencias(d)}
+                    <Atalho etapa={d} />
                   </button>
                 );
               })}

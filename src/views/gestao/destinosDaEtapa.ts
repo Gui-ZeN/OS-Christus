@@ -67,6 +67,23 @@ export function destinosDaEtapa(status: string, papel: AppActorRole): DestinosDa
   };
 }
 
+/*
+ * ATALHOS 1–6 NO MODAL DE ETAPA (dono, 09/12). O número é a POSIÇÃO FIXA da etapa no
+ * fluxo, não a do botão na tela: "3" é sempre Em orçamento, em qualquer OS — a posição
+ * do botão muda com a etapa atual, e a mão não decora o que muda. Concluir e Cancelar
+ * ficam sem número: fechar uma OS não pode depender de um dígito escapado.
+ */
+const ETAPAS_DOS_ATALHOS = ORDEM_DAS_ETAPAS.slice(0, 6);
+
+export function etapaDoAtalho(tecla: string): string | null {
+  return /^[1-6]$/.test(tecla) ? ETAPAS_DOS_ATALHOS[Number(tecla) - 1] : null;
+}
+
+export function atalhoDaEtapa(etapa: string): string | null {
+  const i = ETAPAS_DOS_ATALHOS.indexOf(etapa);
+  return i >= 0 ? String(i + 1) : null;
+}
+
 /** Para onde a OS vai em relação a onde está: é o que o rótulo do motivo diz. */
 export type TipoDaMudanca = 'avanca' | 'volta' | 'pula' | 'cancela' | 'reabre';
 
