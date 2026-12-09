@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { ETAPA } from '../../../api/_lib/etapas.js';
 import {
   AbrirForaIcon,
@@ -29,6 +29,7 @@ import { contarAcontecidos, lerMarcos } from '../../utils/marcos';
 import { bloqueioParaAvancar } from '../../utils/statusChangeGuard';
 import { repairMojibake } from '../../utils/text';
 import { terceirosDaOs } from '../terceiros/vinculo';
+import { comoFechou } from './comoFechou';
 import { CompositorDaOs, ID_DO_TEXTO_DO_COMPOSITOR } from './CompositorDaOs';
 import { LinhaDoTempo } from './LinhaDoTempo';
 
@@ -37,10 +38,10 @@ import { LinhaDoTempo } from './LinhaDoTempo';
  *
  * Desenho: o `aside.painel` de `.impeccable/prototipo/gestao.html`. Ele LÊ a OS inteira
  * e, desde a F2.1c, escreve nela pelo compositor do rodapé (nota interna ou resposta ao
- * solicitante). Desde a F2.1d tem as ações: trocar etapa, atribuir e o "combinar/mudar"
- * do quando anda abrem os MODAIS da Gestão antiga (`views/osboard`, decisão do dono,
- * 07/12: modal, não a gaveta do protótipo), e a água é um botão na placa. O que ainda só
- * a Caixa faz fica atrás do "Abrir na Caixa".
+ * solicitante). Desde a F2.1d tem as ações (modal, não a gaveta do protótipo: decisão do
+ * dono, 07/12); desde a F2.1e os modais são os DELA (`ModalTrocarEtapa`, `ModalAtribuir`,
+ * `ModalQuandoAnda`), e a OS encerrada diz "como fechou" no lugar do "quando anda". O que
+ * ainda só a Caixa faz fica atrás do "Abrir na Caixa".
  *
  * ⚠️ OS QUE SUMIU DA LISTA NÃO TEM AÇÃO: foi apagada ou deixou o território, o servidor
  * recusaria, e os modais leem a OS viva do contexto, onde ela não está mais.
@@ -96,8 +97,8 @@ export function CabecalhoDoPainel({ id, onFechar, children }: { id: string; onFe
  */
 export const tituloDaAgua = (encerrada: boolean) =>
   encerrada
-    ? 'Água / goteira: OS encerrada, fica fora do aviso de chuva'
-    : 'Água / goteira: entra no aviso de chuva';
+    ? 'Goteira: OS encerrada, fica fora do aviso de chuva'
+    : 'Goteira: entra no aviso de chuva';
 
 /** A água da OS como placa que se aperta: o mesmo campo do botão da lista (`useAlternarAgua`). */
 export interface AguaDoPainel {
@@ -105,8 +106,32 @@ export interface AguaDoPainel {
   salvando: boolean;
 }
 
-/** Etapa, responsável, água, suspensão e trava, em placas. Com `agua`, a água vira botão. */
-function Sinais({ linha, agua }: { linha: LinhaDeOs; agua?: AguaDoPainel }) {
+/** O "Assumir" da placa "Sem responsável": grava a pessoa logada, sem modal. */
+export interface AssumirDoPainel {
+  onAssumir: () => void;
+  assumindo: boolean;
+}
+
+/** Os dois controles da goteira no painel (a placa marcada e o "Marcar goteira"): um some quando o outro aparece. */
+const CONTROLE_DA_AGUA = '[data-agua-do-painel]';
+
+/**
+ * Etapa, responsável, goteira, suspensão e trava, em placas. Com `agua`, a goteira marcada
+ * é uma placa que se aperta (e desmarca); desmarcada, não ocupa lugar entre os sinais e
+ * vira o "Marcar goteira" discreto no fim da linha. Encerrada não tem botão de goteira.
+ * ("Água" virou "Goteira" na tela em 08/12/2026, decisão do dono; o campo é `waterIssue`.)
+ */
+function Sinais({
+  linha,
+  agua,
+  assumir,
+  onApertarAgua,
+}: {
+  linha: LinhaDeOs;
+  agua?: AguaDoPainel;
+  assumir?: AssumirDoPainel;
+  onApertarAgua: () => void;
+}) {
   const bloqueio = linha.travada ? bloqueioParaAvancar(linha.ticket) : null;
   const etapa = linha.encerrada ? (
     <Placa tom={linha.etapa === ETAPA.CONCLUIDA ? 'verde' : 'neutra'}>{linha.etapa}</Placa>
@@ -128,34 +153,46 @@ function Sinais({ linha, agua }: { linha: LinhaDeOs; agua?: AguaDoPainel }) {
           <span className="min-w-0">{linha.responsavel ? `Com ${linha.responsavel}` : 'Sem responsável'}</span>
         </Placa>
       )}
-      {agua ? (
-        /*
-         * ⚠️ O ESTADO É O DO DOCUMENTO (`waterIssue`), não o `linha.agua`, que esconde a água
-         * das encerradas: o botão de uma concluída marcada apareceria solto e ligaria o que já
-         * está ligado. O texto é o mesmo nos dois estados (desvio do "Sem água" do protótipo):
-         * botão de alternar diz o estado por `aria-pressed`, e "Sem água, não pressionado"
-         * seria uma negação dupla no leitor de tela. Solta, a placa fica tracejada e cinza.
-         */
+      {/* Assumir num clique, sem abrir o modal: é o caso comum de quem acha a OS sem dono. */}
+      {!linha.encerrada && !linha.responsavel && assumir && (
         <button
           type="button"
-          aria-pressed={Boolean(linha.ticket.waterIssue)}
+          className={`${linkBotao} gap-1 text-[13px] aria-disabled:cursor-wait`}
+          aria-disabled={assumir.assumindo || undefined}
+          onClick={assumir.onAssumir}
+        >
+          {assumir.assumindo && <CarregandoIcon size={14} className="animate-spin motion-reduce:animate-none" />}
+          Assumir
+        </button>
+      )}
+      {/*
+       * ⚠️ O ESTADO É O DO DOCUMENTO (`waterIssue`) e o `linha.agua` é que diz se há botão:
+       * ele já esconde a água das encerradas (o aviso de chuva só lê OS abertas,
+       * `api/_lib/rainAlert.js`), e um botão ali ligaria o que não avisa ninguém.
+       * Marcada: placa azul cheia que se aperta para desmarcar (`aria-pressed`).
+       */}
+      {agua && linha.agua && (
+        <button
+          type="button"
+          data-agua-do-painel
+          aria-pressed="true"
           aria-disabled={agua.salvando || undefined}
-          onClick={agua.onAlternar}
-          title={tituloDaAgua(linha.encerrada)}
-          className={`inline-flex min-h-8 items-center gap-1.5 rounded-[3px] border-2 bg-sv-placa px-2.5 py-0.5 font-placa text-[14px] font-extrabold uppercase leading-tight tracking-[0.05em] hover:bg-sv-chao aria-disabled:cursor-wait ${
-            linha.ticket.waterIssue ? 'border-sv-azul text-sv-azul' : 'border-dashed border-sv-tinta-3 text-sv-tinta-2'
-          }`}
+          onClick={() => {
+            onApertarAgua();
+            agua.onAlternar();
+          }}
+          title={`${tituloDaAgua(false)} · clique para desmarcar`}
+          className="inline-flex min-h-8 items-center gap-1.5 rounded-[3px] border-2 border-sv-azul bg-sv-azul px-2.5 py-0.5 font-placa text-[14px] font-extrabold uppercase leading-tight tracking-[0.05em] text-sv-sobre-azul hover:brightness-110 aria-disabled:cursor-wait"
         >
           <AguaIcon size={14} />
-          Água
+          Goteira
         </button>
-      ) : (
-        linha.agua && (
-          <Placa tom="azul-contorno">
-            <AguaIcon size={14} />
-            Água
-          </Placa>
-        )
+      )}
+      {!agua && linha.agua && (
+        <Placa tom="azul">
+          <AguaIcon size={14} />
+          Goteira
+        </Placa>
       )}
       {linha.suspensa && (
         <Placa>
@@ -172,7 +209,52 @@ function Sinais({ linha, agua }: { linha: LinhaDeOs; agua?: AguaDoPainel }) {
           <span className="min-w-0">Travada · {bloqueio.motivo}</span>
         </Placa>
       )}
+      {/* Desmarcada, a goteira não é sinal: é uma ação discreta no fim da linha. */}
+      {agua && !linha.encerrada && !linha.ticket.waterIssue && (
+        <button
+          type="button"
+          data-agua-do-painel
+          aria-disabled={agua.salvando || undefined}
+          onClick={() => {
+            onApertarAgua();
+            agua.onAlternar();
+          }}
+          title={tituloDaAgua(false)}
+          className={`${linkBotao} ml-auto gap-1 text-[13px] aria-disabled:cursor-wait`}
+        >
+          <AguaIcon size={14} />
+          Marcar goteira
+        </button>
+      )}
     </div>
+  );
+}
+
+/**
+ * "Como fechou": a encerrada não tem quando andar, tem como terminou. Concluída diz a
+ * avaliação do solicitante; cancelada, o motivo gravado, se houver (`comoFechou`).
+ */
+function ComoFechou({ ticket }: { ticket: Ticket }) {
+  const fechou = comoFechou(ticket);
+  if (!fechou) return null;
+  const em = fechou.em ? (
+    <>
+      {' '}
+      em <span className="tabular-nums">{DATA.format(fechou.em)}</span>
+    </>
+  ) : null;
+  return (
+    <p className={`text-[14px] ${quebra}`}>
+      <b className="mr-2 text-[12px] font-semibold text-sv-tinta-2">Como fechou</b>
+      {fechou.etapa}
+      {em}
+      {fechou.avaliacao && (
+        <>
+          {' · '}avaliação: <span className={fechou.naoResolveu ? 'font-semibold' : undefined}>{fechou.avaliacao}</span>
+        </>
+      )}
+      {fechou.motivo && <> · motivo: {fechou.motivo}</>}
+    </p>
   );
 }
 
@@ -308,6 +390,50 @@ function Marcos({ ticket }: { ticket: Ticket }) {
   );
 }
 
+function AcoesDaEncerrada({
+  naoResolveu,
+  onEscrever,
+  onReabrir,
+}: {
+  naoResolveu: boolean;
+  onEscrever: () => void;
+  onReabrir: () => void;
+}) {
+  const escrever = (
+    <button
+      key="escrever"
+      type="button"
+      aria-keyshortcuts="R"
+      title="Escrever na OS (R)"
+      className={`${naoResolveu ? acao : acaoPrincipal} grow`}
+      onClick={onEscrever}
+    >
+      <ResponderIcon size={16} />
+      Escrever
+    </button>
+  );
+  const reabrir = (
+    <button
+      key="reabrir"
+      type="button"
+      data-acao-da-os="etapa"
+      aria-haspopup="dialog"
+      aria-keyshortcuts="E"
+      title="Reabrir a OS (E)"
+      className={`${naoResolveu ? acaoPrincipal : acao} grow`}
+      onClick={onReabrir}
+    >
+      <AtualizarIcon size={16} />
+      Reabrir
+    </button>
+  );
+  return (
+    <div className="flex flex-wrap gap-1.5 border-b border-sv-regua px-4 py-2.5">
+      {naoResolveu ? [reabrir, escrever] : [escrever, reabrir]}
+    </div>
+  );
+}
+
 export interface PainelDaOsProps {
   linha: LinhaDeOs;
   agora: Date;
@@ -319,18 +445,44 @@ export interface PainelDaOsProps {
   onAbrirNaCaixa: (id: string) => void;
   /** Os rascunhos do compositor, por OS: moram na Gestão para sobreviver ao painel fechado. */
   rascunhos: GuardaDeRascunhos;
-  /** Abre o modal da ação. O `ModalShell` devolve o foco, ao fechar, ao botão que o abriu. */
+  /** Abre o modal da ação. A moldura (`Dialogo`) devolve o foco, ao fechar, ao botão que o abriu. */
   onAcao: (acao: AcaoDoPainel) => void;
   agua: AguaDoPainel;
+  assumir: AssumirDoPainel;
 }
 
 export type AcaoDoPainel = 'etapa' | 'responsavel' | 'proxima';
 
-/** O seletor do "Trocar etapa": a tecla E aperta este botão (`GestaoView`). */
+/** O seletor do "Trocar etapa" (ou do "Reabrir", na encerrada): a tecla E aperta este botão (`GestaoView`). */
 export const BOTAO_TROCAR_ETAPA = '[data-acao-da-os="etapa"]';
+/** O seletor do "Atribuir": a tecla A. Encerrada não tem. */
+export const BOTAO_ATRIBUIR = '[data-acao-da-os="responsavel"]';
 
-export function PainelDaOs({ linha, agora, sumiu, foraDoFiltro, onFechar, onAbrirNaCaixa, rascunhos, onAcao, agua }: PainelDaOsProps) {
+export function PainelDaOs({
+  linha,
+  agora,
+  sumiu,
+  foraDoFiltro,
+  onFechar,
+  onAbrirNaCaixa,
+  rascunhos,
+  onAcao,
+  agua,
+  assumir,
+}: PainelDaOsProps) {
   const { ticket } = linha;
+  /*
+   * ⚠️ O CONTROLE DA GOTEIRA TROCA DE LUGAR AO APERTAR (a placa vira "Marcar goteira" e
+   * vice-versa), e o botão apertado some com o foco nele: o foco ia para o `body`. Quem
+   * apertou pelo painel recebe o foco no controle novo; se a gravação falhar e ele voltar,
+   * o foco volta junto. A gota da lista não passa por aqui.
+   */
+  const focarAgua = useRef(false);
+  useEffect(() => {
+    if (!focarAgua.current) return;
+    document.querySelector<HTMLElement>(CONTROLE_DA_AGUA)?.focus();
+    if (!agua.salvando) focarAgua.current = false;
+  }, [ticket.waterIssue, agua.salvando]);
   const { openAttachment } = useAttachmentPreview();
   // A OS que sumiu não está mais na lista do contexto: buscar o histórico dela não teria onde gravar.
   const viva = sumiu ? null : ticket;
@@ -393,18 +545,37 @@ export function PainelDaOs({ linha, agora, sumiu, foraDoFiltro, onFechar, onAbri
         </CabecalhoDoPainel>
         <p className={`text-[16px] font-semibold leading-snug ${quebra}`}>{repairMojibake(ticket.subject)}</p>
         <p className={`text-[13px] text-sv-tinta-2 ${quebra}`}>{meta}</p>
-        <Sinais linha={linha} agua={sumiu ? undefined : agua} />
-        {!linha.encerrada && <QuandoAnda ticket={ticket} agora={agora} onCombinar={sumiu ? undefined : () => onAcao('proxima')} />}
+        <Sinais
+          linha={linha}
+          agua={sumiu ? undefined : agua}
+          assumir={sumiu ? undefined : assumir}
+          onApertarAgua={() => {
+            focarAgua.current = true;
+          }}
+        />
+        {linha.encerrada ? (
+          <ComoFechou ticket={ticket} />
+        ) : (
+          <QuandoAnda ticket={ticket} agora={agora} onCombinar={sumiu ? undefined : () => onAcao('proxima')} />
+        )}
       </div>
 
       {/*
-       * As ações, como no protótipo: a principal em azul e um pouco mais larga. Concluída e
-       * cancelada também têm as três, como na Gestão antiga: o modal de etapa oferece
-       * reabrir (com motivo). `flex-wrap`, e não a grade de 3 colunas do protótipo: no painel
-       * de 360px (1024) os rótulos não cabem lado a lado, e quebrar a linha é melhor que
-       * passar da borda.
+       * As ações, como no protótipo: a principal em azul e um pouco mais larga. `flex-wrap`,
+       * e não a grade de 3 colunas do protótipo: no painel de 360px (1024) os rótulos não
+       * cabem lado a lado, e quebrar a linha é melhor que passar da borda.
+       *
+       * Encerrada (F2.1e): "Escrever" e "Reabrir", sem "Atribuir" (responsável é de quem faz
+       * a OS andar). O "Reabrir" vira a principal quando o solicitante disse que não resolveu.
        */}
-      {!sumiu && (
+      {!sumiu && linha.encerrada && (
+        <AcoesDaEncerrada
+          naoResolveu={Boolean(comoFechou(ticket)?.naoResolveu)}
+          onEscrever={() => document.getElementById(ID_DO_TEXTO_DO_COMPOSITOR)?.focus()}
+          onReabrir={() => onAcao('etapa')}
+        />
+      )}
+      {!sumiu && !linha.encerrada && (
         <div className="flex flex-wrap gap-1.5 border-b border-sv-regua px-4 py-2.5">
           <button
             type="button"
@@ -428,7 +599,15 @@ export function PainelDaOs({ linha, agora, sumiu, foraDoFiltro, onFechar, onAbri
             <ResponderIcon size={16} />
             Escrever
           </button>
-          <button type="button" aria-haspopup="dialog" className={`${acao} grow`} onClick={() => onAcao('responsavel')}>
+          <button
+            type="button"
+            data-acao-da-os="responsavel"
+            aria-haspopup="dialog"
+            aria-keyshortcuts="A"
+            title="Atribuir (A)"
+            className={`${acao} grow`}
+            onClick={() => onAcao('responsavel')}
+          >
             <PessoaIcon size={16} />
             Atribuir
           </button>

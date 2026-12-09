@@ -3,6 +3,46 @@
 Registro consolidado das mudanças. O histórico granular (com o "porquê") está
 nas mensagens de commit; este arquivo agrupa por tema para leitura rápida.
 
+## 2026-12-09 (Gestão nova, F2.1e: modais novos, pulo sem motivo e Goteira)
+
+- **Decisão do dono: na Gestão nova, nada antigo.** As três ações do painel ganharam modais
+  próprios no visual Sinalização de Obra (`src/components/sv/Dialogo.tsx`, `<dialog>`
+  nativo) e deixaram de abrir os da Gestão antiga. Desenho a partir da leitura de custo do
+  `operacao` (trocar etapa é 85% das ações de Gestor):
+  - **Trocar etapa** (`gestao/ModalTrocarEtapa.tsx`, `destinosDaEtapa.ts`): destinos como
+    botões; "Avançar → seguinte" com o foco e "Concluir" em destaque; destino que não pede
+    nada grava no clique — E, Enter avança uma casa. Destino que avisa o solicitante sempre
+    abre a confirmação. Motivo só quando o servidor exige; data recolhida em "hoje · mudar".
+  - **Atribuir** (`ModalAtribuir.tsx`, `hooks/useResponsavelDaOs.ts`): nomes como botões, "Eu"
+    primeiro, o clique grava; tecla A; "Assumir" de 1 clique na placa "Sem responsável".
+  - **Quando anda** (`ModalQuandoAnda.tsx`, `agenda/logicaDaAcao.ts`): nunca sugere nem aceita
+    data no passado (o "Hoje 14h" criava ação já vencida depois das 14h) e a suspensão vem sem
+    motivo pré-marcado (inflava "Aguardando material"). O editor antigo das outras telas ainda
+    tem os dois defeitos.
+  - **Defeito do modal antigo**: o foco inicial caía no X, e E+Enter fechava em vez de agir.
+- **OS encerrada no painel**: no lugar do "Quando anda", a linha "Como fechou" (data e
+  avaliação, ou data e motivo do cancelamento); ações Escrever e Reabrir (Reabrir vira a
+  principal quando o solicitante disse que não resolveu); sem Atribuir e sem goteira.
+- **Pular etapa adiante não exige mais motivo** (decisão do dono; `motivoExigido`, no
+  servidor): o pulo é o caminho comum — 75% das saídas de Em análise foram direto a
+  Encerrada (ago/2026) — e o motivo ali virava "serviço feito". Voltar, cancelar e reabrir
+  continuam exigindo. A Caixa passou a seguir a mesma regra (antes exigia sempre).
+- **"Água" virou "Goteira"** em toda a interface do campo `waterIssue` (Gestão nova e antiga,
+  Hoje, recorrência, cabeçalho do PDF). O campo e a chave do filtro não mudaram. Marcada, a
+  goteira é uma placa azul que desmarca; solta, uma ação discreta "Marcar goteira".
+- Ressalva do `seguranca` consertada antes do commit: o "Como fechou" lia o motivo do
+  cancelamento do TEXTO do histórico, e uma resposta por e-mail com o texto certo o forjava;
+  agora lê só o campo `motivo`, que só a ação do servidor grava.
+- Ressalva do `auditor` consertada antes do commit: Esc, Esc com a gravação no ar fechava o
+  modal à força (o Chrome fecha no 2º Esc mesmo com o `cancel` barrado) e a recusa do servidor
+  sumia sem frase na tela; agora o `Dialogo` reabre enquanto grava. Teste E2E novo, vermelho
+  sem a correção. ⚠️ Teste desse caso não pode ler a página entre os dois Esc: qualquer
+  `evaluate`/`count` do Playwright dá ativação de usuário e o 2º Esc deixa de fechar.
+- Revisões: `seguranca` LIBERA COM RESSALVAS (ressalva corrigida); `auditor` APROVADO COM
+  RESSALVAS e, depois da correção, APROVADO no recorte Dialogo e modais. Verificado: vitest
+  2014, build, suíte completa no emulador (1478 checks de integração e 105 E2E, antes das duas
+  correções) e 56/56 nos specs da Gestão e da Caixa depois delas.
+
 ## 2026-12-08 (Gestão nova, F2.1d: ações do painel, água e PDF da lista)
 
 - **O painel da OS age** (`src/views/gestao/PainelDaOs.tsx`): "Trocar etapa" (primária),
@@ -32,7 +72,8 @@ nas mensagens de commit; este arquivo agrupa por tema para leitura rápida.
   modal de OS que sumiu reabria sozinho se ela voltasse.
 - Revisões: seguranca LIBERA COM RESSALVAS (anteriores à fatia: PDF da lista sem registro na
   auditoria, cabeçalho sem teto de texto, `filtros: null` → 500); auditor APROVADO COM
-  RESSALVAS.
+  RESSALVAS na 1ª rodada e APROVADO na 2ª, com as cinco acima e o `test:e2e:ui` (que ficara
+  sem o spec do PDF) corrigidos.
 
 ## 2026-12-08 (Gestão nova, F2.1c: o compositor e a linha do tempo nova)
 

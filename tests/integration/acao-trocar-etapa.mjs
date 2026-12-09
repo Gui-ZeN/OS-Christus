@@ -213,7 +213,8 @@ for (const [desc, dados] of [
 }
 await semear(E, { status: 'Nova OS' });
 r = await trocar(gestor, E, { etapa: 'Em orçamento' });
-check('pular etapa (Nova → Orçamento) sem motivo → 400', r.status === 400, `HTTP ${r.status}`);
+// Pular ADIANTE não pede motivo desde 08/12 (decisão do dono); voltar continua pedindo (acima).
+check('pular etapa adiante (Nova → Orçamento) sem motivo → 200', r.status === 200 && (await ler(E)).status !== 'Nova OS', `HTTP ${r.status}`);
 await semear(E, { status: 'Status Legado X' });
 r = await trocar(gestor, E, { etapa: 'Nova OS' });
 check('status fora do mapa: nenhum destino é "a seguinte" → motivo exigido', r.status === 400, `HTTP ${r.status}`);

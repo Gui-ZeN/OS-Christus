@@ -99,7 +99,7 @@ export function TempoEmFortaleza({ osDeAgua, aoFiltrarAgua }: Props) {
           <Droplets size={16} className="shrink-0 text-roman-primary" />
           <span className="leading-tight">
             <span className="block font-serif text-base tabular-nums text-roman-text-main">{osDeAgua}</span>
-            <span className="block text-[11px] uppercase tracking-wider text-roman-text-sub">de água</span>
+            <span className="block text-[11px] uppercase tracking-wider text-roman-text-sub">de goteira</span>
           </span>
           <ArrowRight size={14} className="shrink-0 text-roman-primary transition-transform group-hover:translate-x-0.5" />
         </button>

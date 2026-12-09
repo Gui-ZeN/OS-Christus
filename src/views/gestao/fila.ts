@@ -33,7 +33,7 @@ export const PLACAS_DA_FILA: DefinicaoDaPlaca[] = [
   ...ETAPAS_DA_FILA.map(etapa => ({ id: `etapa:${etapa}` as PlacaDaFila, rotulo: etapa, tom: 'neutra' as const })),
   { id: 'travadas', rotulo: 'Travadas', tom: 'vermelha', separada: true },
   { id: 'suspensas', rotulo: 'Suspensas', tom: 'neutra' },
-  { id: 'agua', rotulo: 'Água', tom: 'azul' },
+  { id: 'agua', rotulo: 'Goteira', tom: 'azul' },
   // Não está no protótipo. Entra porque a tela Hoje manda o passivo "OS paradas sem
   // responsável" para a Gestão resolver em lote, e a Gestão nova precisa ter essa porta.
   { id: 'sem-responsavel', rotulo: 'Sem responsável', tom: 'neutra' },
@@ -164,7 +164,7 @@ export function filtrosDoPdf(escolhas: EscolhasDaFila): Record<string, unknown> 
     agua: placa === 'agua',
     semResponsavel: placa === 'sem-responsavel',
     minhas: escolhas.minhas,
-    // ⚠️ Só "Todas" deixa a encerrada passar: Travadas, Suspensas, Água, Sem responsável e
+    // ⚠️ Só "Todas" deixa a encerrada passar: Travadas, Suspensas, Goteira, Sem responsável e
     // as etapas nunca a mostram, com Concluídas ligado ou não. Seguir só o botão escrevia
     // "Inclui encerradas" num papel sem nenhuma (auditor, F2.1d).
     mostrarEncerradas: escolhas.concluidas && placa === 'todas',

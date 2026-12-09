@@ -1,12 +1,12 @@
 import React, { useState } from 'react';
 import {
-  ATTENTION_STATE,
   DEFAULT_SUSPENSION_DAYS,
   SUSPENSION_REASON,
   SUSPENSION_REASON_LABEL,
 } from '../../constants/agenda';
 import { mensagemDeErro } from '../../utils/errorMessage';
 import type { NextAction, SuspensionReason, TicketAttention } from '../../types';
+import { dataCurta, emDias, montarProximaAcao, montarSuspensao, paraCampoLocal, problemaNaSuspensao } from './logicaDaAcao';
 
 /**
  * O EDITOR DA PRÓXIMA AÇÃO — um só, para as três telas.
@@ -29,25 +29,9 @@ import type { NextAction, SuspensionReason, TicketAttention } from '../../types'
  * `onVirarVisita` são de quem monta. O editor não conhece contexto nem API.
  */
 
-export function dataCurta(date: Date) {
-  return new Intl.DateTimeFormat('pt-BR', {
-    day: '2-digit',
-    month: '2-digit',
-    timeZone: 'America/Fortaleza',
-  }).format(date);
-}
-
-export function paraCampoLocal(date: Date): string {
-  const p = (n: number) => String(n).padStart(2, '0');
-  return `${date.getFullYear()}-${p(date.getMonth() + 1)}-${p(date.getDate())}T${p(date.getHours())}:${p(date.getMinutes())}`;
-}
-
-export function emDias(base: Date, dias: number, hora: number): Date {
-  const d = new Date(base);
-  d.setDate(d.getDate() + dias);
-  d.setHours(hora, 0, 0, 0);
-  return d;
-}
+// As três moram em `logicaDaAcao` desde a F2.1e (o modal da Gestão nova usa as mesmas);
+// continuam saindo daqui para quem já as importava.
+export { dataCurta, emDias, paraCampoLocal };
 
 /**
  * Definir a próxima ação em dois toques: uma frase e um "quando".
@@ -111,16 +95,8 @@ export function EditorDeAcao({
 
     setErro('');
     setSalvando(true);
-    const nova: NextAction = {
-      what: texto,
-      dueAt: data,
-      // Preserva quem definiu a ação original; só a primeira definição carimba autor.
-      ownerEmail: acao?.ownerEmail ?? autorEmail,
-      ownerName: acao?.ownerName ?? autorNome,
-      commitmentId: acao?.commitmentId ?? null,
-      createdAt: acao?.createdAt ?? new Date(),
-      createdBy: acao?.createdBy ?? autorEmail,
-    };
+    // Preserva quem definiu a ação original; só a primeira definição carimba autor.
+    const nova: NextAction = montarProximaAcao(acao, texto, data, { email: autorEmail, nome: autorNome });
 
     // O compromisso nasce ANTES da ação: se ele falhar, a ação não é salva prometendo
     // uma confirmação da sede que nunca vai existir.
@@ -147,22 +123,11 @@ export function EditorDeAcao({
 
   const suspender = async () => {
     const data = new Date(voltaEm);
-    if (Number.isNaN(data.getTime())) return setErro('Data de revisão inválida.');
-    if (data.getTime() <= agora.getTime()) return setErro('A revisão precisa ser no futuro.');
-    if (motivo === SUSPENSION_REASON.OTHER && !detalhe.trim()) {
-      return setErro('Com o motivo "Outro", escreva o detalhe.');
-    }
+    const problema = problemaNaSuspensao(motivo, detalhe, data, agora);
+    if (problema) return setErro(problema);
     setErro('');
     setSalvando(true);
-    const ok = await onSuspender({
-      state: ATTENTION_STATE.SUSPENDED,
-      reason: motivo,
-      note: detalhe.trim(),
-      reviewAt: data,
-      setBy: autorEmail,
-      setByName: autorNome,
-      setAt: new Date(),
-    });
+    const ok = await onSuspender(montarSuspensao(motivo, detalhe, data, { email: autorEmail, nome: autorNome }));
     setSalvando(false);
     if (!ok) setErro('Não foi possível suspender.');
   };

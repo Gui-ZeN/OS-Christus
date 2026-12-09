@@ -36,7 +36,8 @@ export function limitesDaData(ticket: { time?: unknown; stageEnteredAt?: unknown
   return { abertura: diaDaOs(ticket.time), etapaAtual: fechada ? undefined : diaDaOs(ticket.stageEnteredAt) };
 }
 
-const minimoDe = ({ abertura, etapaAtual }: LimitesDaData) =>
+/** O dia mais cedo que o servidor aceita (o maior dos dois limites). */
+export const minimoDe = ({ abertura, etapaAtual }: LimitesDaData) =>
   [abertura, etapaAtual].filter((d): d is string => Boolean(d)).sort().pop();
 
 /**

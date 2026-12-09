@@ -108,9 +108,15 @@ describe('quando o motivo é obrigatório', () => {
     expect(motivoExigido('Nova OS', 'Em análise')).toBe(false);
   });
 
-  it('voltar, pular, cancelar e sair de Concluída/Cancelada pedem', () => {
+  it('pular ADIANTE não pede motivo (decisão do dono, 08/12)', () => {
+    expect(motivoExigido('Nova OS', 'Em orçamento')).toBe(false);
+    expect(motivoExigido('Aguardando Parecer Técnico', 'Concluída')).toBe(false);
+    expect(motivoExigido('Nova OS', 'Concluída')).toBe(false);
+  });
+
+  it('voltar, cancelar e sair de Concluída/Cancelada pedem', () => {
     expect(motivoExigido('Em andamento', 'Em orçamento')).toBe(true);
-    expect(motivoExigido('Nova OS', 'Em orçamento')).toBe(true);
+    expect(motivoExigido('Em andamento', 'Nova OS')).toBe(true);
     expect(motivoExigido('Em andamento', 'Cancelada')).toBe(true);
     expect(motivoExigido('Encerrada', 'Em execução')).toBe(true);
     expect(motivoExigido('Encerrada', 'Cancelada')).toBe(true);

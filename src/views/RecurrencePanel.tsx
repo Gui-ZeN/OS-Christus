@@ -60,7 +60,7 @@ export function RecurrencePanel({
               onChange={event => setSoAgua(event.target.checked)}
               className="accent-roman-primary"
             />
-            só problemas de água
+            só goteira
           </label>
           {grupos.length === 0 ? (
             <p className="py-2 text-xs text-roman-text-sub">Nenhum lugar repetiu neste recorte.</p>

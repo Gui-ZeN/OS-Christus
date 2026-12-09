@@ -141,7 +141,7 @@ export function EtapaModal({ ticketId, onClose }: { ticketId: string; onClose: (
   const avisoGrandeDemais =
     encerrando && avisarSolicitante && avisoChegaAoSolicitante && !listaCabeNoAviso(destinatarios);
   /*
-   * ⚠️ O MOTIVO É OBRIGATÓRIO SÓ QUANDO O SERVIDOR EXIGE (F2.1d): voltar, pular, cancelar
+   * ⚠️ O MOTIVO É OBRIGATÓRIO SÓ QUANDO O SERVIDOR EXIGE (F2.1d): voltar, cancelar
    * ou reabrir. A função é a MESMA da ação (`api/_lib/acoesDaOs.js`), não um espelho.
    * Antes o modal pedia motivo sempre, e andar uma casa (o caso comum) custava uma frase
    * que ninguém lê. Sem etapa escolhida, o rótulo diz "obrigatório" até saber o destino.
@@ -295,7 +295,7 @@ export function EtapaModal({ ticketId, onClose }: { ticketId: string; onClose: (
           <span className="mb-1 block text-sm font-medium text-roman-text-main">
             Por quê{' '}
             <span className="font-normal text-roman-text-sub">
-              {motivoObrigatorio ? '(obrigatório: voltar, pular, cancelar ou reabrir)' : '(opcional: a OS anda uma casa)'}
+              {motivoObrigatorio ? '(obrigatório: voltar, cancelar ou reabrir)' : '(opcional: a OS anda para a frente)'}
             </span>
           </span>
           <textarea

@@ -52,7 +52,7 @@ export function descreverRecorte(filtros = {}, { total = 0, exibidas = 0 } = {})
   põe('Etapa', filtros.etapa);
   if (filtros.busca) estreita.push(`Busca: "${String(filtros.busca).trim()}"`);
   if (filtros.travadas) estreita.push('Somente travadas');
-  if (filtros.agua) estreita.push('Somente problemas de água');
+  if (filtros.agua) estreita.push('Somente goteira');
   // ⚠️ OS TRÊS ABAIXO FICAVAM DE FORA (F2.1d): a lista de suspensas saía no papel como
   // "Sem filtros — fila completa", a afirmação falsa que este cabeçalho existe para evitar.
   if (filtros.suspensas) estreita.push('Somente suspensas');

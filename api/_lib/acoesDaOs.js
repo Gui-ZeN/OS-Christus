@@ -66,7 +66,7 @@ export const CODIGOS_DE_RECUSA_DA_ACAO = Object.freeze({
   'chave-em-uso': 409, // a chave já foi usada em OUTRO pedido: gere outra
   'etapa-mudou': 409, // `de` não é mais a etapa atual: recarregar antes de decidir
   'mesma-etapa': 409,
-  'motivo-ausente': 400, // voltar, pular, cancelar e reabrir pedem motivo
+  'motivo-ausente': 400, // voltar, cancelar e reabrir pedem motivo
   'sem-classificacao': 409, // de Orçamento em diante: classificar o serviço
   'classificacao-fora-do-catalogo': 400,
   'data-sem-abertura': 400,
@@ -131,15 +131,23 @@ export function etapaSeguinte(status) {
 }
 
 /**
- * Avançar uma casa é o caminho normal e não pede explicação. Pedem: voltar, pular,
- * cancelar e sair de Concluída/Cancelada (reabrir) — é o que alguém vai querer entender
- * depois, olhando a OS.
+ * Andar PARA A FRENTE não pede explicação — uma casa ou várias, até Concluída. Pedem:
+ * voltar, cancelar e sair de Concluída/Cancelada (reabrir) — é o que alguém vai querer
+ * entender depois, olhando a OS. Status fora do mapa também pede: não há "frente" nele.
+ *
+ * ⚠️ PULAR ADIANTE EXIGIA MOTIVO ATÉ 08/12 (decisão do dono): o pulo é o caminho comum —
+ * 75% das saídas de Em análise foram direto a Encerrada (medido em ago/2026) — e o motivo
+ * obrigatório ali vira "serviço feito" toda vez, o texto de fachada que ninguém lê. Os
+ * marcos já mostram o que foi pulado.
  */
 export function motivoExigido(statusAtual, etapaDestino) {
+  if (!etapaConhecida(statusAtual)) return true;
   const atual = etapaDe(statusAtual);
   if (atual === ETAPA.CONCLUIDA || atual === ETAPA.CANCELADA) return true;
   if (etapaDestino === ETAPA.CANCELADA) return true;
-  return etapaSeguinte(statusAtual) !== etapaDestino;
+  const frente = [...OPERACIONAIS, ETAPA.CONCLUIDA];
+  const para = frente.indexOf(etapaDestino);
+  return para < 0 || para < frente.indexOf(atual);
 }
 
 export const MAX_MOTIVO = 500;

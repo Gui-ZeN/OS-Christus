@@ -30,6 +30,7 @@ import { useApp } from '../../context/AppContext';
 import { useAgora } from '../../hooks/useAgora';
 import { useAlternarAgua } from '../../hooks/useAlternarAgua';
 import { useAtalhosDaLista } from '../../hooks/useAtalhosDaLista';
+import { useGravarResponsavel } from '../../hooks/useResponsavelDaOs';
 import { criarGuardaDeRascunhos } from '../../hooks/compositorDaOs';
 import { gravarOsNaUrl, lerOsDaUrl } from '../../navegacao/url';
 import { fetchCatalog, type CatalogSite } from '../../services/catalogApi';
@@ -38,13 +39,20 @@ import type { Ticket } from '../../types';
 import { mensagemDeErro } from '../../utils/errorMessage';
 import { linhaDaOs, type LinhaDeOs } from '../../utils/linhaDaOs';
 import { repairMojibake } from '../../utils/text';
-import { EtapaModal } from '../osboard/EtapaModal';
 import { linhaDoPdf } from '../osboard/linhaDoPdf';
-import { ProximaAcaoModal } from '../osboard/ProximaAcaoModal';
-import { ResponsavelModal } from '../osboard/ResponsavelModal';
 import { ETAPAS_DA_FILA, PLACAS_DA_FILA, contarPlacas, filtrosDoPdf, recortarFila, type PlacaDaFila } from './fila';
 import { ID_DO_TEXTO_DO_COMPOSITOR } from './CompositorDaOs';
-import { BOTAO_TROCAR_ETAPA, CabecalhoDoPainel, PainelDaOs, tituloDaAgua, type AcaoDoPainel } from './PainelDaOs';
+import { ModalAtribuir } from './ModalAtribuir';
+import { ModalQuandoAnda } from './ModalQuandoAnda';
+import { ModalTrocarEtapa } from './ModalTrocarEtapa';
+import {
+  BOTAO_ATRIBUIR,
+  BOTAO_TROCAR_ETAPA,
+  CabecalhoDoPainel,
+  PainelDaOs,
+  tituloDaAgua,
+  type AcaoDoPainel,
+} from './PainelDaOs';
 
 /**
  * GESTÃO (NOVA) — a lista de OS na Sinalização de Obra (F2.1a, 12/2026).
@@ -52,8 +60,9 @@ import { BOTAO_TROCAR_ETAPA, CabecalhoDoPainel, PainelDaOs, tituloDaAgua, type A
  * Desenho: `.impeccable/prototipo/gestao.html`, aprovado pelo dono. Nasce AO LADO da
  * Gestão antiga (`OsBoardView`), que continua no menu até esta cobrir tudo. Selecionar
  * uma OS grava `?os=`, acende a linha e abre o painel de leitura (`PainelDaOs`, F2.1b);
- * o compositor do painel (F2.1c) escreve na OS; as ações (F2.1d) abrem os modais da
- * Gestão antiga, a água se aperta na linha e no painel, e o "PDF da lista" leva o recorte.
+ * o compositor do painel (F2.1c) escreve na OS; as ações (F2.1d) abrem modais, que desde
+ * a F2.1e são os desta tela (nada da Gestão antiga); a água se aperta na linha e no painel,
+ * e o "PDF da lista" leva o recorte.
  */
 
 const plural = (n: number, um: string, varios: string) => `${n} ${n === 1 ? um : varios}`;
@@ -203,6 +212,9 @@ export function GestaoView() {
     if (modal && !tickets.some(t => t.id === modal.id)) setModal(null);
   }, [modal, tickets]);
   const { alternar: alternarAgua, salvandoAgua } = useAlternarAgua();
+  const gravarResponsavel = useGravarResponsavel();
+  // A OS que está sendo assumida pelo "Assumir" do painel (uma por vez).
+  const [assumindo, setAssumindo] = useState<string | null>(null);
   const [gerandoPdf, setGerandoPdf] = useState(false);
   // O erro da água e o do PDF, sem `window.alert`: uma frase só, na faixa abaixo das placas.
   const [aviso, setAviso] = useState<string | null>(null);
@@ -296,7 +308,7 @@ export function GestaoView() {
   const trocarAgua = async (ticket: Ticket) => {
     setAviso(null);
     if ((await alternarAgua(ticket)) === false) {
-      setAviso(`A água da ${ticket.id} não mudou. Verifique a conexão e tente de novo.`);
+      setAviso(`A goteira da ${ticket.id} não mudou. Verifique a conexão e tente de novo.`);
     }
   };
 
@@ -333,6 +345,29 @@ export function GestaoView() {
 
   const abrirAcao = (acao: AcaoDoPainel) => {
     if (selecionada) setModal({ acao, id: selecionada });
+  };
+  /** Quem abriu o modal pode ter sumido (o "Reabrir" de uma OS que reabriu): o foco cai na 1ª ação do painel. */
+  const primeiraAcaoDoPainel = () => document.querySelector<HTMLElement>('[data-acao-da-os]');
+
+  /**
+   * "Assumir" na placa "Sem responsável": a pessoa logada vira responsável, com a mesma
+   * gravação e a mesma entrada de histórico do modal (`useGravarResponsavel`). O botão
+   * some quando grava, e o foco vai para o "Atribuir" (que pode desfazer).
+   */
+  const assumir = async (ticket: Ticket) => {
+    if (assumindo || !currentUser?.email) return;
+    setAssumindo(ticket.id);
+    setAviso(null);
+    try {
+      const problema = await gravarResponsavel(ticket, { email: currentUser.email, name: currentUser.name || currentUser.email });
+      if (problema) {
+        setAviso(`A ${ticket.id} continua sem responsável: ${problema}`);
+        return;
+      }
+      requestAnimationFrame(() => document.querySelector<HTMLElement>(BOTAO_ATRIBUIR)?.focus());
+    } finally {
+      setAssumindo(null);
+    }
   };
 
   // Ao montar com `?os=`, devolve o `view=gestao` que o efeito de URL do AppContext tira
@@ -381,11 +416,13 @@ export function GestaoView() {
       if (indiceDoFoco >= 0) selecionar(linhas[indiceDoFoco].ticket.id);
     },
     // R escreve: leva o foco ao compositor da OS aberta (se houver um na tela).
-    // E troca a etapa: aperta o botão do painel, com o foco nele antes, para o modal
-    // devolver o foco ao botão quando fechar (o `ModalShell` guarda quem tinha o foco).
+    // E troca a etapa (ou reabre, na encerrada) e A atribui: apertam o botão do painel,
+    // com o foco nele antes, para o modal devolver o foco ao botão quando fechar (a
+    // moldura `Dialogo` guarda quem tinha o foco).
     onTecla: tecla => {
-      if (tecla === 'e' || tecla === 'E') {
-        const botao = document.querySelector<HTMLButtonElement>(BOTAO_TROCAR_ETAPA);
+      const botaoDaTecla = { e: BOTAO_TROCAR_ETAPA, a: BOTAO_ATRIBUIR }[tecla.toLowerCase()];
+      if (botaoDaTecla) {
+        const botao = document.querySelector<HTMLButtonElement>(botaoDaTecla);
         if (!botao) return false;
         botao.focus();
         botao.click();
@@ -479,7 +516,7 @@ export function GestaoView() {
               OS
             </th>
             <th scope="col" className={`${cabecalho} w-[30px] px-0 text-center ${MUITO_ESTREITA}`}>
-              <span className="sr-only">Água</span>
+              <span className="sr-only">Goteira</span>
             </th>
             <th scope="col" className={cabecalho}>
               Assunto
@@ -546,12 +583,14 @@ export function GestaoView() {
                 </td>
                 <td className={`${c} px-0 text-center ${MUITO_ESTREITA}`}>
                   {/* Marcada, a gota fica sempre; solta, aparece no hover e no foco da linha
-                      (como no protótipo). O estado é o do documento: ver a placa do painel. */}
+                      (como no protótipo). ⚠️ Encerrada não tem gota: o aviso de chuva só lê
+                      OS abertas (`api/_lib/rainAlert.js`), e ligar ali não avisaria ninguém. */}
+                  {!linha.encerrada && (
                   <button
                     type="button"
                     aria-pressed={Boolean(ticket.waterIssue)}
                     aria-disabled={salvandoAgua(ticket.id) || undefined}
-                    aria-label={`Água (goteira) na ${ticket.id}`}
+                    aria-label={`Goteira na ${ticket.id}`}
                     title={tituloDaAgua(linha.encerrada)}
                     onClick={event => {
                       event.stopPropagation();
@@ -567,6 +606,7 @@ export function GestaoView() {
                   >
                     <AguaIcon size={16} />
                   </button>
+                  )}
                 </td>
                 <td className={c} title={repairMojibake(ticket.subject)}>
                   <div className={umaLinha}>{repairMojibake(ticket.subject)}</div>
@@ -799,6 +839,7 @@ export function GestaoView() {
                 rascunhos={rascunhos}
                 onAcao={abrirAcao}
                 agua={{ onAlternar: () => void trocarAgua(mostrada.ticket), salvando: salvandoAgua(mostrada.ticket.id) }}
+                assumir={{ onAssumir: () => void assumir(mostrada.ticket), assumindo: assumindo === mostrada.ticket.id }}
               />
             ) : (
               <>
@@ -829,6 +870,7 @@ export function GestaoView() {
           [['J', 'K'], 'anda'],
           [['ENTER'], 'abre'],
           [['E'], 'etapa'],
+          [['A'], 'atribui'],
           [['R'], 'escreve'],
           [['CTRL', 'ENTER'], 'envia'],
           [['ESC'], 'fecha'],
@@ -844,12 +886,18 @@ export function GestaoView() {
         ))}
       </div>
 
-      {/* Os mesmos modais da Gestão antiga. ⚠️ Com um deles aberto, J/K/E/R/Esc da lista
-          ficam mudos: a guarda de `useAtalhosDaLista` olha `[role=dialog][aria-modal=true]`,
-          que o `ModalShell` é. O Esc é do modal, e o foco volta ao botão que o abriu. */}
-      {modal?.acao === 'etapa' && <EtapaModal ticketId={modal.id} onClose={() => setModal(null)} />}
-      {modal?.acao === 'responsavel' && <ResponsavelModal ticketId={modal.id} onClose={() => setModal(null)} />}
-      {modal?.acao === 'proxima' && <ProximaAcaoModal ticketId={modal.id} onClose={() => setModal(null)} />}
+      {/* Os modais desta tela (F2.1e). ⚠️ Com um deles aberto, J/K/E/A/R/Esc da lista ficam
+          mudos: a guarda de `useAtalhosDaLista` olha `dialog[open]`, que a moldura
+          (`Dialogo`, `showModal`) é. O Esc é do modal, e o foco volta ao botão que o abriu. */}
+      {modal?.acao === 'etapa' && (
+        <ModalTrocarEtapa ticketId={modal.id} onFechar={() => setModal(null)} focoDeVolta={primeiraAcaoDoPainel} />
+      )}
+      {modal?.acao === 'responsavel' && (
+        <ModalAtribuir ticketId={modal.id} onFechar={() => setModal(null)} focoDeVolta={primeiraAcaoDoPainel} />
+      )}
+      {modal?.acao === 'proxima' && (
+        <ModalQuandoAnda ticketId={modal.id} onFechar={() => setModal(null)} focoDeVolta={primeiraAcaoDoPainel} />
+      )}
     </div>
   );
 }

@@ -182,7 +182,7 @@ describe('o recorte que vai escrito no PDF da lista', () => {
     expect(papel(escolhas({ placa: 'suspensas' }))).toContain('Somente suspensas');
     expect(papel(escolhas({ placa: 'sem-responsavel' }))).toContain('Somente sem responsável');
     expect(papel(escolhas({ placa: 'travadas' }))).toContain('Somente travadas');
-    expect(papel(escolhas({ placa: 'agua' }))).toContain('Somente problemas de água');
+    expect(papel(escolhas({ placa: 'agua' }))).toContain('Somente goteira');
     expect(papel(escolhas({ minhas: true }))).toContain('Somente as minhas');
     expect(papel(escolhas({ placa: 'etapa:Em orçamento', sedes: ['BN', 'PQL3'] }))).toContain('Sede: BN, PQL3 · Etapa: Em orçamento');
     expect(papel(escolhas())).toContain('Sem filtros');

@@ -2,10 +2,8 @@ import React, { useEffect, useState } from 'react';
 import { Loader2, UserRound } from 'lucide-react';
 import { ModalShell } from '../../components/ui/ModalShell';
 import { useApp } from '../../context/AppContext';
-import { fetchUsers, type DirectoryUser } from '../../services/directoryApi';
-import { mensagemDeErro } from '../../utils/errorMessage';
+import { useGravarResponsavel, usePessoasResponsaveis } from '../../hooks/useResponsavelDaOs';
 import { repairMojibake } from '../../utils/text';
-import type { HistoryItem } from '../../types';
 
 /**
  * Quem responde por esta OS não parar.
@@ -15,42 +13,19 @@ import type { HistoryItem } from '../../types';
  * responde pelo prazo. "Construtora" não abre o sistema nem é cobrada por uma OS.
  *
  * A lista oferece só Admin e Gestor — são os papéis que conseguem agir sobre a OS.
- * Nomear alguém que não pode mexer seria criar responsabilidade sem poder.
+ * Nomear alguém que não pode mexer seria criar responsabilidade sem poder. A lista e a
+ * gravação moram em `useResponsavelDaOs` desde a F2.1e (a Gestão nova grava igual).
  */
 export function ResponsavelModal({ ticketId, onClose }: { ticketId: string; onClose: () => void }) {
-  const { tickets, currentUser, updateTicket } = useApp();
+  const { tickets, currentUser } = useApp();
   const ticket = tickets.find(item => item.id === ticketId) || null;
 
-  const [pessoas, setPessoas] = useState<DirectoryUser[]>([]);
-  const [carregando, setCarregando] = useState(true);
+  const { pessoas, carregando, erro: erroAoCarregar } = usePessoasResponsaveis();
+  const gravar = useGravarResponsavel();
   const [escolhido, setEscolhido] = useState<string>('');
   const [salvando, setSalvando] = useState(false);
-  const [erro, setErro] = useState('');
-
-  useEffect(() => {
-    let cancelado = false;
-    (async () => {
-      try {
-        const todos = await fetchUsers();
-        if (cancelado) return;
-        setPessoas(
-          todos.filter(
-            pessoa =>
-              (pessoa.role === 'Admin' || pessoa.role === 'Gestor') &&
-              pessoa.active !== false &&
-              pessoa.status !== 'Inativo'
-          )
-        );
-      } catch (e) {
-        if (!cancelado) setErro(mensagemDeErro(e, 'Não foi possível carregar as pessoas.'));
-      } finally {
-        if (!cancelado) setCarregando(false);
-      }
-    })();
-    return () => {
-      cancelado = true;
-    };
-  }, []);
+  const [erroAoSalvar, setErro] = useState('');
+  const erro = erroAoSalvar || erroAoCarregar;
 
   useEffect(() => {
     setEscolhido(ticket?.responsible?.email || '');
@@ -66,33 +41,12 @@ export function ResponsavelModal({ ticketId, onClose }: { ticketId: string; onCl
     setSalvando(true);
     setErro('');
     try {
-      const pessoa = pessoas.find(item => item.email === escolhido) || null;
-      // `setAt` reinicia o relógio de "sem progresso": quem assume uma OS parada há
-      // 39 dias merece a janela inteira, não uma cobrança no mesmo segundo.
-      const responsible = pessoa
-        ? { email: pessoa.email, name: pessoa.name, setAt: new Date() }
-        : null;
-      const entrada: HistoryItem = {
-        id: crypto.randomUUID(),
-        type: 'system',
-        sender: currentUser?.name || 'Sistema',
-        time: new Date(),
-        text: responsible
-          ? `Responsável pela OS: ${responsible.name} (${responsible.email}).`
-          : `Responsável removido${atual ? ` (era ${atual.name})` : ''}.`,
-        visibility: 'internal',
-      };
-      const ok = await updateTicket(ticket.id, {
-        responsible,
-        history: [...(ticket.history || []), entrada],
-      });
-      if (!ok) {
-        setErro('Não foi possível salvar. Verifique a conexão e tente de novo.');
+      const problema = await gravar(ticket, pessoas.find(item => item.email === escolhido) || null);
+      if (problema) {
+        setErro(problema);
         return;
       }
       onClose();
-    } catch (e) {
-      setErro(mensagemDeErro(e, 'Não foi possível definir o responsável.'));
     } finally {
       setSalvando(false);
     }

@@ -69,7 +69,7 @@ describe('o recorte escrito no cabeçalho', () => {
   it('nomeia os atalhos que a tela mostra como botão', () => {
     const r = descreverRecorte({ travadas: true, agua: true, busca: '  quadra  ' }, { total: 207, exibidas: 5 });
     expect(r.filtros).toContain('Somente travadas');
-    expect(r.filtros).toContain('Somente problemas de água');
+    expect(r.filtros).toContain('Somente goteira');
     expect(r.filtros).toContain('Busca: "quadra"');
   });
 

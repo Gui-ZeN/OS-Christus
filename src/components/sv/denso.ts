@@ -32,7 +32,7 @@ export const placaFiltro = `inline-flex h-8 shrink-0 items-center gap-2 rounded-
 export const placaFiltroAmarela = `inline-flex h-8 shrink-0 items-center gap-2 rounded-[3px] border-2 border-sv-regua-forte bg-sv-placa px-[11px] font-placa text-[14px] font-bold uppercase tracking-[0.05em] text-sv-tinta hover:bg-sv-chao aria-pressed:bg-sv-amarelo aria-pressed:text-sv-sobre-amarelo ${base}`;
 /** A placa vermelha (Travadas, na Gestão): contorno vermelho; pressionada, cheia. */
 export const placaFiltroVermelha = `inline-flex h-8 shrink-0 items-center gap-2 rounded-[3px] border-2 border-sv-vermelho bg-sv-placa px-[11px] font-placa text-[14px] font-bold uppercase tracking-[0.05em] text-sv-vermelho hover:bg-sv-chao aria-pressed:bg-sv-vermelho aria-pressed:text-sv-sobre-vermelho ${base}`;
-/** A placa azul (Água, na Gestão). */
+/** A placa azul (Goteira, na Gestão). */
 export const placaFiltroAzul = `inline-flex h-8 shrink-0 items-center gap-2 rounded-[3px] border-2 border-sv-azul bg-sv-placa px-[11px] font-placa text-[14px] font-bold uppercase tracking-[0.05em] text-sv-azul hover:bg-sv-chao aria-pressed:bg-sv-azul aria-pressed:text-sv-sobre-azul ${base}`;
 /** Placa leve (Especialidade, Mostrar inativos, Editar especialidades). */
 export const placaLeve = `inline-flex h-8 shrink-0 items-center gap-2 rounded-[3px] border-[1.5px] border-sv-tinta-3 bg-sv-placa px-[11px] font-placa text-[14px] font-bold uppercase tracking-[0.05em] text-sv-tinta hover:bg-sv-chao aria-pressed:border-sv-regua-forte aria-pressed:bg-sv-tinta aria-pressed:text-sv-chao aria-expanded:border-sv-regua-forte ${base}`;
@@ -56,6 +56,15 @@ export const sinalTracejado = 'inline-flex shrink-0 items-center gap-1.5 rounded
 /** Campo do formulário da ficha. */
 export const campo = 'h-9 w-full min-w-0 rounded-[3px] border-2 border-sv-regua-forte bg-sv-placa px-2 text-[14px] text-sv-tinta placeholder:text-sv-tinta-3 focus-visible:border-sv-azul';
 export const rotuloDoCampo = 'text-[12px] font-semibold text-sv-tinta-2';
+
+/**
+ * Escolha dentro de um modal (etapa, pessoa, prazo): placa menor; marcada, amarela.
+ * Ocupada (gravando) fica `aria-disabled`, e não `disabled`: o botão desligado perde o
+ * foco, e o foco ia parar no `body` no meio do modal.
+ */
+export const escolha = `inline-flex min-h-[30px] shrink-0 items-center gap-1 rounded-[3px] border-2 border-sv-regua-forte bg-sv-placa px-[9px] py-0.5 text-left font-placa text-[13px] font-bold uppercase leading-tight tracking-[0.05em] text-sv-tinta hover:bg-sv-chao aria-pressed:bg-sv-amarelo aria-pressed:text-sv-sobre-amarelo aria-disabled:cursor-wait aria-disabled:opacity-60 ${base}`;
+/** A escolha que tira a OS do fluxo (Cancelar OS): contorno vermelho; marcada, cheia. */
+export const escolhaPerigo = `inline-flex min-h-[30px] shrink-0 items-center gap-1 rounded-[3px] border-2 border-sv-vermelho bg-sv-placa px-[9px] py-0.5 text-left font-placa text-[13px] font-bold uppercase leading-tight tracking-[0.05em] text-sv-vermelho hover:bg-sv-chao aria-pressed:bg-sv-vermelho aria-pressed:text-sv-sobre-vermelho aria-disabled:cursor-wait aria-disabled:opacity-60 ${base}`;
 
 /** Especialidade como tag na lista (não é controle). */
 export const tag = 'inline-flex h-[22px] items-center rounded-[3px] border-[1.5px] border-sv-regua px-[7px] text-[12.5px] text-sv-tinta-2';

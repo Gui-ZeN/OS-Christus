@@ -223,6 +223,37 @@ test.describe('troca de etapa pela Inbox', () => {
     return (Array.isArray(os?.history) ? os.history : []) as Array<Record<string, unknown>>;
   }
 
+  // F2.1e: a Caixa pede o motivo só quando o servidor exige (`motivoExigido`, a mesma
+  // função da ação). Andar para a frente vai sem motivo; voltar ainda exige.
+  test('avançar vai sem motivo; voltar ainda exige o motivo', async ({ page }) => {
+    const { acoes } = gravarPedidos(page);
+    await loginWithPassword(page, managerEmail, password);
+    await abrirSeletorDeEtapa(page, LIFECYCLE_TICKET_IDS.parecer);
+
+    await page.getByLabel('Nova etapa da OS').selectOption('Em orçamento');
+    await expect(page.getByPlaceholder(/motivo da transição \(opcional/i)).toBeVisible();
+    await page.getByRole('button', { name: /Salvar e mover para/i }).click();
+    const semAvisar = page.getByRole('button', { name: /alterar sem avisar/i });
+    if (await semAvisar.isVisible().catch(() => false)) await semAvisar.click();
+    await expect
+      .poll(async () => (await readTicketState(LIFECYCLE_TICKET_IDS.parecer))?.status, { timeout: 15000 })
+      .toBe('Aguardando Orçamento');
+    const troca = acoes.find(a => a.acao === 'trocar-etapa') as { dados: Record<string, unknown> };
+    expect(troca.dados).toMatchObject({ etapa: 'Em orçamento' });
+    expect(troca.dados).not.toHaveProperty('motivo');
+
+    // Voltar (Em orçamento → Em análise) sem motivo: avisa e não grava.
+    const alterar = page.getByRole('button', { name: /alterar etapa/i });
+    if (await alterar.isVisible().catch(() => false)) await alterar.click();
+    await page.getByLabel('Nova etapa da OS').selectOption('Em análise');
+    await expect(page.getByPlaceholder(/motivo da transição \(obrigatório\)/i)).toBeVisible();
+    await page.getByRole('button', { name: /Salvar e mover para/i }).click();
+    await expect(page.getByText('Informe o motivo da transição manual de status.')).toBeVisible();
+    await page.waitForTimeout(500);
+    expect((await readTicketState(LIFECYCLE_TICKET_IDS.parecer))?.status).toBe('Aguardando Orçamento');
+    expect(acoes.filter(a => a.acao === 'trocar-etapa')).toHaveLength(1);
+  });
+
   // F2.0b: com uma troca armada, o texto do composer era APAGADO sem ir a lugar nenhum.
   // Agora vira nota interna — e a troca acontece do mesmo jeito.
   test('texto digitado junto com a troca de etapa vira nota interna', async ({ page }) => {

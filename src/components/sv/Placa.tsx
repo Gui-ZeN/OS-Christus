@@ -12,8 +12,6 @@ const TONS = {
   vermelho: 'border-sv-vermelho bg-sv-vermelho text-sv-sobre-vermelho',
   verde: 'border-sv-verde bg-sv-verde text-sv-sobre-verde',
   azul: 'border-sv-azul bg-sv-azul text-sv-sobre-azul',
-  /** Um fato, não uma ação (Água, no painel da Gestão): o azul só no contorno. */
-  'azul-contorno': 'border-sv-azul bg-sv-placa text-sv-azul',
 } as const;
 
 export type TomDaPlaca = keyof typeof TONS;

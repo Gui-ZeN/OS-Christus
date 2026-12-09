@@ -9,6 +9,19 @@ export function listaCabeNoAviso(lista: string[]) {
 }
 
 /**
+ * Somar um endereço à lista do aviso: a lista nova, ou a frase do porquê não. Mora fora
+ * do componente desde a F2.1e: o modal de etapa da Gestão nova tem a mesma lista com
+ * outra pele, e a regra (um endereço só, válido, até o teto) tem de ser uma.
+ */
+export function adicionarDestinatario(lista: string[], texto: string): { lista: string[] } | { erro: string } {
+  const email = firstEmail(texto);
+  if (!email || !isValidEmail(email)) return { erro: 'E-mail inválido.' };
+  if (lista.includes(email)) return { lista };
+  if (lista.length >= MAX_DESTINATARIOS) return { erro: `No máximo ${MAX_DESTINATARIOS} destinatários.` };
+  return { lista: [...lista, email] };
+}
+
+/**
  * Para quem vai o aviso — editável (30/11/2026).
  *
  * Quem abre a OS nem sempre é quem pediu: a infra registra pela sede, e o e-mail de
@@ -28,16 +41,12 @@ export function ListaDeDestinatarios({
   const [erro, setErro] = useState('');
 
   const adicionar = () => {
-    const email = firstEmail(novo);
-    if (!email || !isValidEmail(email)) {
-      setErro('E-mail inválido.');
+    const resultado = adicionarDestinatario(valor, novo);
+    if ('erro' in resultado) {
+      setErro(resultado.erro);
       return;
     }
-    if (!valor.includes(email) && valor.length >= MAX_DESTINATARIOS) {
-      setErro(`No máximo ${MAX_DESTINATARIOS} destinatários.`);
-      return;
-    }
-    if (!valor.includes(email)) aoMudar([...valor, email]);
+    if (resultado.lista !== valor) aoMudar(resultado.lista);
     setNovo('');
     setErro('');
   };

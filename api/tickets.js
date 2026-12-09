@@ -2012,9 +2012,9 @@ async function aplicarTrocaDeEtapa(tx, { db, id, chave, user, actor, rotuloDoAto
   }
   // R4: a mesma etapa reescreveria o status canônico e zeraria o relógio da etapa.
   if (etapaAtual === etapa) return { recusa: [409, 'mesma-etapa', 'A OS já está nesta etapa.'] };
-  // R5 / R10: voltar, pular, cancelar e reabrir pedem motivo.
+  // R5 / R10: voltar, cancelar e reabrir pedem motivo (pular adiante deixou de pedir em 08/12).
   if (!motivo && motivoExigido(data.status, etapa)) {
-    return { recusa: [400, 'motivo-ausente', 'Informe o motivo: voltar, pular, cancelar ou reabrir pede explicação.'] };
+    return { recusa: [400, 'motivo-ausente', 'Informe o motivo: voltar, cancelar ou reabrir pede explicação.'] };
   }
 
   // R6: classificação contra o catálogo — a que veio agora, ou a já gravada. Exigida

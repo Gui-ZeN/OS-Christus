@@ -8,7 +8,7 @@
  *
  * ⚠️ F2.0b (03/12/2026): o PATCH só troca a etapa no Aceitar (caso 1). As outras trocas
  * passaram para a ação `?route=acao`, que resolve a data pela MESMA `aplicarTransicaoDeEtapa`.
- * Pular, voltar e reabrir pedem motivo na ação; nos casos de data recusada o `codigo` prova
+ * Voltar, cancelar e reabrir pedem motivo na ação (pular adiante não, desde 08/12); nos casos de data recusada o `codigo` prova
  * que a recusa é da data, não do motivo.
  *
  * Pré-requisitos: emulador (auth 9099 + firestore 8080) e `npm run dev:seed`.

@@ -595,10 +595,10 @@ export function OsBoardView() {
               ? 'border-roman-primary bg-roman-primary/10 text-roman-text-main'
               : 'border-roman-border bg-roman-surface text-roman-text-sub hover:border-roman-primary/40 hover:text-roman-text-main'
           }`}
-          title="OS marcadas como problema de água — as que a chuva faz reaparecer"
+          title="OS marcadas com goteira — as que a chuva faz reaparecer"
         >
           <Droplets size={14} />
-          Água ({totalDeAgua})
+          Goteira ({totalDeAgua})
         </button>
         <label className="inline-flex min-h-6 cursor-pointer items-center gap-1.5 text-sm text-roman-text-sub">
           <input

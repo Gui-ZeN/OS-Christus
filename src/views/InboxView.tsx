@@ -21,6 +21,7 @@ import {
   statusCanonicoDaEtapa,
   statusDaEtapa,
 } from '../../api/_lib/etapas.js';
+import { motivoExigido } from '../../api/_lib/acoesDaOs.js';
 import { TICKET_STATUS } from '../constants/ticketStatus';
 import { mergeEmails, normalizeForMatching, parseEmailTokens, sugerirInteressados } from './inbox/recipients';
 import { isTicketOpen } from '../constants/ticketLifecycle';
@@ -1258,7 +1259,10 @@ export function InboxView() {
             return;
           }
           const statusReason = statusTransitionReason.trim();
-          if (!statusReason) {
+          // ⚠️ O MOTIVO SÓ QUANDO O SERVIDOR EXIGE (F2.1e): voltar, cancelar ou reabrir. A
+          // função é a MESMA da ação (`api/_lib/acoesDaOs.js`); andar para a frente não pede,
+          // e o motivo vazio não vai no pedido (`troca.motivo` abaixo).
+          if (!statusReason && motivoExigido(activeTicket.status, etapaDe(requestedStatus))) {
             showToast('Informe o motivo da transição manual de status.', 3000);
             setIsSending(false);
             return;
@@ -2648,7 +2652,11 @@ export function InboxView() {
                               type="text"
                               value={statusTransitionReason}
                               onChange={event => setStatusTransitionReason(event.target.value)}
-                              placeholder="Motivo da transição (obrigatório)"
+                              placeholder={
+                                motivoExigido(activeTicket.status, etapaDe(statusDraft))
+                                  ? 'Motivo da transição (obrigatório)'
+                                  : 'Motivo da transição (opcional: a OS anda para a frente)'
+                              }
                               className="w-full rounded-sm border border-roman-primary/35 bg-roman-primary/12 px-3 py-2 text-sm text-roman-text-main outline-none focus:border-roman-primary"
                               /* O motivo acompanha o SELETOR, não a resposta ao
                                  solicitante: reabrir exige justificar, e com `isClosed`
