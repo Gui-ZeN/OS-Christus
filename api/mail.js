@@ -11,7 +11,7 @@ import { buildNoticeEmailTemplate, buildTicketEmailTemplate, renderTemplateStrin
 import { diaEmFortaleza, ehCoordenadorDaSede, horaEmFortaleza, montarAgendaDoDia } from './_lib/agendaDoDia.js';
 import { cobreASede, donoDoAlertaDeFalta, precisaDeAlertaDeFalta, precisaDeChecagem } from './_lib/checagemDaVisita.js';
 import { montarRevisaoSemanal } from './_lib/fechamentoAssistido.js';
-import { chaveDeEnvio, enviarUmaVez } from './_lib/envioUnico.js';
+import { chaveDeEnvio, enviarUmaVez, reivindicarEnvio } from './_lib/envioUnico.js';
 import { conviteDaVisita } from './_lib/convite.js';
 import { lerConfiguracao } from './_lib/modoDeEnvio.js';
 import { resumoDaAgenda, resumoDoFimDoDia, resumoSemConfirmacao } from './_lib/resumosDaOperacao.js';
@@ -1750,12 +1750,36 @@ async function handleSend(req, res) {
       trigger === 'EMAIL-NOVA-OS' &&
       (await canSendPublicCreationEmail(db, ticketId, firstEmail(toEmailInput) || '', internalCopy));
 
+    /*
+     * ⚠️ UMA VEZ POR OS (contenção, seguranca 09/12/2026). O ramo público não tem login:
+     * nos 10 minutos depois de criar a OS, qualquer um pedia esta confirmação quantas
+     * vezes quisesse — 15 de 15 saíram na sonda, cada uma com as até 60 cópias que o
+     * próprio anônimo gravou no formulário. A caixa corporativa virava relay de spam.
+     * Agora o primeiro pedido de cada destino (solicitante, triagem) reivindica o envio
+     * no banco (`create()` atômico); os seguintes não enviam. Se o envio falhar depois
+     * da reivindicação, a confirmação não sai — como antes, a tela não tenta de novo.
+     */
+    if (isPublicCreationEmail) {
+      const chave = chaveDeEnvio(['nova-os', ticketId, internalCopy ? 'triagem' : 'solicitante']);
+      if (!(await reivindicarEnvio(db, chave))) {
+        return sendJson(res, 200, { ok: true, skipped: 'ja-enviado' });
+      }
+    }
+
     let quemEnvia = null;
     if (!isPublicCreationEmail) {
       const user = automatedOutboxDelivery
         ? null
         : preauthenticatedUser || await requireAuthenticatedUser(req);
       quemEnvia = user;
+      // ⚠️ O USUARIO NÃO ENVIA POR AQUI (02/12/2026; trazido para a contenção em 09/12).
+      // Esta rota aceita destinatário e html do chamador e sai assinada pela caixa
+      // corporativa; exigia só login + território, então um Usuario mandava qualquer
+      // e-mail para qualquer endereço em nome da OS da sede dele (seguranca). Nenhuma
+      // tela do Usuario envia — a criação pelo formulário vai pelo caminho público acima.
+      if (user && !['Admin', 'Gestor', 'Diretor'].includes(user.role)) {
+        return sendJson(res, 403, { ok: false, error: 'Permissão insuficiente.' });
+      }
       // Perfis não-Admin só disparam e-mail de OS dentro do seu escopo
       // territorial — evita usar o remetente corporativo como relay para OS de
       // outra região (texto/destinatário controlados pelo chamador).
@@ -1825,6 +1849,8 @@ async function handleSend(req, res) {
       text = '';
       body.ccEmail = '';
       body.cc = '';
+      // O token do cabeçalho `X-OS-Tracking-Token` é o da OS, não o que veio no pedido.
+      trackingToken = t.trackingToken ? String(t.trackingToken) : null;
       const serviceName = String(t.macroServiceName || t.serviceCatalogName || t.service || '');
       const ctaUrl = t.trackingToken
         ? `${process.env.APP_BASE_URL || process.env.PUBLIC_APP_URL || 'https://serv3.vercel.app'}/?tracking=${encodeURIComponent(t.trackingToken)}`
@@ -1878,7 +1904,12 @@ async function handleSend(req, res) {
     // arbitrários do bucket (SSRF/exfiltração de contratos de outra sede). No fluxo
     // público, as fotos da abertura acompanham o e-mail (feature intencional), mas
     // vindas do DOC DO SERVIDOR (paths da própria OS), não do payload do cliente.
-    const outboundAttachments = isPublicCreationEmail
+    // ⚠️ A confirmação ao SOLICITANTE sai sem anexos (decisão do dono, 09/12/2026): o
+    // endereço é digitado por um anônimo, e os arquivos também. A cópia de triagem,
+    // que vai à caixa interna, continua levando as fotos da abertura.
+    const outboundAttachments = isPublicCreationEmail && !internalCopy
+      ? []
+      : isPublicCreationEmail
       ? await resolveOutboundAttachments(
           (Array.isArray(ticketDataForSend?.attachments) ? ticketDataForSend.attachments : []).map(a => ({
             path: a?.path,
@@ -1992,7 +2023,12 @@ async function handleSend(req, res) {
       triggerKey !== 'EMAIL-DIRETORIA-SOLUCAO' &&
       triggerKey !== 'EMAIL-DIRETORIA-APROVACAO';
     const overrideConversationCopies = body.overrideConversationCopies === true;
-    const baseCcRecipients = shouldUseConversationCopies
+    // ⚠️ A confirmação pública vai SÓ ao solicitante (contenção, seguranca 09/12/2026):
+    // somar as cópias da OS mandava o e-mail aos até 60 endereços que o próprio anônimo
+    // gravou no formulário. O CC fixo da caixa de recebimento (abaixo) continua.
+    const baseCcRecipients = isPublicCreationEmail
+      ? []
+      : shouldUseConversationCopies
       ? filterCopyRecipients(
           overrideConversationCopies
             ? mergeEmailLists(body.ccEmail || body.cc || '')
