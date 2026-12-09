@@ -14,7 +14,6 @@ import { botaoAcao, botaoApoio, botaoTexto, campo, campoComErro, foco, rotulo } 
 import { useApp } from '../context/AppContext';
 import { Ticket, HistoryItem } from '../types';
 import { TICKET_STATUS } from '../constants/ticketStatus';
-import { notifyTicketCreated } from '../services/ticketEmail';
 import {
   CatalogMacroService,
   CatalogRegion,
@@ -137,6 +136,11 @@ export function PublicFormView({ onBack }: PublicFormViewProps) {
     else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formData.email)) newErrors.email = 'E-mail inválido';
     const invalidInterestedEmail = parseEmailList(formData.interestedEmails).invalid[0];
     if (invalidInterestedEmail) newErrors.interestedEmails = `E-mail inválido: ${invalidInterestedEmail}`;
+    // O servidor recusa mais de 10 (api/tickets.js, decisão do dono 09/12/2026): avisar
+    // aqui evita a pessoa preencher o formulário inteiro e perder no envio.
+    else if (parseEmailList(formData.interestedEmails).valid.length > 10) {
+      newErrors.interestedEmails = 'Informe no máximo 10 e-mails de interessados.';
+    }
     if (!formData.subject.trim()) newErrors.subject = 'Assunto é obrigatório';
     if (!formData.description.trim()) newErrors.description = 'Descrição é obrigatória';
     if (!formData.sector.trim()) newErrors.sector = 'Local é obrigatório';
@@ -199,8 +203,9 @@ export function PublicFormView({ onBack }: PublicFormViewProps) {
           { id: crypto.randomUUID(), type: 'system', sender: 'Sistema', time: now, text: 'Solicitação registrada via formulário público. Aguardando triagem.' },
         ] as HistoryItem[],
       };
+      // A confirmação ao solicitante e a cópia à triagem saem do servidor, na criação
+      // (F2.2b-2): o formulário não pede mais e-mail nenhum.
       const createdTicket = await addTicket(draftTicket, files);
-      void notifyTicketCreated(createdTicket);
       setCreatedId(createdTicket.id);
       setCreatedToken(createdTicket.trackingToken);
       setIsSubmitting(false);

@@ -121,50 +121,6 @@ function normalizeEmailAttachments(attachments: TicketAttachment[] = []) {
 export const shouldNotifyRequesterForStatus: (ticket: Ticket, status: string, previousStatus: string) => boolean =
   avisoChegaAoSolicitante;
 
-export async function notifyTicketCreated(ticket: Ticket) {
-  const requesterEmail = resolveTicketEmail(ticket);
-  if (!requesterEmail) return;
-
-  const variables = await buildVariables(ticket);
-  // Fotos anexadas na abertura (formulário) acompanham o e-mail de criação da OS —
-  // tanto a confirmação ao solicitante quanto a cópia de triagem ao gestor.
-  const ticketAttachments = normalizeEmailAttachments(Array.isArray(ticket.attachments) ? ticket.attachments : []);
-  await postEmail({
-    ticketId: ticket.id,
-    trackingToken: ticket.trackingToken,
-    toEmail: requesterEmail,
-    trigger: 'EMAIL-NOVA-OS',
-    attachments: ticketAttachments,
-    variables,
-    templateData: {
-      title: 'Nova solicitação registrada',
-      intro: 'Recebemos sua solicitação e ela já está em análise pela equipe.',
-      ticketSubject: ticket.subject,
-      status: ticket.status,
-      ctaUrl: buildTrackingUrl(ticket),
-      ctaLabel: 'Ver atualização',
-    },
-  });
-
-  await postEmail({
-    ticketId: ticket.id,
-    trackingToken: ticket.trackingToken,
-    trigger: 'EMAIL-NOVA-OS',
-    internalCopy: true,
-    skipThread: true,
-    attachments: ticketAttachments,
-    variables,
-    templateData: {
-      title: 'Nova OS na fila de triagem',
-      intro: `${ticket.id} foi registrada e já pode ser triada pela equipe.`,
-      ticketSubject: ticket.subject,
-      status: ticket.status,
-      ctaUrl: buildTrackingUrl(ticket),
-      ctaLabel: 'Ver atualização',
-    },
-  });
-}
-
 export async function notifyTicketPublicReply(
   ticket: Ticket,
   sender: string,

@@ -1,0 +1,192 @@
+{
+  "conversa": {
+    "ccEmail": "caixa-fixa@christus.com.br",
+    "gmailThreadId": "gthread-1",
+    "lastDirection": "outbound",
+    "lastMessageId": "<os-<OS>-<id>@christus.com.br>",
+    "lastOutboundAt": "<instante>",
+    "participants": [
+      "maria@cliente.example",
+      "caixa-fixa@christus.com.br"
+    ],
+    "references": [
+      "<os-<OS>-<id>@christus.com.br>"
+    ],
+    "rootMessageId": "<os-<OS>-<id>@christus.com.br>",
+    "subject": "<OS> - PQL3 - Infiltração no teto da sala 12",
+    "threadScope": "requester",
+    "ticketId": "<OS>",
+    "toEmail": "maria@cliente.example",
+    "updatedAt": "<instante>"
+  },
+  "emails": [
+    {
+      "cabecalhos": {
+        "Cc": "caixa-fixa@christus.com.br",
+        "Content-Type": "multipart/alternative; boundary=\"oschristus_alt_<b>\"",
+        "From": "Serv3 <os@christus.com.br>",
+        "MIME-Version": "1.0",
+        "Message-Id": "<os-<OS>-<id>@christus.com.br>",
+        "Subject": "[B]<OS> - PQL3 - Infiltração no teto da sala 12",
+        "To": "maria@cliente.example",
+        "X-OS-Ticket-ID": "<OS>",
+        "X-OS-Tracking-Token": "<TRK>"
+      },
+      "corpo": "--oschristus_alt_<b>\r\nContent-Type: text/plain; charset=\"UTF-8\"\r\n\r\nOlá Maria Solicitante,\n\nRecebemos sua solicitação e ela já entrou na fila de triagem.\n\nSede: PQL3\r\n\r\n--oschristus_alt_<b>\r\nContent-Type: text/html; charset=\"UTF-8\"\r\n\r\n\n<!doctype html>\n<html lang=\"pt-BR\">\n  <body style=\"margin:0;padding:20px 16px;background:#ffffff;color:#1f2328;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;\">\n    <div style=\"max-width:560px;\">\n      <div style=\"font-size:11px;letter-spacing:1.2px;text-transform:uppercase;color:#5a626b;\">Recebimento</div>\n      <div style=\"margin:6px 0 0;font-size:18px;font-weight:600;line-height:1.35;\"><OS> registrada</div>\n      <div style=\"margin:3px 0 0;font-size:13px;color:#5a626b;\"><OS> · Nova OS</div>\n      <div style=\"margin:18px 0 0;\"><p style=\"margin:0 0 12px;color:#32383f;font-size:15px;line-height:1.6;\">Olá Maria Solicitante,</p><p style=\"margin:0 0 12px;color:#32383f;font-size:15px;line-height:1.6;\">Recebemos sua solicitação e ela já entrou na fila de triagem.</p><p style=\"margin:0 0 12px;color:#32383f;font-size:15px;line-height:1.6;\">Sede: PQL3</p>\n\n    <p style=\"margin:18px 0 0;font-size:14px;\">\n      <a href=\"http://localhost:3000/?tracking=<TRK>\" style=\"color:#0b5cad;\">Acompanhar OS</a>\n    </p></div>\n      <div style=\"margin:24px 0 0;padding:10px 0 0;border-top:1px solid #e6e8eb;font-size:12px;color:#5a626b;\">Serv3</div>\n    </div>\n  </body>\n</html>\r\n\r\n--oschristus_alt_<b>--",
+      "threadId": null
+    },
+    {
+      "cabecalhos": {
+        "Content-Type": "multipart/mixed; boundary=\"oschristus_mixed_<b>\"",
+        "From": "Serv3 <os@christus.com.br>",
+        "MIME-Version": "1.0",
+        "Message-Id": "<os-<OS>-<id>@christus.com.br>",
+        "Subject": "[B]<OS> - PQL3 - Infiltração no teto da sala 12",
+        "To": "triagem@christus.com.br",
+        "X-OS-Ticket-ID": "<OS>",
+        "X-OS-Tracking-Token": "<TRK>"
+      },
+      "corpo": "--oschristus_mixed_<b>\r\nContent-Type: multipart/alternative; boundary=\"oschristus_alt_<b>\"\r\n\r\n--oschristus_alt_<b>\r\nContent-Type: text/plain; charset=\"UTF-8\"\r\n\r\nOlá Maria Solicitante,\n\nRecebemos sua solicitação e ela já entrou na fila de triagem.\n\nSede: PQL3\r\n\r\n--oschristus_alt_<b>\r\nContent-Type: text/html; charset=\"UTF-8\"\r\n\r\n\n<!doctype html>\n<html lang=\"pt-BR\">\n  <body style=\"margin:0;padding:20px 16px;background:#ffffff;color:#1f2328;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;\">\n    <div style=\"max-width:560px;\">\n      <div style=\"font-size:11px;letter-spacing:1.2px;text-transform:uppercase;color:#5a626b;\">Recebimento</div>\n      <div style=\"margin:6px 0 0;font-size:18px;font-weight:600;line-height:1.35;\"><OS> na fila de triagem</div>\n      <div style=\"margin:3px 0 0;font-size:13px;color:#5a626b;\"><OS> · Nova OS</div>\n      <div style=\"margin:18px 0 0;\"><p style=\"margin:0 0 12px;color:#32383f;font-size:15px;line-height:1.6;\">Olá Maria Solicitante,</p><p style=\"margin:0 0 12px;color:#32383f;font-size:15px;line-height:1.6;\">Recebemos sua solicitação e ela já entrou na fila de triagem.</p><p style=\"margin:0 0 12px;color:#32383f;font-size:15px;line-height:1.6;\">Sede: PQL3</p></div>\n      <div style=\"margin:24px 0 0;padding:10px 0 0;border-top:1px solid #e6e8eb;font-size:12px;color:#5a626b;\">Serv3</div>\n    </div>\n  </body>\n</html>\r\n\r\n--oschristus_alt_<b>--\r\n\r\n--oschristus_mixed_<b>\r\nContent-Type: image/jpeg; name=\"teto.jpg\"\r\nContent-Transfer-Encoding: base64\r\nContent-Disposition: attachment; filename=\"teto.jpg\"; filename*=UTF-8''teto.jpg\r\nContent-Description: teto.jpg\r\n\r\n/9j/4GZvdG8tZGEtaW5maWx0cmFjYW//2Q==\r\n\r\n--oschristus_mixed_<b>--",
+      "threadId": null
+    }
+  ],
+  "eventos": [
+    {
+      "ccEmail": "caixa-fixa@christus.com.br",
+      "createdAt": "<instante>",
+      "messageId": "<os-<OS>-<id>@christus.com.br>",
+      "provider": "gmail",
+      "status": "success",
+      "subject": "<OS> - PQL3 - Infiltração no teto da sala 12",
+      "ticketId": "<OS>",
+      "toEmail": "maria@cliente.example",
+      "ttlAt": "<instante>",
+      "type": "outbound"
+    },
+    {
+      "ccEmail": null,
+      "createdAt": "<instante>",
+      "messageId": "<os-<OS>-<id>@christus.com.br>",
+      "provider": "gmail",
+      "status": "success",
+      "subject": "<OS> - PQL3 - Infiltração no teto da sala 12",
+      "ticketId": "<OS>",
+      "toEmail": "triagem@christus.com.br",
+      "ttlAt": "<instante>",
+      "type": "outbound"
+    }
+  ],
+  "historico": [
+    {
+      "id": "customer-<uuid>",
+      "sender": "Maria Solicitante",
+      "text": "Pinga água do teto quando chove.",
+      "ticketId": "<OS>",
+      "time": "<instante>",
+      "type": "customer",
+      "updatedAt": "<instante>",
+      "visibility": "public"
+    },
+    {
+      "id": "status-<uuid>",
+      "sender": "Sistema",
+      "text": "Solicitação registrada via formulário público. Aguardando triagem.",
+      "ticketId": "<OS>",
+      "time": "<instante>",
+      "type": "system",
+      "updatedAt": "<instante>",
+      "visibility": "public"
+    }
+  ],
+  "mensagensDaConversa": [
+    {
+      "attachments": [],
+      "ccEmail": "caixa-fixa@christus.com.br",
+      "createdAt": "<instante>",
+      "direction": "outbound",
+      "headers": {
+        "X-OS-Ticket-ID": "<OS>",
+        "X-OS-Tracking-Token": "<TRK>"
+      },
+      "html": "\n<!doctype html>\n<html lang=\"pt-BR\">\n  <body style=\"margin:0;padding:20px 16px;background:#ffffff;color:#1f2328;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;\">\n    <div style=\"max-width:560px;\">\n      <div style=\"font-size:11px;letter-spacing:1.2px;text-transform:uppercase;color:#5a626b;\">Recebimento</div>\n      <div style=\"margin:6px 0 0;font-size:18px;font-weight:600;line-height:1.35;\"><OS> registrada</div>\n      <div style=\"margin:3px 0 0;font-size:13px;color:#5a626b;\"><OS> · Nova OS</div>\n      <div style=\"margin:18px 0 0;\"><p style=\"margin:0 0 12px;color:#32383f;font-size:15px;line-height:1.6;\">Olá Maria Solicitante,</p><p style=\"margin:0 0 12px;color:#32383f;font-size:15px;line-height:1.6;\">Recebemos sua solicitação e ela já entrou na fila de triagem.</p><p style=\"margin:0 0 12px;color:#32383f;font-size:15px;line-height:1.6;\">Sede: PQL3</p>\n\n    <p style=\"margin:18px 0 0;font-size:14px;\">\n      <a href=\"http://localhost:3000/?tracking=<TRK>\" style=\"color:#0b5cad;\">Acompanhar OS</a>\n    </p></div>\n      <div style=\"margin:24px 0 0;padding:10px 0 0;border-top:1px solid #e6e8eb;font-size:12px;color:#5a626b;\">Serv3</div>\n    </div>\n  </body>\n</html>",
+      "inReplyTo": null,
+      "messageId": "<os-<OS>-<id>@christus.com.br>",
+      "references": [
+        "<os-<OS>-<id>@christus.com.br>"
+      ],
+      "rootMessageId": "<os-<OS>-<id>@christus.com.br>",
+      "subject": "<OS> - PQL3 - Infiltração no teto da sala 12",
+      "templateId": null,
+      "text": "Olá Maria Solicitante,\n\nRecebemos sua solicitação e ela já entrou na fila de triagem.\n\nSede: PQL3",
+      "toEmail": "maria@cliente.example",
+      "trigger": "EMAIL-NOVA-OS"
+    }
+  ],
+  "os": {
+    "attachments": [
+      {
+        "category": "attachment",
+        "contentType": "image/jpeg",
+        "id": "<uuid>",
+        "name": "teto.jpg",
+        "path": "attachments/tickets/images/<OS>/public-<ms>-1-teto.jpg",
+        "size": 25,
+        "uploadedAt": "<instante>",
+        "url": ""
+      }
+    ],
+    "createdAt": "<instante>",
+    "history": [
+      {
+        "id": "customer-<uuid>",
+        "sender": "Maria Solicitante",
+        "text": "Pinga água do teto quando chove.",
+        "time": "<instante>",
+        "type": "customer",
+        "visibility": "public"
+      },
+      {
+        "id": "status-<uuid>",
+        "sender": "Sistema",
+        "text": "Solicitação registrada via formulário público. Aguardando triagem.",
+        "time": "<instante>",
+        "type": "system",
+        "visibility": "public"
+      }
+    ],
+    "historySubcollectionReady": true,
+    "historySubcollectionUpdatedAt": "<instante>",
+    "id": "<OS>",
+    "lastInboundAt": "<instante>",
+    "lastInboundMessageId": "form-<ms>",
+    "lastOutboundAt": "<instante>",
+    "location": "Sala 12",
+    "macroServiceId": "",
+    "macroServiceName": "",
+    "marcos": {
+      "Nova OS": "<instante>"
+    },
+    "priority": "Trivial",
+    "region": "Universidade",
+    "regionId": "universidade",
+    "requester": "Maria Solicitante",
+    "requesterCcEmails": [
+      "chefe@cliente.example",
+      "colega@cliente.example"
+    ],
+    "requesterEmail": "maria@cliente.example",
+    "sector": "Bloco B",
+    "sede": "PQL3",
+    "serviceCatalogId": "",
+    "serviceCatalogName": "",
+    "siteId": "pql3",
+    "stageEnteredAt": "<instante>",
+    "status": "Nova OS",
+    "subject": "Infiltração no teto da sala 12",
+    "time": "<instante>",
+    "trackingToken": "<TRK>",
+    "type": "Corretiva",
+    "updatedAt": "<instante>",
+    "waterIssue": true
+  }
+}

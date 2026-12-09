@@ -3,6 +3,31 @@
 Registro consolidado das mudanças. O histórico granular (com o "porquê") está
 nas mensagens de commit; este arquivo agrupa por tema para leitura rápida.
 
+## 2026-12-09 (E-mail F2.2b-2: a nova OS manda os seus e-mails pela fila)
+
+- **Decisão do dono: tudo num deploy só.** A contenção do relay (`ad66a18`, branch
+  `fix/contencao-envio-publico`) foi juntada na main (`ad4f46a`) em vez de publicada sozinha;
+  na junção ficou a trava de papel da main (Admin e Gestor; o Diretor já está aposentado).
+- **A OS do formulário nasce com os seus dois e-mails na fila.** O `POST /api/tickets` grava,
+  num lote só, a OS e os itens `nova-os-solicitante` e `nova-os-triagem` (tipos
+  `ticket.created.requester`/`.triage`) e responde; a entrega roda depois, no mesmo processo
+  (`waitUntil` do `@vercel/functions`, instalado com autorização do dono), com orçamento de
+  40 s — o que sobrar fica para o worker. O formulário não chama mais `route=send`
+  (`notifyTicketCreated` saiu). A duplicação do painel continua sem avisar ninguém.
+- **O e-mail não mudou.** `tests/integration/ouro-confirmacao-de-nova-os.mjs` gravou, com o
+  fluxo antigo, tudo o que sai (To, Cc, assunto, corpo, anexo, conversa, eventos, histórico)
+  e o fluxo novo produz o mesmo.
+- **Aba antiga** que ainda pede a confirmação pelo caminho público: `200 na-fila`, nada sai.
+- **Até 10 interessados** na abertura (decisão do dono): o servidor recusa com 400 e o
+  formulário avisa antes.
+- **Entrega atrasada** (Gmail fora na criação): sai igual, sem a janela de 10 min, e não
+  fecha a "revisar mensagem" de quem respondeu por e-mail enquanto esperava.
+- `seguranca`: LIBERA COM RESSALVAS (16/17 ataques; o que faltou era defeito do script).
+  `auditor`: APROVADO COM RESSALVAS (mutantes pegos). **Pendente antes de chamar de publicado:
+  conferir no preview que os dois itens viram `sent` em segundos, sem o worker** — o
+  `waitUntil` só existe na Vercel. Verificado: integração 1526/0, vitest 2014, build, E2E do
+  formulário 10/10.
+
 ## 2026-12-09 (Gestão nova: atalhos 1–6 no modal de etapa)
 
 - **Decisões do dono sobre as dúvidas da F2.1e:** "Concluir" continua pedindo a confirmação

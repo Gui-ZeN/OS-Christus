@@ -78,6 +78,7 @@ import {
   EMAIL_OUTBOX_TYPES,
   markEmailOutboxFailed,
   markEmailOutboxSent,
+  NOVA_OS_OUTBOX_KEYS,
   resolveOutboxRecipients,
   describeOutboxError,
 } from './_lib/emailOutbox.js';
@@ -1650,6 +1651,9 @@ async function handleSend(req, res) {
   let outboxDeliveryConfirmed = false;
   // Quem trocou a etapa, gravado pelo SERVIDOR no item da outbox (seguranca, R6/R8).
   let atorDoAviso = null;
+  // Item de nova OS vindo da fila (F2.2b-2). Só o ramo da outbox liga: o corpo do pedido
+  // não chega aqui.
+  let novaOsDaFila = false;
   const providerForLog = resolveConfiguredEmailProvider();
 
   try {
@@ -1768,7 +1772,35 @@ async function handleSend(req, res) {
         });
       }
 
-      if (claim.data.type === EMAIL_OUTBOX_TYPES.STATUS_REQUESTER) {
+      if (
+        claim.data.type === EMAIL_OUTBOX_TYPES.NEW_TICKET_REQUESTER ||
+        claim.data.type === EMAIL_OUTBOX_TYPES.NEW_TICKET_TRIAGE
+      ) {
+        // ⚠️ NOVA OS PELA FILA (F2.2b-2, 09/12/2026). O item só diz QUAL dos dois e-mails;
+        // o resto sai do mesmo renderizador do envio público de criação (montado da OS,
+        // nada do pedido), para o solicitante e a triagem receberem exatamente o que
+        // recebiam — tests/integration/ouro-confirmacao-de-nova-os.mjs.
+        const paraTriagem = claim.data.type === EMAIL_OUTBOX_TYPES.NEW_TICKET_TRIAGE;
+        const destino = paraTriagem
+          ? getInternalNotificationEmail()
+          : firstEmail(String(requestedTicket.requesterEmail || ''));
+        if (!destino) {
+          // Sem caixa de triagem configurada (ou OS sem e-mail): não há a quem mandar.
+          // Fecha o item: deixá-lo reivindicado o faria voltar até virar dead-letter.
+          await markEmailOutboxSent(claim.ref, claim.leaseToken, { messageId: null, provider: 'skipped' });
+          outboxDeliveryConfirmed = true;
+          return sendJson(res, 200, {
+            ok: true,
+            ticketId: requestedTicketId,
+            outboxKey: requestedOutboxKey,
+            skipped: 'no-recipient',
+          });
+        }
+        body = paraTriagem
+          ? { ticketId: requestedTicketId, trigger: 'EMAIL-NOVA-OS', internalCopy: true, skipThread: true, outboxKey: requestedOutboxKey }
+          : { ticketId: requestedTicketId, trigger: 'EMAIL-NOVA-OS', toEmail: destino, outboxKey: requestedOutboxKey };
+        novaOsDaFila = true;
+      } else if (claim.data.type === EMAIL_OUTBOX_TYPES.STATUS_REQUESTER) {
         // A OS foi relida acima. Se já saiu da etapa deste aviso (ou passou por ela de
         // novo), o item é de uma transição velha: encerra sem enviar (R3). É assim que
         // ir e voltar de etapa dentro dos 30 min manda só o estado final.
@@ -1870,9 +1902,11 @@ async function handleSend(req, res) {
     const ticketDataForSend = ticketSnapForSend.exists
       ? { id: ticketSnapForSend.id, ...ticketSnapForSend.data() }
       : null;
+    // O item da fila não passa pela janela de 10 min: quem o criou foi o servidor, e a
+    // nova tentativa depois de uma falha do Gmail pode vir uma hora depois.
     const isPublicCreationEmail =
       trigger === 'EMAIL-NOVA-OS' &&
-      (await canSendPublicCreationEmail(db, ticketId, firstEmail(toEmailInput) || '', internalCopy));
+      (novaOsDaFila || (await canSendPublicCreationEmail(db, ticketId, firstEmail(toEmailInput) || '', internalCopy)));
 
     /*
      * ⚠️ UMA VEZ POR OS (contenção, seguranca 09/12/2026). O ramo público não tem login:
@@ -1883,7 +1917,20 @@ async function handleSend(req, res) {
      * no banco (`create()` atômico); os seguintes não enviam. Se o envio falhar depois
      * da reivindicação, a confirmação não sai — como antes, a tela não tenta de novo.
      */
-    if (isPublicCreationEmail) {
+    if (isPublicCreationEmail && !novaOsDaFila) {
+      // ⚠️ ABA ANTIGA (F2.2b-2). Depois do deploy, quem ficou com a página velha aberta
+      // ainda pede a confirmação por aqui. A OS criada pelo POST novo já tem o item na
+      // fila, que a entrega: este pedido não manda nada. O log mede quantos sobram antes
+      // de o caminho ser fechado (F2.2b-3) — sem auditoria, que o anônimo encheria.
+      const naFila = await db
+        .collection('emailOutbox')
+        .doc(`${ticketId}__${internalCopy ? NOVA_OS_OUTBOX_KEYS.triagem : NOVA_OS_OUTBOX_KEYS.solicitante}`)
+        .get();
+      if (naFila.exists) {
+        console.info('[mail] envio legado de EMAIL-NOVA-OS: a OS já está na fila', { ticketId, internalCopy });
+        return sendJson(res, 200, { ok: true, skipped: 'na-fila' });
+      }
+      console.info('[mail] envio legado de EMAIL-NOVA-OS', { ticketId, internalCopy });
       const chave = chaveDeEnvio(['nova-os', ticketId, internalCopy ? 'triagem' : 'solicitante']);
       if (!(await reivindicarEnvio(db, chave))) {
         return sendJson(res, 200, { ok: true, skipped: 'ja-enviado' });
@@ -2371,7 +2418,15 @@ async function handleSend(req, res) {
     // Respondemos: o carimbo de saída fecha a atenção "revisar mensagem" que a
     // mensagem de entrada tinha aberto. É o par que faz a fila esvaziar sozinha em
     // vez de exigir que alguém clique "feito".
-    if (ticketId) {
+    //
+    // ⚠️ MENOS A CONFIRMAÇÃO DE NOVA OS QUE CHEGA ATRASADA (auditor, F2.2b-2). Pela fila,
+    // ela pode sair uma hora depois de uma falha do Gmail — e se o solicitante escreveu
+    // nesse meio-tempo (a última entrada deixou de ser a do formulário, `form-…`), o
+    // carimbo fecharia a mensagem dele sem ninguém ler. A confirmação é automática:
+    // não é a equipe respondendo. Na hora da criação nada muda (é o que o ouro prova).
+    const confirmacaoDepoisDeMensagemNova =
+      novaOsDaFila && !String(ticketDataForSend?.lastInboundMessageId || '').startsWith('form-');
+    if (ticketId && !confirmacaoDepoisDeMensagemNova) {
       await db.collection('tickets').doc(ticketId).set({ lastOutboundAt: now }, { merge: true });
       await recomputeOperationalAttention(db, ticketId);
     }
@@ -2945,7 +3000,7 @@ async function handleHealth(req, res) {
  * autorização novo, e a semântica da resposta (409 lease, 404 OS apagada) é a mesma.
  * Prova: tests/integration/worker-sem-http.mjs (URL pública numa porta morta).
  */
-async function chamarEnvioNoProcesso(body, cronSecret) {
+async function chamarEnvioNoProcesso(body, cronSecret, tetoMs = 45_000) {
   const req = {
     method: 'POST',
     query: { route: 'send' },
@@ -2968,7 +3023,7 @@ async function chamarEnvioNoProcesso(body, cronSecret) {
     await Promise.race([
       handleSend(req, res),
       new Promise((_, rejeitar) => {
-        teto = setTimeout(() => rejeitar(new Error('Envio passou de 45 s.')), 45_000);
+        teto = setTimeout(() => rejeitar(new Error(`Envio passou de ${Math.round(tetoMs / 1000)} s.`)), tetoMs);
       }),
     ]);
   } finally {
@@ -2981,6 +3036,43 @@ async function chamarEnvioNoProcesso(body, cronSecret) {
     payload = {};
   }
   return { status: res.statusCode, ok: res.statusCode >= 200 && res.statusCode < 300, payload };
+}
+
+/**
+ * OS DOIS E-MAILS DE NOVA OS, LOGO DEPOIS DE CRIAR (F2.2b-2, 09/12/2026).
+ *
+ * O formulário não tem login e não pode pedir a entrega de um item da fila; o worker
+ * passa a cada ~40 min (ciclo-operacional.yml). Quem cria entrega, aqui no processo,
+ * na ordem de sempre: a confirmação abre a conversa, a triagem vem depois. Falhou?
+ * O item fica na fila e o worker tenta de novo; a OS já está criada de qualquer jeito.
+ * Devolve 'enviado' (os dois saíram ou não tinham a quem ir) ou 'na-fila'.
+ *
+ * ⚠️ UM ORÇAMENTO DE 40 s PARA OS DOIS (seguranca, achado 1). A entrega roda depois
+ * da resposta (`waitUntil` em api/tickets.js), mas na MESMA função, que a Vercel mata
+ * aos 60 s (vercel.json). Com o teto de 45 s de cada envio, um Gmail lento passava de
+ * 90 s e a função morria no meio de um envio — item preso como `processing`, e o
+ * worker o retomando depois da lease podia mandar o mesmo e-mail duas vezes. Estourado
+ * o orçamento, para aqui e o worker termina.
+ */
+const ORCAMENTO_DA_ENTREGA_IMEDIATA_MS = 40_000;
+
+export async function entregarNovaOsAgora(ticketId) {
+  const cronSecret = process.env.CRON_SECRET;
+  if (!cronSecret) return 'na-fila';
+  const prazo = Date.now() + ORCAMENTO_DA_ENTREGA_IMEDIATA_MS;
+  let resultado = 'enviado';
+  for (const outboxKey of [NOVA_OS_OUTBOX_KEYS.solicitante, NOVA_OS_OUTBOX_KEYS.triagem]) {
+    const resta = prazo - Date.now();
+    if (resta < 1000) return 'na-fila';
+    try {
+      const resposta = await chamarEnvioNoProcesso({ ticketId, outboxKey }, cronSecret, resta);
+      if (!resposta.ok) resultado = 'na-fila';
+    } catch (erro) {
+      console.error('[mail] entrega imediata da nova OS falhou; o worker tenta de novo', { ticketId, outboxKey, erro });
+      resultado = 'na-fila';
+    }
+  }
+  return resultado;
 }
 
 async function dispatchAutomatedOutboxItem(item) {

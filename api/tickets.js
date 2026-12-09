@@ -1,6 +1,9 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { getStorage } from 'firebase-admin/storage';
+import { waitUntil } from '@vercel/functions';
 import { writeAuditLog } from './_lib/auditLogs.js';
+import { EMAIL_OUTBOX_TYPES, NOVA_OS_OUTBOX_KEYS } from './_lib/emailOutbox.js';
+import { entregarNovaOsAgora } from './mail.js';
 import { authorizeCronOrAdmin, requireAdminUser, requireAuthenticatedUser, requireUserWithRoles, resolveActor } from './_lib/authz.js';
 import { getAdminDb } from './_lib/firebaseAdmin.js';
 import { HttpError, parseInboundBody, readJsonBody, sendError, sendJson } from './_lib/http.js';
@@ -406,6 +409,8 @@ function extractPublicDescription(rawTicket) {
   return String(rawTicket?.description || '').trim();
 }
 
+const MAX_INTERESSADOS_NA_ABERTURA = 10;
+
 async function preparePublicTicketCreate(db, rawTicket) {
   const requesterEmail = parseEmailList(rawTicket.requesterEmail || '', { splitWhitespace: true })[0] || '';
   if (!requesterEmail) {
@@ -468,11 +473,19 @@ async function preparePublicTicketCreate(db, rawTicket) {
     },
   ];
 
+  // ⚠️ ATÉ 10 INTERESSADOS (decisão do dono, 09/12/2026). Cada um recebe as respostas
+  // da equipe; sem teto, o formulário público gravava até 60 endereços digitados por
+  // um anônimo, e a OS virava uma lista de distribuição assinada pela caixa corporativa.
+  const interessados = parseEmailList(rawTicket.requesterCcEmails || rawTicket.requesterCcEmail || '', { splitWhitespace: true });
+  if (interessados.length > MAX_INTERESSADOS_NA_ABERTURA) {
+    throw new HttpError(400, `Informe no máximo ${MAX_INTERESSADOS_NA_ABERTURA} e-mails de interessados.`);
+  }
+
   const allowed = {
     subject,
     requester: requesterName,
     requesterEmail,
-    requesterCcEmails: parseEmailList(rawTicket.requesterCcEmails || rawTicket.requesterCcEmail || '', { splitWhitespace: true }),
+    requesterCcEmails: interessados,
     time: now,
     status: 'Nova OS',
     stageEnteredAt: now,
@@ -2623,8 +2636,34 @@ export default async function handler(req, res) {
       // seed de emulador apontado pra prod, edição manual do contador), o id colidiria
       // com uma OS real — set() a sobrescreveria INTEIRA em silêncio. create() falha
       // alto, forçando o conserto da sequência em vez de destruir a OS existente.
+      // ⚠️ A OS E OS SEUS DOIS E-MAILS NUM LOTE SÓ (F2.2b-2, 09/12/2026). Até aqui o
+      // navegador pedia a confirmação e a cópia de triagem depois, pelo ramo público de
+      // route=send — sem login, e perdidas se a aba fechasse no meio. Agora a OS não
+      // existe sem os dois itens na fila, e quem os entrega é o servidor. A duplicação
+      // do painel não avisa ninguém (nunca avisou).
+      const enfileirarNovaOs = !duplicateFromId;
+      const lote = db.batch();
+      lote.create(col.doc(ticketId), createdTicket);
+      if (enfileirarNovaOs) {
+        for (const [chave, tipo] of [
+          [NOVA_OS_OUTBOX_KEYS.solicitante, EMAIL_OUTBOX_TYPES.NEW_TICKET_REQUESTER],
+          [NOVA_OS_OUTBOX_KEYS.triagem, EMAIL_OUTBOX_TYPES.NEW_TICKET_TRIAGE],
+        ]) {
+          lote.create(db.collection('emailOutbox').doc(`${ticketId}__${chave}`), {
+            id: chave,
+            commandKey: chave,
+            type: tipo,
+            ticketId,
+            status: 'pending',
+            attempts: 0,
+            nextAttemptAt: null,
+            createdAt: now,
+            updatedAt: now,
+          });
+        }
+      }
       try {
-        await col.doc(ticketId).create(createdTicket);
+        await lote.commit();
       } catch (error) {
         if (isAlreadyExistsError(error)) {
           console.error('[tickets] colisão de id na criação — sequência de OS regredida?', { ticketId, error: error?.message });
@@ -2643,6 +2682,11 @@ export default async function handler(req, res) {
         before: null,
         after: createdTicket,
       });
+
+      // Depois da resposta, sem prender quem abriu a OS: o `waitUntil` mantém a função
+      // viva até a entrega acabar (sem ele, a Vercel pode congelar o que sobra depois da
+      // resposta). Fora da Vercel (testes, dev local) é só uma promessa solta.
+      if (enfileirarNovaOs) waitUntil(entregarNovaOsAgora(ticketId));
 
       return sendJson(res, 200, { ok: true, ticket: serializeTicketForApi(createdTicket) });
     }

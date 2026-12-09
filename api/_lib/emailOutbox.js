@@ -52,6 +52,17 @@ export const EMAIL_OUTBOX_TYPES = Object.freeze({
   // Aviso de troca de etapa ao solicitante, enfileirado pela transação do PATCH
   // (api/_lib/avisoDeEtapa.js). Até 02/12/2026 saía do navegador.
   STATUS_REQUESTER: 'ticket.status.requester',
+  // Confirmação de nova OS ao solicitante e cópia à triagem, enfileiradas pelo POST que
+  // cria a OS, no mesmo batch (F2.2b-2, 09/12/2026). Até aqui o navegador pedia as duas
+  // pelo ramo público de route=send, sem login.
+  NEW_TICKET_REQUESTER: 'ticket.created.requester',
+  NEW_TICKET_TRIAGE: 'ticket.created.triage',
+});
+
+// As chaves fixas dos dois itens de nova OS: uma OS, um item de cada.
+export const NOVA_OS_OUTBOX_KEYS = Object.freeze({
+  solicitante: 'nova-os-solicitante',
+  triagem: 'nova-os-triagem',
 });
 const KNOWN_EMAIL_OUTBOX_TYPES = new Set(Object.values(EMAIL_OUTBOX_TYPES));
 
@@ -69,6 +80,10 @@ export function describeEmailOutboxType(type) {
       return 'O aviso de nova OS ao gestor';
     case EMAIL_OUTBOX_TYPES.STATUS_REQUESTER:
       return 'O aviso de troca de etapa ao solicitante';
+    case EMAIL_OUTBOX_TYPES.NEW_TICKET_REQUESTER:
+      return 'A confirmação de nova OS ao solicitante';
+    case EMAIL_OUTBOX_TYPES.NEW_TICKET_TRIAGE:
+      return 'A cópia de nova OS à triagem';
     default:
       return 'Um e-mail da fila';
   }

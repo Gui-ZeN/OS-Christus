@@ -33,7 +33,7 @@ vi.mock('../../src/services/procurementApi', () => ({
 
 let diretorioSimulado: Array<Record<string, unknown>> = [];
 
-const { notifyTicketCreated, notifyTicketPublicReply } = await import(
+const { notifyTicketPublicReply } = await import(
   '../../src/services/ticketEmail'
 );
 const { TICKET_STATUS } = await import('../../src/constants/ticketStatus');
@@ -73,22 +73,12 @@ const paraQuem = (indice = 0) => String(enviados[indice]?.toEmail || '');
 const emCopia = (indice = 0) => String(enviados[indice]?.ccEmail || '');
 const gatilhos = () => enviados.map(e => String(e.trigger || ''));
 
-describe('abertura da OS', () => {
-  it('avisa o solicitante no endereço dele', async () => {
-    await notifyTicketCreated(os());
-    expect(enviados.length).toBeGreaterThan(0);
-    expect(paraQuem()).toContain('josy@px.example');
-  });
-
-  it('OS sem e-mail do solicitante não tenta mandar para ninguém', async () => {
-    // Sem destinatário, mandar é pior que não mandar: entra na fila, falha, e vira
-    // ruído na saúde de e-mail.
-    await notifyTicketCreated(os({ requesterEmail: '' }));
-    expect(paraQuem()).not.toContain('undefined');
-    expect(paraQuem()).not.toContain('null');
-  });
-});
-
+/**
+ * ⚠️ A ABERTURA DA OS SAIU DESTE ARQUIVO (F2.2b-2, 09/12/2026). A confirmação ao
+ * solicitante e a cópia à triagem nascem no servidor, no mesmo lote que cria a OS:
+ * casos em `tests/integration/nova-os-pela-fila.mjs`, e o e-mail que sai, comparado
+ * com o gravado, em `tests/integration/ouro-confirmacao-de-nova-os.mjs`.
+ */
 /**
  * ⚠️ A MUDANÇA DE ETAPA SAIU DESTE ARQUIVO (02/12/2026). O aviso agora nasce no
  * servidor, na transação do PATCH: regra e texto em `api/_lib/avisoDeEtapa.js`, casos
@@ -99,13 +89,13 @@ describe('abertura da OS', () => {
  */
 describe('o que sai é sempre identificável', () => {
   it('todo envio carrega um gatilho — sem ele o log não diz de onde veio', async () => {
-    await notifyTicketCreated(os());
+    await notifyTicketPublicReply(os(), 'Gestor', 'Equipe passa amanhã.');
     expect(enviados.length).toBeGreaterThan(0);
     for (const gatilho of gatilhos()) expect(gatilho.length).toBeGreaterThan(0);
   });
 
   it('e a OS de origem, para o e-mail cair na conversa certa', async () => {
-    await notifyTicketCreated(os());
+    await notifyTicketPublicReply(os(), 'Gestor', 'Equipe passa amanhã.');
     for (const envio of enviados) {
       expect(String(envio.ticketId || envio.ticket || '')).toContain('OS-0100');
     }
@@ -117,7 +107,7 @@ describe('o que sai é sempre identificável', () => {
     vi.stubGlobal('fetch', async () => {
       throw new Error('rede fora');
     });
-    await expect(notifyTicketCreated(os())).resolves.not.toThrow();
+    await expect(notifyTicketPublicReply(os(), 'Gestor', 'Equipe passa amanhã.')).resolves.not.toThrow();
   });
 });
 
