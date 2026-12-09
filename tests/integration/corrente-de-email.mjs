@@ -140,6 +140,12 @@ async function limpar() {
   await db.collection('config').doc('gmailSync').delete().catch(() => {});
   const locks = await db.collection('inboundMessageLocks').where('messageId', '==', RESPOSTA_DO_CLIENTE).get();
   for (const d of locks.docs) await d.ref.delete();
+  // A confirmação de nova OS sai UMA vez por OS (contenção de 09/12/2026): a marca
+  // sobrevive à execução, e sem apagá-la a 2ª rodada pula o passo 1 e passa com
+  // menos verificações, sem a confirmação na corrente (auditor).
+  for (const id of ['os-cor01', 'os-cor02']) {
+    await db.collection('enviosUnicos').doc(`nova-os__${id}__solicitante`).delete().catch(() => {});
+  }
 }
 
 await limpar();
