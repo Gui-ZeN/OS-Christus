@@ -1,0 +1,715 @@
+<!doctype html>
+<html lang="pt-BR" data-tema="claro">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Catálogo técnico · Serv3 (protótipo)</title>
+<link rel="icon" href="favicon-serv3.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Condensed:wght@500;600;700;800&display=swap" rel="stylesheet">
+<style>
+  /* Tokens idênticos aos do gestao.html / terceiros.html (protótipos aprovados). */
+  :root, [data-tema="claro"] {
+    --chao: #F4F4F1; --placa: #FFFFFF; --tinta: #15171A; --tinta-2: #4E5258; --tinta-3: #6E7277;
+    --regua: #D6D6D1; --regua-forte: #15171A; --topo: #15171A; --topo-tinta: #F4F4F1;
+    --amarelo: #FFC400; --sobre-amarelo: #15171A;
+    --vermelho: #C8102E; --sobre-vermelho: #FFFFFF;
+    --verde: #00843D; --sobre-verde: #FFFFFF;
+    --azul: #0057B8; --sobre-azul: #FFFFFF; --azul-claro: #E6EEF8;
+    --selecao: #FFE28A; --borda-topo: #4A4E55; --sombra: rgb(0 0 0 / .2);
+    --veu: rgb(21 23 26 / .45);
+    color-scheme: light;
+  }
+  [data-tema="escuro"] {
+    --chao: #111315; --placa: #1A1D21; --tinta: #ECECE8; --tinta-2: #B9BCC0; --tinta-3: #969A9F;
+    --regua: #2C3036; --regua-forte: #ECECE8; --topo: #08090A; --topo-tinta: #ECECE8;
+    --amarelo: #FFC400; --sobre-amarelo: #15171A;
+    --vermelho: #E5384F; --sobre-vermelho: #FFFFFF;
+    --verde: #2DB36A; --sobre-verde: #0B1A10;
+    --azul: #4D8DFF; --sobre-azul: #0A1424; --azul-claro: #1B2A42;
+    --selecao: #6B5200; --borda-topo: #4A4E55; --sombra: rgb(0 0 0 / .45);
+    --veu: rgb(0 0 0 / .6);
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; margin: 0; }
+  html, body { height: 100%; }
+  body { background: var(--chao); color: var(--tinta); font: 400 14px/1.45 "Barlow", sans-serif; overflow: hidden; }
+  ::selection { background: var(--selecao); color: var(--tinta); }
+  :focus-visible { outline: 3px solid var(--azul); outline-offset: 2px; }
+  * { scrollbar-width: thin; scrollbar-color: var(--regua) transparent; }
+  button { font: inherit; color: inherit; cursor: pointer; }
+  input, textarea, select { font: inherit; color: var(--tinta); caret-color: var(--azul); }
+  .num { font-variant-numeric: tabular-nums; }
+  svg.ic { width: 16px; height: 16px; flex: none; }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  [hidden] { display: none !important; }
+
+  .app { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: 52px auto 1fr 30px; height: 100vh; height: 100dvh; }
+
+  /* ── Topo: o mesmo da Gestão e de Terceiros; Catálogo é item próprio ───────── */
+  .topo { display: flex; align-items: center; gap: 22px; padding: 0 18px; background: var(--topo); color: var(--topo-tinta); }
+  .marca { display: inline-flex; align-items: center; gap: .06em; font: 800 26px/1 "Barlow Condensed", sans-serif; letter-spacing: .02em; color: var(--topo-tinta); user-select: none; }
+  .marca-placa { display: inline-flex; align-items: center; justify-content: center; height: 1.08em; min-width: .9em; padding: 0 .16em; background: var(--amarelo); color: var(--sobre-amarelo); border: 2px solid var(--sobre-amarelo); border-radius: 3px; }
+  .busca { flex: 1; max-width: 520px; display: flex; align-items: center; gap: 10px; background: var(--chao); color: var(--tinta); border-radius: 3px; padding: 0 12px; height: 34px; }
+  .busca input { flex: 1; align-self: stretch; min-width: 0; border: 0; background: transparent; outline: none; font-size: 15px; }
+  .busca input::placeholder { color: var(--tinta-3); }
+  .busca:focus-within { outline: 3px solid var(--azul); outline-offset: 2px; }
+  .busca kbd { font: 700 11px "Barlow Condensed"; letter-spacing: .06em; background: var(--tinta); color: var(--chao); padding: 2px 6px; border-radius: 2px; }
+  .nav { display: flex; gap: 20px; }
+  .nav a { color: var(--topo-tinta); opacity: .6; text-decoration: none; font-size: 15px; padding: 4px 0; border-bottom: 3px solid transparent; white-space: nowrap; }
+  .nav a[aria-current] { opacity: 1; border-color: var(--amarelo); }
+  .nav a:hover { opacity: 1; }
+  .topo-dir { margin-left: auto; display: flex; gap: 8px; align-items: center; }
+  .botao-topo { display: inline-flex; align-items: center; gap: 6px; background: transparent; border: 1.5px solid var(--borda-topo); color: var(--topo-tinta); border-radius: 3px; height: 30px; padding: 0 10px; font-size: 13px; }
+  .botao-topo:hover { border-color: var(--topo-tinta); }
+
+  /* ── Barra ─────────────────────────────────────────────────────────────────── */
+  .placas { display: flex; gap: 6px; padding: 12px 18px; flex-wrap: wrap; align-items: center; border-bottom: 1px solid var(--regua); }
+  .conta { font: 600 14px "Barlow"; margin-right: 8px; }
+  .conta .n { font-variant-numeric: tabular-nums; }
+  .placa { display: inline-flex; gap: 8px; height: 32px; align-items: center; padding: 0 11px; background: var(--placa); color: var(--tinta); border: 2px solid var(--regua-forte); border-radius: 3px; font: 700 14px "Barlow Condensed"; letter-spacing: .05em; text-transform: uppercase; }
+  .placa .n { font: 600 14px "Barlow"; font-variant-numeric: tabular-nums; letter-spacing: 0; }
+  .placa:hover { background: var(--chao); }
+  .placa[aria-pressed="true"] { background: var(--tinta); color: var(--chao); }
+  .placa.leve { border-width: 1.5px; border-color: var(--regua); }
+  .placa.leve[aria-pressed="true"], .placa.leve[aria-expanded="true"] { border-color: var(--regua-forte); }
+  .placa:disabled { opacity: .45; cursor: not-allowed; }
+  .grupo-menu { position: relative; display: inline-flex; }
+  .placas-dir { margin-left: auto; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  .menu { position: absolute; top: 38px; left: 0; z-index: 5; background: var(--placa); border: 2px solid var(--regua-forte); border-radius: 3px; padding: 8px; display: grid; gap: 2px; min-width: 250px; box-shadow: 0 8px 20px var(--sombra); }
+  .menu label { display: flex; gap: 8px; align-items: center; font-size: 14px; min-height: 28px; padding: 0 4px; border-radius: 2px; text-transform: none; letter-spacing: 0; font-family: "Barlow"; font-weight: 400; }
+  .menu label:hover { background: var(--chao); }
+  .menu label .n { margin-left: auto; color: var(--tinta-2); font-size: 13px; }
+  .menu input { width: 16px; height: 16px; accent-color: var(--azul); }
+  .menu .rodape-menu { border-top: 1px solid var(--regua); margin-top: 4px; padding-top: 6px; }
+  .icone-btn { display: inline-flex; align-items: center; justify-content: center; min-width: 32px; min-height: 32px; background: transparent; border: 0; padding: 6px; border-radius: 3px; color: var(--tinta-2); }
+  .icone-btn:hover { background: var(--chao); color: var(--tinta); }
+
+  .faixa { display: flex; align-items: center; gap: 8px; padding: 6px 18px; font-size: 13px; color: var(--tinta-2); border-bottom: 1px solid var(--regua); background: var(--placa); }
+  .faixa b { color: var(--tinta); font-weight: 600; }
+
+  /* ── Lista: serviços agrupados por macroserviço. Largura limitada: a ação fica
+        perto do nome, não do outro lado da tela. ─────────────────────────────── */
+  .lista { overflow: auto; min-height: 0; padding-bottom: 24px; }
+  table { border-collapse: collapse; width: 100%; max-width: 960px; }
+  thead th { position: sticky; top: 0; z-index: 2; background: var(--chao); text-align: left; padding: 8px 8px 6px; font: 600 12px "Barlow"; color: var(--tinta-2); border-bottom: 2px solid var(--regua-forte); white-space: nowrap; }
+  thead th:first-child { padding-left: 18px; }
+  tr.cab-grupo > th { text-align: left; font-weight: 400; padding: 16px 14px 8px 18px; background: var(--chao); border-bottom: 2px solid var(--regua-forte); }
+  .cab-linha { display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; }
+  .g-nome { font: 800 21px/1 "Barlow Condensed"; letter-spacing: .03em; text-transform: uppercase; }
+  tr.cab-grupo.inativo .g-nome { color: var(--tinta-2); text-decoration: line-through; text-decoration-thickness: 2px; }
+  .g-meta { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--tinta-2); }
+  .cab-acoes { margin-left: auto; display: flex; gap: 6px; }
+  tbody td { height: 38px; padding: 0 8px; border-bottom: 1px solid var(--regua); background: var(--placa); vertical-align: middle; }
+  tbody tr.linha { cursor: pointer; }
+  tbody tr.linha:hover td { background: color-mix(in srgb, var(--azul-claro) 55%, var(--placa)); }
+  tbody tr.inativo td { color: var(--tinta-2); }
+  tr.recem td, tr.cab-grupo.recem > th { background: color-mix(in srgb, var(--amarelo) 22%, var(--placa)); }
+  td.c-nome { padding-left: 18px; font-weight: 500; }
+  td.c-nome .nome { display: inline-flex; gap: 8px; align-items: center; }
+  td.c-acoes { width: 1%; text-align: right; padding-right: 14px; white-space: nowrap; }
+  td.sem-item { padding: 0 18px; color: var(--tinta-2); font-size: 13.5px; height: 44px; }
+  .sem { color: var(--tinta-2); font-size: 13px; }
+  .etq { font: 700 11px "Barlow Condensed"; letter-spacing: .08em; text-transform: uppercase; padding: 1px 5px; border-radius: 2px; border: 1.5px dashed var(--tinta-3); color: var(--tinta-2); }
+  .linha-btn { display: inline-flex; align-items: center; min-height: 28px; padding: 0 8px; border: 0; border-radius: 3px; background: transparent; color: var(--azul); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+  .linha-btn:hover { background: var(--chao); }
+  .linha-btn.calmo { color: var(--tinta-2); }
+
+  .vazio { padding: 44px 18px; color: var(--tinta-2); font-size: 15px; max-width: 70ch; display: grid; gap: 6px; justify-items: start; }
+  .vazio b { display: block; color: var(--tinta); font-size: 18px; }
+  .vazio .botoes { margin-top: 8px; }
+  .carregando svg { animation: girar 1s linear infinite; }
+  @keyframes girar { to { transform: rotate(360deg); } }
+  .erro-carga b { color: var(--vermelho); display: inline-flex; gap: 8px; align-items: center; }
+  .erro-carga b svg { width: 20px; height: 20px; }
+
+  /* Busca sem resultado: antes de "Criar", os parecidos (inclusive desativados). */
+  .parecidos { width: 100%; max-width: 640px; margin-top: 6px; border: 2px solid var(--regua-forte); border-radius: 3px; background: var(--placa); }
+  .parecidos h3 { font: 600 14px "Barlow"; color: var(--tinta); padding: 9px 12px; border-bottom: 1px solid var(--regua); }
+  .parecido { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 4px 8px 4px 12px; border-bottom: 1px solid var(--regua); font-size: 14px; }
+  .parecido:last-child { border-bottom: 0; }
+  .parecido .onde { color: var(--tinta-2); font-size: 13px; }
+  .parecido .linha-btn { margin-left: auto; }
+
+  /* ── Botões ────────────────────────────────────────────────────────────────── */
+  .acao { display: inline-flex; justify-content: center; align-items: center; gap: 6px; height: 34px; padding: 0 12px; border: 2px solid var(--regua-forte); background: var(--placa); border-radius: 3px; font: 700 13px "Barlow Condensed"; letter-spacing: .05em; text-transform: uppercase; white-space: nowrap; }
+  .acao:hover { background: var(--chao); }
+  .acao:active, .placa:active { transform: translateY(1px); }
+  .acao.peq { height: 28px; padding: 0 9px; font-size: 12.5px; border-width: 1.5px; }
+  .acao.pri { background: var(--azul); border-color: var(--azul); color: var(--sobre-azul); }
+  .acao.pri:hover { filter: brightness(1.08); }
+  .acao.perigo { color: var(--vermelho); border-color: var(--vermelho); }
+  .acao.perigo.cheio { background: var(--vermelho); color: var(--sobre-vermelho); }
+  .acao:disabled { opacity: .45; cursor: not-allowed; }
+  .acao.ocupado:disabled { opacity: .8; cursor: progress; }
+  .botoes { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+  .link-btn { border: 0; background: transparent; color: var(--azul); font-weight: 600; padding: 2px 0; min-height: 24px; text-decoration: underline; text-underline-offset: 3px; }
+
+  /* ── Modais ────────────────────────────────────────────────────────────────── */
+  dialog { margin: auto; border: 2px solid var(--regua-forte); border-radius: 3px; background: var(--placa); color: var(--tinta); padding: 0; box-shadow: 0 18px 48px var(--sombra); }
+  dialog::backdrop { background: var(--veu); }
+  dialog.modal { width: min(520px, calc(100vw - 32px)); }
+  dialog.modal form { display: flex; flex-direction: column; max-height: calc(100dvh - 40px); }
+  .m-cab { padding: 16px 14px 12px 18px; border-bottom: 1px solid var(--regua); display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; }
+  .m-cab h2 { font: 800 27px/1.05 "Barlow Condensed"; letter-spacing: .01em; }
+  .m-cab p { grid-column: 1; font-size: 13.5px; color: var(--tinta-2); max-width: 60ch; }
+  .m-cab p b { color: var(--tinta); font-weight: 600; }
+  .m-cab .icone-btn { grid-column: 2; grid-row: 1 / span 2; align-self: start; }
+  .m-corpo { padding: 14px 18px 16px; overflow: auto; display: grid; gap: 14px; }
+  .m-rodape { padding: 12px 18px; border-top: 1px solid var(--regua); display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  .m-rodape .esq { margin-right: auto; }
+
+  .campo { display: grid; gap: 5px; align-content: start; border: 0; padding: 0; min-width: 0; }
+  .campo label { font: 600 13px "Barlow"; color: var(--tinta); }
+  .campo input, .campo select { border: 2px solid var(--regua-forte); border-radius: 3px; background: var(--placa); padding: 6px 8px; min-width: 0; height: 38px; width: 100%; }
+  .campo input::placeholder { color: var(--tinta-3); }
+  .campo input:focus-visible, .campo select:focus-visible { border-color: var(--azul); outline: 3px solid var(--azul); outline-offset: 1px; }
+  .campo.erro input, .campo.erro select { border-color: var(--vermelho); }
+  .msg-erro { display: flex; gap: 6px; align-items: flex-start; font-size: 13px; color: var(--vermelho); font-weight: 600; }
+  .msg-erro svg { margin-top: 1px; }
+  .dica { font-size: 12.5px; color: var(--tinta-2); }
+  [id$="-erro"]:empty { display: none; }
+  .info { display: flex; gap: 8px; align-items: flex-start; padding: 9px 12px; border: 2px solid var(--regua-forte); border-radius: 3px; background: var(--chao); font-size: 13.5px; color: var(--tinta-2); }
+  .info svg { margin-top: 2px; color: var(--tinta); }
+  .info b { color: var(--tinta); }
+  .m-erro { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border: 2px solid var(--vermelho); border-radius: 3px; font-size: 13.5px; }
+  .m-erro > svg { width: 20px; height: 20px; color: var(--vermelho); }
+  .m-erro b { display: block; color: var(--vermelho); }
+
+  dialog.conf { width: min(460px, calc(100vw - 32px)); }
+  dialog.conf .d-corpo { padding: 16px 18px 14px; display: grid; gap: 8px; }
+  dialog.conf h2 { font: 800 25px/1.1 "Barlow Condensed"; }
+  dialog.conf p { font-size: 14px; color: var(--tinta-2); }
+  dialog.conf p b { color: var(--tinta); }
+  dialog.conf .botoes { padding: 12px 18px; border-top: 1px solid var(--regua); justify-content: flex-end; }
+
+  .rodape { display: flex; align-items: center; gap: 16px; padding: 0 18px; border-top: 1px solid var(--regua); font-size: 12px; color: var(--tinta-2); white-space: nowrap; overflow: hidden; }
+  .rodape kbd { font: 700 11px "Barlow Condensed"; border: 1.5px solid var(--regua); border-radius: 2px; padding: 0 4px; color: var(--tinta); }
+  .rodape .cenario { margin-left: auto; display: inline-flex; gap: 6px; align-items: center; }
+  .rodape select { font-size: 12px; height: 24px; border: 1.5px solid var(--regua-forte); border-radius: 3px; background: var(--placa); }
+
+  /* Aviso que some sozinho; com "Desfazer" ele aceita clique e para de contar enquanto o mouse ou o foco estão nele. */
+  .toast { position: fixed; left: 18px; bottom: 44px; z-index: 20; display: flex; align-items: center; gap: 10px; background: var(--tinta); color: var(--chao); padding: 8px 8px 8px 14px; min-height: 44px; border-radius: 3px; font-size: 14px; box-shadow: 0 6px 18px var(--sombra); transform: translateY(12px); opacity: 0; transition: transform .25s cubic-bezier(.16,1,.3,1), opacity .25s; pointer-events: none; max-width: calc(100vw - 36px); }
+  .toast.ver { transform: none; opacity: 1; }
+  .toast.ver.com-acao { pointer-events: auto; }
+  .toast > svg { color: var(--amarelo); }
+  .toast .desfazer { height: 30px; padding: 0 10px; border: 1.5px solid var(--chao); border-radius: 3px; background: transparent; color: var(--chao); font: 700 13px "Barlow Condensed"; letter-spacing: .05em; text-transform: uppercase; }
+  .toast .desfazer:hover { background: color-mix(in srgb, var(--chao) 16%, transparent); }
+  .toast .desfazer:focus-visible { outline-color: var(--amarelo); }
+
+  @media (prefers-reduced-motion: reduce) { .toast { transition: none; } .carregando svg { animation: none; } }
+  @media (max-width: 1280px) { .nav { gap: 14px; } .nav a { font-size: 14px; } .topo { gap: 16px; } }
+
+  @media (max-width: 760px) {
+    .app { grid-template-rows: auto auto 1fr auto; }
+    .topo { flex-wrap: wrap; gap: 8px 14px; padding: 8px 12px; }
+    .busca { order: 3; flex-basis: 100%; max-width: none; }
+    .busca kbd { display: none; }
+    .nav { gap: 14px; overflow-x: auto; min-width: 0; flex: 1 1 0; }
+    .botao-topo span { display: none; }
+    .placas { padding: 10px 12px; }
+    .conta { flex-basis: 100%; }
+    .placas-dir { margin-left: 0; }
+    .faixa { padding: 6px 12px; align-items: flex-start; }
+    thead { display: none; }
+    tr.cab-grupo > th { padding: 14px 12px 8px; }
+    .cab-acoes { margin-left: 0; flex-wrap: wrap; }
+    td.c-nome { padding: 8px 8px 8px 12px; }
+    .rodape { padding: 6px 12px; }
+    .rodape > span:not(.cenario) { display: none; }
+    .toast { left: 12px; bottom: 52px; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="topo">
+    <span class="marca" role="img" aria-label="Serv3, Grupo Christus">SERV<span class="marca-placa">3</span></span>
+    <label class="busca"><svg class="ic" aria-hidden="true"><use href="sprite.svg#buscar"/></svg><input id="busca" type="search" placeholder="Buscar serviço ou macroserviço" autocomplete="off" aria-label="Buscar serviço ou macroserviço, inclusive desativados"><kbd>CTRL K</kbd></label>
+    <nav class="nav" aria-label="Telas" id="nav"></nav>
+    <div class="topo-dir"><button class="botao-topo" id="tema" type="button"><svg class="ic" aria-hidden="true"><use href="sprite.svg#lua"/></svg><span>Escuro</span></button></div>
+  </header>
+
+  <div>
+    <div class="placas" id="placas" role="toolbar" aria-label="Filtrar e criar itens do catálogo"></div>
+    <div class="faixa" id="faixa" hidden aria-live="polite"></div>
+  </div>
+
+  <main class="lista" id="lista" tabindex="-1" aria-label="Catálogo técnico"></main>
+
+  <footer class="rodape">
+    <span><kbd>CTRL K</kbd> busca</span><span><kbd>N</kbd> novo serviço</span><span><kbd>ESC</kbd> fecha o modal</span>
+    <span class="cenario"><label for="cenario">Protótipo · dados fictícios · cenário</label>
+      <select id="cenario">
+        <option value="dados">Serviços (Admin ou Gestor)</option>
+        <option value="desativados">Com os desativados à mostra</option>
+        <option value="novo-servico">Novo serviço</option>
+        <option value="editar-macro">Editar macroserviço</option>
+        <option value="erro-salvar">Erro ao salvar (sem resposta)</option>
+        <option value="excluir-bloqueado">Excluir serviço que tem OS</option>
+        <option value="busca-parecidos">Busca sem resultado, com parecidos</option>
+        <option value="busca">Busca sem resultado nenhum</option>
+        <option value="vazio">Catálogo vazio</option>
+        <option value="carregando">Carregando</option>
+        <option value="falha">Falha ao carregar</option>
+        <option value="negado">Sem acesso (perfil Usuário)</option>
+      </select></span>
+  </footer>
+</div>
+
+<dialog class="modal" id="modal" aria-labelledby="m-titulo" aria-describedby="m-desc">
+  <form id="m-form" novalidate>
+    <div class="m-cab">
+      <h2 id="m-titulo"></h2>
+      <p id="m-desc"></p>
+      <button type="button" class="icone-btn" data-fechar aria-label="Fechar sem salvar (Esc)" title="Fechar (Esc)"><svg class="ic" aria-hidden="true"><use href="sprite.svg#fechar"/></svg></button>
+    </div>
+    <div class="m-corpo" id="m-corpo"></div>
+    <div class="m-rodape">
+      <span class="esq" id="m-esq"></span>
+      <button type="button" class="acao" data-fechar>Cancelar</button>
+      <button type="submit" class="acao pri" id="m-ok"></button>
+    </div>
+  </form>
+</dialog>
+
+<dialog class="conf" id="confirma" aria-labelledby="c-titulo" aria-describedby="c-texto">
+  <div class="d-corpo"><h2 id="c-titulo"></h2><div id="c-texto"></div><div id="c-erro" role="alert"></div></div>
+  <div class="botoes"><button type="button" class="acao" id="c-nao" autofocus>Cancelar</button><button type="button" class="acao" id="c-extra" hidden></button><button type="button" class="acao perigo cheio" id="c-ok"></button></div>
+</dialog>
+
+<div class="toast" id="toast"><svg class="ic" aria-hidden="true"><use href="sprite.svg#ok"/></svg><span id="toast-txt" role="status"></span><button type="button" class="desfazer" id="desfazer" hidden>Desfazer</button></div>
+
+<script>
+  const ic = n => `<svg class="ic" aria-hidden="true"><use href="sprite.svg#${n}"/></svg>`;
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const plural = (n, um, varios) => `${n} ${n === 1 ? um : varios}`;
+  const chave = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+
+  // ── Dados fictícios, a partir do catálogo padrão (api/_lib/catalogDefaults.js).
+  //    Código e materiais sugeridos continuam no banco; esta tela não mostra (decisão 04/12).
+  //    emUso = o servidor recusaria excluir (OS classificadas, serviços, histórico). ──
+  const MACROS = [
+    { id: 'est', name: 'Estrutura Civil', ativo: true, emUso: true },
+    { id: 'cob', name: 'Coberta e Fachada', ativo: true, emUso: true },
+    { id: 'hid', name: 'Hidráulica', ativo: true, emUso: true },
+    { id: 'ele', name: 'Elétrica', ativo: true, emUso: true },
+    { id: 'cli', name: 'Climatização', ativo: true, emUso: true },
+    { id: 'aca', name: 'Acabamentos e Divisórias', ativo: true, emUso: true },
+    { id: 'pai', name: 'Paisagismo e Poda', ativo: true, emUso: true },
+    { id: 'ser', name: 'Serralheria e Esquadrias', ativo: true, emUso: false },
+    { id: 'pin', name: 'Pintura', ativo: false, emUso: true },
+  ];
+  const SERVICOS = [
+    ['s1', 'Reforço estrutural', 'est'], ['s2', 'Recuperação de trinca em alvenaria', 'est'], ['s3', 'Reboco e chapisco', 'est', 1, 0],
+    ['s4', 'Pintura de fachada', 'cob'], ['s5', 'Recuperação de coberta', 'cob'], ['s6', 'Limpeza de calha', 'cob'], ['s7', 'Impermeabilização de laje', 'cob'],
+    ['s8', 'Correção de vazamento', 'hid'], ['s9', 'Desentupimento', 'hid'], ['s10', 'Troca de torneira ou registro', 'hid'], ['s11', 'Boia de caixa d’água', 'hid', 1, 0],
+    ['s12', 'Troca de luminárias', 'ele'], ['s13', 'Tomada sem energia', 'ele'], ['s14', 'Quadro elétrico desarmando', 'ele'], ['s15', 'Troca de lâmpada fluorescente', 'ele', 0],
+    ['s16', 'Instalação de ar-condicionado split', 'cli'], ['s17', 'Limpeza de filtros', 'cli'], ['s18', 'Split pingando', 'cli'],
+    ['s19', 'Instalação ou troca de forro PVC', 'aca'], ['s20', 'Instalação de divisória drywall', 'aca'], ['s21', 'Pintura interna', 'aca'],
+    ['s22', 'Poda de árvore', 'pai'], ['s23', 'Roçagem', 'pai', 1, 0],
+    ['s24', 'Portão arrastando', 'ser', 1, 0], ['s25', 'Corrimão solto', 'ser', 1, 0],
+    ['s26', 'Pintura de sala', 'pin', 0],
+  ].map(([id, name, macro, ativo = 1, emUso = 1]) => ({ id, name, macro, ativo: Boolean(ativo), emUso: Boolean(emUso) }));
+  const ENTIDADE = { macro: { nome: 'macroserviço', novo: 'Novo macroserviço' }, servico: { nome: 'serviço', novo: 'Novo serviço' } };
+
+  // ── Estado ──────────────────────────────────────────────────────────────────
+  let macros = [], servicos = [];
+  let macroSel = new Set();
+  let desativados = false;
+  let busca = '';
+  let carga = 'ok';
+  let recem = null;
+  let falhaRede = false;
+  let modal = null;                   // { tipo: 'macro'|'servico', id, d, erro, erros }
+  let salvando = false;
+  let voltarFoco = null;
+
+  const macro = id => macros.find(m => m.id === id);
+  const servicosDe = id => servicos.filter(s => s.macro === id);
+  const porNome = (a, b) => a.name.localeCompare(b.name, 'pt-BR');
+  const lista = tipo => tipo === 'macro' ? macros : servicos;
+
+  function desenharNav() {
+    const telas = [['Gestão', 'gestao.html'], ['Financeiro', '#'], ['Indicadores', '#']];
+    if (carga !== 'negado') telas.push(['Terceiros', 'terceiros.html'], ['Catálogo', 'catalogo.html'], ['Configurações', 'territorio.html']);
+    $('nav').innerHTML = telas.map(([t, h]) => `<a href="${h}" ${t === 'Catálogo' ? 'aria-current="page"' : ''}>${t}</a>`).join('');
+  }
+
+  // ── Barra ───────────────────────────────────────────────────────────────────
+  function desenharPlacas() {
+    const q = busca.trim();
+    const bloqueado = carga !== 'ok';
+    const nServ = servicos.filter(s => s.ativo && macro(s.macro)?.ativo).length, nMacro = macros.filter(m => m.ativo).length;
+    const inativos = macros.filter(m => !m.ativo).length + servicos.filter(s => !s.ativo).length;
+    const contaMacro = id => servicos.filter(s => s.macro === id && (desativados || s.ativo)).length;
+    $('placas').innerHTML = `${bloqueado ? '' : `<span class="conta"><span class="n">${plural(nServ, 'serviço', 'serviços')}</span> em <span class="n">${plural(nMacro, 'macroserviço', 'macroserviços')}</span></span>`}
+      <span class="grupo-menu"><button class="placa leve" id="macro-btn" aria-expanded="false" aria-haspopup="true" aria-pressed="${macroSel.size > 0}" ${bloqueado || !macros.length || q ? 'disabled' : ''}>${ic('filtros')}Macroserviço${macroSel.size ? ` <span class="n">${macroSel.size}</span>` : ''}${ic('seta-baixo')}</button>
+        <div class="menu" id="menu-macro" hidden role="group" aria-label="Filtrar por macroserviço">${macros.filter(m => desativados || m.ativo).sort(porNome).map(m => `<label><input type="checkbox" value="${m.id}" ${macroSel.has(m.id) ? 'checked' : ''}>${esc(m.name)}<span class="n num">${contaMacro(m.id)}</span></label>`).join('')}
+          ${macroSel.size ? '<div class="rodape-menu"><button class="link-btn" id="macro-limpar">Limpar macroserviços</button></div>' : ''}</div></span>
+      <button class="placa leve" id="desativados" aria-pressed="${desativados}" ${bloqueado || q ? 'disabled' : ''}>Mostrar desativados<span class="n">${bloqueado ? '' : inativos}</span></button>
+      <button class="icone-btn" id="atualizar" aria-label="Recarregar o catálogo" title="Recarregar" ${carga === 'negado' ? 'disabled' : ''}>${ic('atualizar')}</button>
+      <div class="placas-dir">
+        <button class="acao" id="novo-macro" ${bloqueado ? 'disabled' : ''}>${ic('adicionar')}Novo macroserviço</button>
+        <button class="acao pri" id="novo-servico" ${bloqueado || !macros.some(m => m.ativo) ? 'disabled' : ''} ${!bloqueado && !macros.some(m => m.ativo) ? 'title="Crie um macroserviço antes: todo serviço mora num"' : ''}>${ic('adicionar')}Novo serviço</button>
+      </div>`;
+    const f = $('faixa');
+    if (q && carga === 'ok') {
+      f.hidden = false;
+      f.innerHTML = `${ic('buscar')}<span>Buscando <b>“${esc(q)}”</b> em serviços e macroserviços, inclusive desativados: ${plural(contarBusca(), 'resultado', 'resultados')} · <button class="link-btn" id="limpar-busca">limpar busca</button></span>`;
+    } else f.hidden = true;
+  }
+
+  // ── Lista ───────────────────────────────────────────────────────────────────
+  const bate = (...vals) => { const q = chave(busca.trim()); return !q || vals.some(v => chave(v).includes(q)); };
+  function servicosVisiveis(m) {
+    const q = busca.trim();
+    return servicosDe(m.id).filter(s => q ? (bate(s.name) || bate(m.name)) : (desativados || (s.ativo && m.ativo))).sort(porNome);
+  }
+  function macrosVisiveis() {
+    const q = busca.trim();
+    return macros.filter(m => q ? (bate(m.name) || servicosVisiveis(m).length) : ((desativados || m.ativo) && (!macroSel.size || macroSel.has(m.id)))).sort(porNome);
+  }
+  function contarBusca() { return macrosVisiveis().reduce((t, m) => t + servicosVisiveis(m).length, 0); }
+
+  const acoesDe = (tipo, x) => `<button class="linha-btn" data-editar="${tipo}:${x.id}" aria-label="Editar ${ENTIDADE[tipo].nome} ${esc(x.name)}">Editar</button>${x.ativo
+    ? `<button class="linha-btn calmo" data-desativar="${tipo}:${x.id}" aria-label="Desativar ${ENTIDADE[tipo].nome} ${esc(x.name)}">Desativar</button>`
+    : `<button class="linha-btn" data-reativar="${tipo}:${x.id}" aria-label="Reativar ${ENTIDADE[tipo].nome} ${esc(x.name)}">Reativar</button>`}`;
+
+  function desenharLista() {
+    const L = $('lista');
+    if (carga !== 'ok') {
+      L.innerHTML = `<div class="vazio ${carga === 'carregando' ? 'carregando' : carga === 'falha' ? 'erro-carga' : ''}" aria-live="polite">${carga === 'carregando'
+        ? `<span style="display:inline-flex;gap:8px;align-items:center">${ic('carregando')}Carregando o catálogo…</span>`
+        : carga === 'falha'
+        ? `<b>${ic('alerta-circulo')}O catálogo não carregou.</b><span>Nada foi alterado. Enquanto não carrega, criar e editar ficam travados, para não gravar por cima do que já existe.</span><div class="botoes"><button class="acao" id="tentar">${ic('atualizar')}Tentar de novo</button></div>`
+        : `<b>O catálogo técnico é do Admin e do Gestor.</b><span>Seu perfil (Usuário) vê a classificação das OS, mas não muda os itens do catálogo.</span>`}</div>`;
+      return;
+    }
+    if (!macros.length) {
+      L.innerHTML = `<div class="vazio"><b>Nenhum macroserviço cadastrado.</b><span>Comece pelos macroserviços (Hidráulica, Elétrica, Coberta e Fachada…). Os serviços ficam dentro deles, e é essa dupla que classifica a OS.</span><div class="botoes"><button class="acao pri" data-novo="macro">${ic('adicionar')}Novo macroserviço</button></div></div>`;
+      return;
+    }
+    const grupos = macrosVisiveis();
+    if (!grupos.length) { L.innerHTML = vazioBusca(); return; }
+    L.innerHTML = `<table><thead><tr><th scope="col">Serviço</th><th scope="col"><span class="sr">Ações</span></th></tr></thead>
+      ${grupos.map(m => {
+        const sv = servicosVisiveis(m);
+        const nAtivos = servicosDe(m.id).filter(s => s.ativo).length;
+        return `<tbody aria-labelledby="g-${m.id}"><tr class="cab-grupo ${m.ativo ? '' : 'inativo'} ${recem === m.id ? 'recem' : ''}"><th colspan="2" scope="rowgroup" id="g-${m.id}"><div class="cab-linha">
+            <span class="g-nome">${esc(m.name)}</span>${m.ativo ? '' : '<span class="etq">desativado</span>'}
+            <span class="g-meta num">${plural(nAtivos, 'serviço ativo', 'serviços ativos')}</span>
+            <span class="cab-acoes">${m.ativo ? `<button class="acao peq" data-novo="servico" data-macro="${m.id}" aria-label="Novo serviço em ${esc(m.name)}">${ic('adicionar')}Serviço aqui</button>` : ''}${acoesDe('macro', m)}</span>
+          </div></th></tr>
+          ${sv.length ? sv.map(s => `<tr class="linha ${s.ativo && m.ativo ? '' : 'inativo'} ${recem === s.id ? 'recem' : ''}" data-linha="servico:${s.id}">
+              <td class="c-nome"><span class="nome">${esc(s.name)}${s.ativo ? '' : ' <span class="etq">desativado</span>'}</span></td>
+              <td class="c-acoes">${acoesDe('servico', s)}</td></tr>`).join('')
+            : `<tr><td colspan="2" class="sem-item">${servicosDe(m.id).length ? 'Os serviços deste macroserviço estão desativados. <button class="link-btn" data-mostrar-desativados>Mostrar desativados</button>' : `Nenhum serviço neste macroserviço.${m.ativo ? ` <button class="link-btn" data-novo="servico" data-macro="${m.id}">Criar o primeiro</button>` : ''}`}</td></tr>`}
+        </tbody>`;
+      }).join('')}</table>`;
+  }
+
+  // Antes de oferecer "Criar", mostra os serviços com palavra parecida (inclusive desativados):
+  // o mais comum é o serviço já existir com outro nome, ou desativado.
+  function parecidos(q) {
+    const palavras = chave(q).split(/[^a-z0-9]+/).filter(p => p.length >= 4);
+    if (!palavras.length) return [];
+    const raiz = p => p.slice(0, Math.max(4, p.length - 2));
+    return servicos.filter(s => {
+      const nome = chave(s.name).split(/[^a-z0-9]+/);
+      return palavras.some(p => nome.some(n => n.length >= 4 && (n.startsWith(raiz(p)) || p.startsWith(raiz(n)))));
+    }).sort((a, b) => Number(a.ativo) - Number(b.ativo) || porNome(a, b)).slice(0, 6);
+  }
+  function vazioBusca() {
+    const q = busca.trim();
+    if (!q) return `<div class="vazio"><b>Nada neste filtro.</b><span>Tire o filtro de macroserviço ou ligue “Mostrar desativados”.</span></div>`;
+    const p = parecidos(q);
+    return `<div class="vazio"><b>Nenhum serviço com “${esc(q)}”.</b><span>Procurei no nome dos serviços e dos macroserviços, inclusive desativados.</span>
+      ${p.length ? `<section class="parecidos" aria-labelledby="par-t"><h3 id="par-t">Parecidos: confira antes de criar</h3>${p.map(s => `
+        <div class="parecido"><span>${esc(s.name)}</span><span class="onde">${esc(macro(s.macro)?.name)}</span>${s.ativo && macro(s.macro)?.ativo ? '' : '<span class="etq">desativado</span>'}
+          ${s.ativo ? `<button class="linha-btn" data-editar="servico:${s.id}" aria-label="Abrir ${esc(s.name)}">Abrir</button>` : `<button class="linha-btn" data-reativar="servico:${s.id}" aria-label="Reativar ${esc(s.name)}">Reativar</button>`}</div>`).join('')}</section>`
+        : '<span>Nenhum serviço parecido.</span>'}
+      <div class="botoes"><button class="acao" id="limpar-busca-2">Limpar busca</button><button class="acao pri" data-novo="servico" data-nome="${esc(q)}">${ic('adicionar')}${p.length ? 'Nenhum serve: criar' : 'Criar'} serviço “${esc(q)}”</button></div></div>`;
+  }
+
+  // ── Modal de criar/editar ───────────────────────────────────────────────────
+  const msg = t => t ? `<span class="msg-erro">${ic('alerta-circulo')}<span>${t}</span></span>` : '';
+  function abrirModal(tipo, id = null, preset = {}) {
+    voltarFoco = document.activeElement;
+    const o = id ? lista(tipo).find(x => x.id === id) : null;
+    const d = { name: o?.name || preset.name || '' };
+    if (tipo === 'servico') d.macro = o?.macro || preset.macro || (macroSel.size === 1 ? [...macroSel][0] : '');
+    modal = { tipo, id, d, erro: '', erros: {} };
+    desenharModal();
+    $('modal').showModal();
+    $('f-nome').focus();
+  }
+  function desenharModal() {
+    const { tipo, id, d, erro, erros } = modal;
+    const o = id ? lista(tipo).find(x => x.id === id) : null;
+    const E = ENTIDADE[tipo];
+    // Rótulos de src/views/configuracoes/modalDeCatalogo.ts: o modo fica no título e o item editado é nomeado.
+    $('m-titulo').textContent = o ? `Editar ${E.nome}` : E.novo;
+    $('m-desc').innerHTML = o ? `Alterando <b>“${esc(o.name)}”</b>. O item continua o mesmo; muda o que está escrito nele.` : `Cria um ${E.nome} novo. Nenhum item existente é alterado.`;
+    $('m-ok').innerHTML = `${ic('ok')}${o ? 'Salvar alterações' : `Criar ${E.nome}`}`;
+    $('m-esq').innerHTML = o ? `<button type="button" class="acao perigo" id="m-excluir">${ic('lixeira')}Excluir</button>` : '';
+    let corpo = erro ? `<div class="m-erro" role="alert">${ic('alerta-circulo')}<div><b>Não salvou: o servidor não respondeu.</b>Nada foi gravado e o que você digitou continua aqui. Tente de novo.</div></div>` : '';
+    if (o && !o.ativo) corpo += `<p class="info">${ic('pausa')}<span>Este ${E.nome} está <b>desativado</b>: não aparece nos seletores da OS. Reative pela lista.</span></p>`;
+    corpo += `<div class="campo ${erros.name ? 'erro' : ''}"><label for="f-nome">Nome</label>
+        <input id="f-nome" value="${esc(d.name)}" autocomplete="off" placeholder="Como aparece nos seletores da OS" aria-describedby="f-nome-erro" ${erros.name ? 'aria-invalid="true"' : ''}>
+        <div id="f-nome-erro" aria-live="polite">${msg(erros.name)}</div></div>`;
+    if (tipo === 'macro' && o) corpo += `<p class="info">${ic('lista')}<span>Tem <b>${plural(servicosDe(o.id).length, 'serviço', 'serviços')}</b>. Renomear vale para todos eles e para as OS já classificadas aqui.</span></p>`;
+    if (tipo === 'servico') corpo += `<div class="campo ${erros.macro ? 'erro' : ''}"><label for="f-macro">Macroserviço</label>
+        <select id="f-macro" aria-describedby="f-macro-erro" ${erros.macro ? 'aria-invalid="true"' : ''}><option value="">Escolha o macroserviço</option>${macros.filter(m => m.ativo || m.id === d.macro).sort(porNome).map(m => `<option value="${m.id}" ${m.id === d.macro ? 'selected' : ''}>${esc(m.name)}${m.ativo ? '' : ' (desativado)'}</option>`).join('')}</select>
+        <div id="f-macro-erro" aria-live="polite">${msg(erros.macro)}</div></div>`;
+    $('m-corpo').innerHTML = corpo;
+  }
+  function lerModal() {
+    const d = modal.d;
+    d.name = $('f-nome').value.trim();
+    if (modal.tipo === 'servico') d.macro = $('f-macro').value;
+    return d;
+  }
+
+  function enviar(botao, rotulo, fazer) {
+    if (botao.disabled) return;
+    const antes = botao.innerHTML;
+    botao.disabled = true; botao.classList.add('ocupado'); salvando = true;
+    botao.innerHTML = `<span class="carregando" style="display:inline-flex">${ic('carregando')}</span>${rotulo}`;
+    setTimeout(() => { salvando = false; fazer(); if (botao.isConnected) { botao.disabled = false; botao.classList.remove('ocupado'); botao.innerHTML = antes; } }, 700);
+  }
+
+  $('m-form').addEventListener('submit', ev => {
+    ev.preventDefault();
+    const d = lerModal(), novo = !modal.id, E = ENTIDADE[modal.tipo];
+    modal.erro = ''; modal.erros = {};
+    if (!d.name) modal.erros.name = `Informe o nome do ${E.nome}.`;
+    if (modal.tipo === 'servico' && !d.macro) modal.erros.macro = 'Escolha o macroserviço: todo serviço mora num.';
+    if (Object.keys(modal.erros).length) { desenharModal(); $(modal.erros.name ? 'f-nome' : 'f-macro').focus(); return; }
+    enviar($('m-ok'), novo ? 'Criando…' : 'Salvando…', () => {
+      if (falhaRede) { falhaRede = false; modal.erro = 'rede'; desenharModal(); $('m-ok').focus(); return; }
+      const L = lista(modal.tipo);
+      let x;
+      if (novo) { x = { id: 'n' + Date.now().toString(36), ativo: true, emUso: false }; L.push(x); }
+      else x = L.find(i => i.id === modal.id);
+      Object.assign(x, { name: d.name }, modal.tipo === 'servico' ? { macro: d.macro } : {});
+      recem = x.id;
+      if (modal.tipo === 'servico' && macroSel.size && !macroSel.has(d.macro)) macroSel.add(d.macro);
+      if (busca.trim()) { busca = ''; $('busca').value = ''; }
+      const texto = novo ? `${E.nome[0].toUpperCase() + E.nome.slice(1)} “${d.name}” criado${modal.tipo === 'servico' ? ` em ${macro(d.macro).name}` : ''}` : 'Alterações salvas';
+      fecharModal(false);
+      desenharPlacas(); desenharLista(); avisar(texto);
+      document.querySelector(`[data-linha$=":${x.id}"], #g-${CSS.escape(x.id)}`)?.scrollIntoView({ block: 'center' });
+    });
+  });
+  function fecharModal(devolverFoco = true) {
+    if (salvando) return;
+    $('modal').close(); modal = null;
+    if (devolverFoco && voltarFoco?.isConnected) voltarFoco.focus();
+    else $('lista').focus({ preventScroll: true });
+  }
+  $('modal').addEventListener('cancel', ev => { ev.preventDefault(); if (!salvando) fecharModal(); });
+  $('modal').addEventListener('click', ev => {
+    const b = ev.target.closest('button'); if (!b) return;
+    if (b.hasAttribute('data-fechar')) return fecharModal();
+    if (b.id === 'm-excluir') return pedirExclusao(modal.tipo, modal.id);
+  });
+  $('modal').addEventListener('change', ev => {
+    if (ev.target.id === 'f-macro' && modal.erros.macro) { delete modal.erros.macro; ev.target.closest('.campo').classList.remove('erro'); $('f-macro-erro').innerHTML = ''; }
+  });
+  $('modal').addEventListener('input', ev => {
+    if (ev.target.id === 'f-nome' && modal.erros.name) { delete modal.erros.name; ev.target.closest('.campo').classList.remove('erro'); ev.target.removeAttribute('aria-invalid'); $('f-nome-erro').innerHTML = ''; }
+  });
+
+  // ── Confirmação (macroserviço e excluir) ────────────────────────────────────
+  let aoConfirmar = null, aoExtra = null, confirmado = false, focoDepois = null;
+  function confirmar({ titulo, html, rotulo, fazer }) {
+    $('c-titulo').textContent = titulo; $('c-texto').innerHTML = html; $('c-erro').innerHTML = '';
+    $('c-ok').hidden = false; $('c-ok').innerHTML = rotulo;
+    $('c-extra').hidden = true; $('c-nao').textContent = 'Cancelar';
+    aoConfirmar = fazer; aoExtra = null; confirmado = false;
+    $('confirma').showModal(); $('c-nao').focus();
+  }
+  $('c-nao').addEventListener('click', () => $('confirma').close());
+  $('confirma').addEventListener('cancel', ev => { if (salvando) ev.preventDefault(); });
+  // Depois de confirmar, o botão que abriu pode não existir mais; quem fez a ação diz para onde vai o foco.
+  $('confirma').addEventListener('close', () => {
+    if (!confirmado) { if ($('modal').open) $('m-excluir')?.focus(); return; }
+    (focoDepois?.() || $('lista')).focus({ preventScroll: true }); focoDepois = null;
+  });
+  $('c-ok').addEventListener('click', () => enviar($('c-ok'), 'Um momento…', () => {
+    const r = aoConfirmar();
+    if (r?.erro) {
+      $('c-erro').innerHTML = `<div class="m-erro">${ic('alerta-circulo')}<div><b>Não excluiu.</b>${r.erro}</div></div>`;
+      $('c-ok').hidden = true; $('c-nao').textContent = 'Fechar';
+      if (r.extra) { $('c-extra').hidden = false; $('c-extra').innerHTML = r.extra.rotulo; aoExtra = r.extra.fazer; $('c-extra').focus(); }
+      else $('c-nao').focus();
+      return;
+    }
+    confirmado = true; $('confirma').close();
+  }));
+  $('c-extra').addEventListener('click', () => { confirmado = true; aoExtra?.(); $('confirma').close(); });
+
+  // Serviço: desativa na hora, com "Desfazer" (só sai dos seletores; volta com um clique).
+  // Macroserviço: pede confirmação, porque leva junto os serviços dele da escolha.
+  function pedirDesativar(tipo, id) {
+    const x = lista(tipo).find(i => i.id === id);
+    if (tipo === 'servico') return desativar(tipo, x);
+    voltarFoco = document.activeElement;
+    const n = servicosDe(x.id).filter(s => s.ativo).length;
+    confirmar({
+      titulo: `Desativar “${x.name}”?`,
+      html: `<p>Sai dos seletores de classificação.${n ? ` Os <b>${plural(n, 'serviço ativo', 'serviços ativos')}</b> dele saem junto da escolha, porque o serviço é escolhido dentro do macroserviço.` : ''}</p><p>As OS já classificadas aqui continuam mostrando o nome. Dá para reativar em “Mostrar desativados”.</p>`,
+      rotulo: 'Desativar', fazer: () => desativar(tipo, x),
+    });
+  }
+  function desativar(tipo, x) {
+    x.ativo = false; recem = null;
+    if (modal) fecharModal(false);
+    desenharPlacas(); desenharLista();
+    if (tipo === 'servico') {
+      avisar(`“${x.name}” desativado · saiu dos seletores`, () => {
+        x.ativo = true; recem = x.id; desenharPlacas(); desenharLista();
+        avisar(`“${x.name}” voltou aos seletores`);
+        (document.querySelector(`[data-desativar="servico:${x.id}"]`) || $('lista')).focus({ preventScroll: true });
+      });
+      focoDepois = () => $('desfazer');
+    } else {
+      avisar(`“${x.name}” desativado · ele e os serviços dele saíram dos seletores`);
+      focoDepois = () => document.querySelector(`[data-reativar="macro:${x.id}"]`);
+    }
+    if (!$('confirma').open) (focoDepois() || $('lista')).focus({ preventScroll: true });
+  }
+  function pedirExclusao(tipo, id) {
+    const x = lista(tipo).find(i => i.id === id), E = ENTIDADE[tipo];
+    confirmar({
+      titulo: `Excluir “${x.name}” de vez?`,
+      html: `<p>Não tem volta. Se o ${E.nome} já foi usado, o sistema recusa e nada muda. Nesse caso, o caminho é <b>desativar</b>.</p>`,
+      rotulo: `${ic('lixeira')}Excluir`,
+      fazer: () => {
+        const filhos = tipo === 'macro' ? servicosDe(x.id).length : 0;
+        const motivo = filhos ? `Não dá para excluir o macroserviço enquanto houver serviços vinculados a ele (${filhos}). Exclua ou mova os serviços primeiro.`
+          : x.emUso ? `Não dá para excluir o ${E.nome}: já existem OS classificadas nele.` : '';
+        if (motivo) return { erro: motivo, extra: x.ativo ? { rotulo: 'Desativar em vez disso', fazer: () => desativar(tipo, x) } : null };
+        lista(tipo).splice(lista(tipo).indexOf(x), 1);
+        fecharModal(false); desenharPlacas(); desenharLista(); avisar(`“${x.name}” excluído`);
+      },
+    });
+  }
+
+  // ── Eventos da tela ─────────────────────────────────────────────────────────
+  $('placas').addEventListener('click', ev => {
+    if (ev.target.closest('#menu-macro') && !ev.target.closest('#macro-limpar')) return;
+    const b = ev.target.closest('button'); if (!b) return;
+    if (b.id === 'desativados') desativados = !desativados;
+    else if (b.id === 'macro-limpar') macroSel.clear();
+    else if (b.id === 'macro-btn') { const m = $('menu-macro'); m.hidden = !m.hidden; b.setAttribute('aria-expanded', String(!m.hidden)); if (!m.hidden) m.querySelector('input')?.focus(); return; }
+    else if (b.id === 'novo-macro') return abrirModal('macro');
+    else if (b.id === 'novo-servico') return abrirModal('servico');
+    else if (b.id === 'atualizar') {
+      carga = 'carregando'; desenharPlacas(); desenharLista();
+      return setTimeout(() => { carga = 'ok'; desenharPlacas(); desenharLista(); avisar('Catálogo recarregado'); }, 600);
+    }
+    desenharPlacas(); desenharLista();
+  });
+  $('placas').addEventListener('change', ev => {
+    if (!ev.target.matches('#menu-macro input')) return;
+    ev.target.checked ? macroSel.add(ev.target.value) : macroSel.delete(ev.target.value);
+    const v = ev.target.value; desenharPlacas(); $('menu-macro').hidden = false; $('macro-btn').setAttribute('aria-expanded', 'true');
+    $('menu-macro').querySelector(`input[value="${v}"]`).focus(); desenharLista();
+  });
+  document.addEventListener('click', ev => { const m = $('menu-macro'); if (m && !m.hidden && !ev.target.closest('.grupo-menu')) { m.hidden = true; $('macro-btn').setAttribute('aria-expanded', 'false'); } });
+  $('faixa').addEventListener('click', ev => { if (ev.target.id === 'limpar-busca') limparBusca(); });
+  $('lista').addEventListener('click', ev => {
+    const b = ev.target.closest('button');
+    if (b) {
+      const [tipo, id] = (b.dataset.editar || b.dataset.desativar || b.dataset.reativar || ':').split(':');
+      if (b.id === 'tentar') return cenario('dados');
+      if (b.id === 'limpar-busca-2') return limparBusca();
+      if (b.hasAttribute('data-mostrar-desativados')) { desativados = true; desenharPlacas(); desenharLista(); return; }
+      if (b.dataset.novo) return abrirModal(b.dataset.novo, null, { macro: b.dataset.macro, name: b.dataset.nome });
+      if (b.dataset.editar) return abrirModal(tipo, id);
+      if (b.dataset.desativar) return pedirDesativar(tipo, id);
+      if (b.dataset.reativar) {
+        // Reativar não pede confirmação: só devolve o item aos seletores.
+        const x = lista(tipo).find(i => i.id === id); x.ativo = true; recem = x.id;
+        if (tipo === 'servico' && !macro(x.macro).ativo) macro(x.macro).ativo = true;
+        if (busca.trim()) { busca = ''; $('busca').value = ''; }
+        desenharPlacas(); desenharLista(); avisar(`“${x.name}” reativado · volta aos seletores`);
+        const alvo = document.querySelector(`[data-desativar="${tipo}:${id}"]`);
+        alvo?.scrollIntoView({ block: 'center' }); (alvo || $('lista')).focus({ preventScroll: true });
+        return;
+      }
+      return;
+    }
+    const tr = ev.target.closest('tr.linha');
+    if (tr) { const [tipo, id] = tr.dataset.linha.split(':'); abrirModal(tipo, id); }
+  });
+  function limparBusca() { busca = ''; $('busca').value = ''; desenharPlacas(); desenharLista(); $('busca').focus(); }
+  $('busca').addEventListener('input', ev => { busca = ev.target.value; recem = null; desenharPlacas(); desenharLista(); });
+
+  document.addEventListener('keydown', ev => {
+    if ($('modal').open || $('confirma').open) return;
+    const digitando = ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName);
+    if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'k') { ev.preventDefault(); $('busca').focus(); $('busca').select(); return; }
+    if (ev.key === 'Escape') {
+      const m = $('menu-macro'); if (m && !m.hidden) { m.hidden = true; $('macro-btn').focus(); return; }
+      if (digitando) document.activeElement.blur(); return;
+    }
+    if (digitando || carga !== 'ok') return;
+    if (ev.key === 'n' && !ev.ctrlKey && !ev.metaKey && !ev.altKey) { ev.preventDefault(); macros.some(m => m.ativo) ? abrirModal('servico') : abrirModal('macro'); }
+  });
+
+  // ── Tema, aviso ─────────────────────────────────────────────────────────────
+  function aplicarTema(escuro) {
+    document.documentElement.dataset.tema = escuro ? 'escuro' : 'claro';
+    $('tema').innerHTML = `${ic(escuro ? 'sol' : 'lua')}<span>${escuro ? 'Claro' : 'Escuro'}</span>`;
+  }
+  $('tema').addEventListener('click', () => aplicarTema(document.documentElement.dataset.tema !== 'escuro'));
+
+  // Com "Desfazer", o aviso fica 8 s e para de contar enquanto o mouse ou o foco estão nele.
+  let tempo, aoDesfazer = null, duracao = 3200;
+  function esconderAviso() {
+    const tinhaFoco = $('toast').contains(document.activeElement);
+    $('toast').classList.remove('ver', 'com-acao'); $('desfazer').hidden = true; aoDesfazer = null;
+    if (tinhaFoco) $('lista').focus({ preventScroll: true });
+  }
+  function contar() { clearTimeout(tempo); tempo = setTimeout(esconderAviso, duracao); }
+  function avisar(texto, desfazer = null) {
+    $('toast-txt').textContent = texto;
+    aoDesfazer = desfazer; $('desfazer').hidden = !desfazer;
+    $('toast').classList.add('ver'); $('toast').classList.toggle('com-acao', Boolean(desfazer));
+    duracao = desfazer ? 8000 : 3200; contar();
+  }
+  $('desfazer').addEventListener('click', () => { const f = aoDesfazer; aoDesfazer = null; $('desfazer').hidden = true; f?.(); });
+  ['mouseenter', 'focusin'].forEach(e => $('toast').addEventListener(e, () => clearTimeout(tempo)));
+  ['mouseleave', 'focusout'].forEach(e => $('toast').addEventListener(e, () => { if ($('toast').classList.contains('ver')) contar(); }));
+
+  // ── Cenários (rodapé, ou ?cenario=…&tema=escuro) ───────────────────────────────
+  function cenario(c) {
+    if ($('modal').open) { salvando = false; $('modal').close(); modal = null; }
+    if ($('confirma').open) $('confirma').close();
+    clearTimeout(tempo); esconderAviso();
+    $('cenario').value = c;
+    const vazio = c === 'vazio';
+    macros = vazio ? [] : MACROS.map(x => ({ ...x }));
+    servicos = vazio ? [] : SERVICOS.map(x => ({ ...x }));
+    carga = ['carregando', 'falha', 'negado'].includes(c) ? c : 'ok';
+    macroSel = new Set(); desativados = c === 'desativados'; busca = ''; $('busca').value = ''; recem = null; falhaRede = false;
+    if (c === 'busca') busca = $('busca').value = 'Elevador';
+    if (c === 'busca-parecidos') busca = $('busca').value = 'Troca de sifão';
+    desenharNav(); desenharPlacas(); desenharLista();
+    if (c === 'novo-servico') { abrirModal('servico', null, { macro: 'hid', name: 'Troca de sifão' }); }
+    if (c === 'editar-macro') abrirModal('macro', 'cob');
+    if (c === 'erro-salvar') { abrirModal('servico', null, { macro: 'cob', name: 'Troca de rufo' }); modal.erro = 'rede'; desenharModal(); $('m-ok').focus(); }
+    if (c === 'excluir-bloqueado') { abrirModal('servico', 's4'); pedirExclusao('servico', 's4'); }
+  }
+  $('cenario').addEventListener('change', ev => cenario(ev.target.value));
+
+  const qs = new URLSearchParams(location.search);
+  aplicarTema(qs.get('tema') === 'escuro');
+  cenario(qs.get('cenario') || 'dados');
+</script>
+</body>
+</html>

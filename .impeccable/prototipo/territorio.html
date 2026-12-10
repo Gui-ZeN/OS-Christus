@@ -1,0 +1,900 @@
+<!doctype html>
+<html lang="pt-BR" data-tema="claro">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Território · Configurações · Serv3 (protótipo)</title>
+<link rel="icon" href="favicon-serv3.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Condensed:wght@500;600;700;800&display=swap" rel="stylesheet">
+<style>
+  /* Tokens idênticos aos do gestao.html / terceiros.html (protótipos aprovados). */
+  :root, [data-tema="claro"] {
+    --chao: #F4F4F1; --placa: #FFFFFF; --tinta: #15171A; --tinta-2: #4E5258; --tinta-3: #6E7277;
+    --regua: #D6D6D1; --regua-forte: #15171A; --topo: #15171A; --topo-tinta: #F4F4F1;
+    --amarelo: #FFC400; --sobre-amarelo: #15171A;
+    --vermelho: #C8102E; --sobre-vermelho: #FFFFFF;
+    --verde: #00843D; --sobre-verde: #FFFFFF;
+    --azul: #0057B8; --sobre-azul: #FFFFFF; --azul-claro: #E6EEF8;
+    --selecao: #FFE28A; --borda-topo: #4A4E55; --sombra: rgb(0 0 0 / .2);
+    --veu: rgb(21 23 26 / .45);
+    color-scheme: light;
+  }
+  [data-tema="escuro"] {
+    --chao: #111315; --placa: #1A1D21; --tinta: #ECECE8; --tinta-2: #B9BCC0; --tinta-3: #969A9F;
+    --regua: #2C3036; --regua-forte: #ECECE8; --topo: #08090A; --topo-tinta: #ECECE8;
+    --amarelo: #FFC400; --sobre-amarelo: #15171A;
+    --vermelho: #E5384F; --sobre-vermelho: #FFFFFF;
+    --verde: #2DB36A; --sobre-verde: #0B1A10;
+    --azul: #4D8DFF; --sobre-azul: #0A1424; --azul-claro: #1B2A42;
+    --selecao: #6B5200; --borda-topo: #4A4E55; --sombra: rgb(0 0 0 / .45);
+    --veu: rgb(0 0 0 / .6);
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; margin: 0; }
+  html, body { height: 100%; }
+  body { background: var(--chao); color: var(--tinta); font: 400 14px/1.45 "Barlow", sans-serif; overflow: hidden; }
+  ::selection { background: var(--selecao); color: var(--tinta); }
+  :focus-visible { outline: 3px solid var(--azul); outline-offset: 2px; }
+  * { scrollbar-width: thin; scrollbar-color: var(--regua) transparent; }
+  button { font: inherit; color: inherit; cursor: pointer; }
+  input, textarea, select { font: inherit; color: var(--tinta); caret-color: var(--azul); }
+  .num { font-variant-numeric: tabular-nums; }
+  svg.ic { width: 16px; height: 16px; flex: none; }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  [hidden] { display: none !important; }
+
+  .app { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: 52px auto auto 1fr 30px; height: 100vh; height: 100dvh; }
+
+  /* ── Topo: o mesmo da Gestão e de Terceiros ─────────────────────────────────── */
+  .topo { display: flex; align-items: center; gap: 22px; padding: 0 18px; background: var(--topo); color: var(--topo-tinta); }
+  .marca { display: inline-flex; align-items: center; gap: .06em; font: 800 26px/1 "Barlow Condensed", sans-serif; letter-spacing: .02em; color: var(--topo-tinta); user-select: none; }
+  .marca-placa { display: inline-flex; align-items: center; justify-content: center; height: 1.08em; min-width: .9em; padding: 0 .16em; background: var(--amarelo); color: var(--sobre-amarelo); border: 2px solid var(--sobre-amarelo); border-radius: 3px; }
+  .busca { flex: 1; max-width: 520px; display: flex; align-items: center; gap: 10px; background: var(--chao); color: var(--tinta); border-radius: 3px; padding: 0 12px; height: 34px; }
+  .busca input { flex: 1; align-self: stretch; min-width: 0; border: 0; background: transparent; outline: none; font-size: 15px; }
+  .busca input::placeholder { color: var(--tinta-3); }
+  .busca:focus-within { outline: 3px solid var(--azul); outline-offset: 2px; }
+  .busca kbd { font: 700 11px "Barlow Condensed"; letter-spacing: .06em; background: var(--tinta); color: var(--chao); padding: 2px 6px; border-radius: 2px; }
+  .nav { display: flex; gap: 20px; }
+  .nav a { color: var(--topo-tinta); opacity: .6; text-decoration: none; font-size: 15px; padding: 4px 0; border-bottom: 3px solid transparent; white-space: nowrap; }
+  .nav a[aria-current] { opacity: 1; border-color: var(--amarelo); }
+  .nav a:hover { opacity: 1; }
+  .topo-dir { margin-left: auto; display: flex; gap: 8px; align-items: center; }
+  .botao-topo { display: inline-flex; align-items: center; gap: 6px; background: transparent; border: 1.5px solid var(--borda-topo); color: var(--topo-tinta); border-radius: 3px; height: 30px; padding: 0 10px; font-size: 13px; }
+  .botao-topo:hover { border-color: var(--topo-tinta); }
+
+  /* ── Abas de Configurações (Território é uma delas) ─────────────────────────── */
+  .abas { display: flex; align-items: stretch; gap: 2px; padding: 0 18px; background: var(--placa); border-bottom: 1px solid var(--regua); }
+  .abas h1 { font: 800 22px/1 "Barlow Condensed"; letter-spacing: .03em; text-transform: uppercase; align-self: center; margin-right: 18px; }
+  .aba { display: inline-flex; align-items: center; height: 44px; padding: 0 12px; color: var(--tinta-2); text-decoration: none; font-weight: 600; border-bottom: 3px solid transparent; margin-bottom: -1px; white-space: nowrap; }
+  .aba:hover { color: var(--tinta); }
+  .aba[aria-current="page"] { color: var(--tinta); border-color: var(--tinta); }
+
+  /* ── Placas-filtro ─────────────────────────────────────────────────────────── */
+  .placas { display: flex; gap: 6px; padding: 12px 18px; flex-wrap: wrap; align-items: center; border-bottom: 1px solid var(--regua); }
+  .placa { display: inline-flex; gap: 8px; height: 32px; align-items: center; padding: 0 11px; background: var(--placa); color: var(--tinta); border: 2px solid var(--regua-forte); border-radius: 3px; font: 700 14px "Barlow Condensed"; letter-spacing: .05em; text-transform: uppercase; }
+  .placa .n { font: 600 14px "Barlow"; font-variant-numeric: tabular-nums; letter-spacing: 0; }
+  .placa:hover { background: var(--chao); }
+  .placa[aria-pressed="true"] { background: var(--tinta); color: var(--chao); }
+  .placa:disabled { opacity: .45; cursor: not-allowed; }
+  .placas.buscando .placa[data-filtro] { opacity: .45; }
+  .placas-dir { margin-left: auto; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  .icone-btn { display: inline-flex; align-items: center; justify-content: center; min-width: 32px; min-height: 32px; background: transparent; border: 0; padding: 6px; border-radius: 3px; color: var(--tinta-2); }
+  .icone-btn:hover { background: var(--chao); color: var(--tinta); }
+  .icone-btn:disabled { opacity: .45; cursor: not-allowed; }
+
+  .faixa { display: flex; align-items: center; gap: 8px; padding: 6px 18px; font-size: 13px; color: var(--tinta-2); border-bottom: 1px solid var(--regua); background: var(--placa); }
+  .faixa b { color: var(--tinta); font-weight: 600; }
+
+  /* ── Lista agrupada por região ─────────────────────────────────────────────── */
+  .lista { overflow: auto; min-height: 0; padding-bottom: 24px; }
+  table { border-collapse: collapse; width: 100%; }
+  thead th { position: sticky; top: 0; z-index: 2; background: var(--chao); text-align: left; padding: 8px 8px 6px; font: 600 12px "Barlow"; color: var(--tinta-2); border-bottom: 2px solid var(--regua-forte); white-space: nowrap; }
+  thead th:first-child { padding-left: 18px; }
+  tr.cab-grupo > th { text-align: left; font-weight: 400; padding: 16px 18px 8px; background: var(--chao); border-bottom: 2px solid var(--regua-forte); }
+  .cab-linha { display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; }
+  .g-nome { font: 800 21px/1 "Barlow Condensed"; letter-spacing: .03em; text-transform: uppercase; }
+  .cod { display: inline-flex; align-items: center; height: 22px; padding: 0 6px; border: 2px solid var(--regua-forte); border-radius: 3px; font: 700 13px/1 "Barlow Condensed"; letter-spacing: .06em; }
+  .sinal { display: inline-flex; align-items: center; height: 22px; padding: 0 7px; border: 1.5px solid var(--tinta-3); border-radius: 3px; font: 700 12px "Barlow Condensed"; letter-spacing: .06em; text-transform: uppercase; color: var(--tinta-2); }
+  .g-meta { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--tinta-2); }
+  .g-meta b { color: var(--tinta); font-weight: 600; }
+  .g-meta .ic { color: var(--tinta-2); }
+  .cab-acoes { margin-left: auto; display: flex; gap: 6px; }
+  tbody td { height: 38px; padding: 0 8px; border-bottom: 1px solid var(--regua); background: var(--placa); vertical-align: middle; }
+  tbody tr.linha:hover td { background: color-mix(in srgb, var(--azul-claro) 55%, var(--placa)); }
+  tbody tr.linha.clicavel { cursor: pointer; }
+  td.c-cod { width: 110px; padding-left: 18px; font: 700 17px "Barlow Condensed"; letter-spacing: .03em; white-space: nowrap; }
+  td.c-nome { width: 260px; font-weight: 500; }
+  td.c-acoes { width: 1%; text-align: right; padding-right: 14px; white-space: nowrap; }
+  tr.recem td, tr.cab-grupo.recem > th { background: color-mix(in srgb, var(--amarelo) 22%, var(--placa)); }
+  .sem { color: var(--tinta-2); font-size: 13px; }
+  td.sem-sede { padding: 0 18px; color: var(--tinta-2); font-size: 13.5px; }
+  .tags { display: inline-flex; gap: 4px; flex-wrap: wrap; align-items: center; padding: 6px 0; }
+  .tag { display: inline-flex; align-items: center; height: 22px; padding: 0 7px; border: 1.5px solid var(--regua); border-radius: 3px; font: 600 12.5px "Barlow"; letter-spacing: .02em; color: var(--tinta-2); }
+  .tag::before { content: "["; color: var(--tinta-3); margin-right: 1px; }
+  .tag::after { content: "]"; color: var(--tinta-3); margin-left: 1px; }
+  .linha-btn { display: inline-flex; align-items: center; min-height: 28px; padding: 0 8px; border: 0; border-radius: 3px; background: transparent; color: var(--azul); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+  .linha-btn:hover { background: var(--chao); }
+
+  .vazio { padding: 44px 18px; color: var(--tinta-2); font-size: 15px; max-width: 70ch; display: grid; gap: 6px; justify-items: start; }
+  .vazio b { display: block; color: var(--tinta); font-size: 18px; }
+  .vazio .botoes { margin-top: 8px; }
+  .carregando svg { animation: girar 1s linear infinite; }
+  @keyframes girar { to { transform: rotate(360deg); } }
+  .erro-carga b { color: var(--vermelho); display: inline-flex; gap: 8px; align-items: center; }
+  .erro-carga b svg { width: 20px; height: 20px; }
+
+  /* ── Botões ────────────────────────────────────────────────────────────────── */
+  .acao { display: inline-flex; justify-content: center; align-items: center; gap: 6px; height: 34px; padding: 0 12px; border: 2px solid var(--regua-forte); background: var(--placa); border-radius: 3px; font: 700 13px "Barlow Condensed"; letter-spacing: .05em; text-transform: uppercase; white-space: nowrap; }
+  .acao:hover { background: var(--chao); }
+  .acao:active, .placa:active { transform: translateY(1px); }
+  .acao.peq { height: 28px; padding: 0 9px; font-size: 12.5px; border-width: 1.5px; }
+  .acao.pri { background: var(--azul); border-color: var(--azul); color: var(--sobre-azul); }
+  .acao.pri:hover { filter: brightness(1.08); }
+  .acao.perigo { color: var(--vermelho); border-color: var(--vermelho); }
+  .acao.perigo.cheio { background: var(--vermelho); color: var(--sobre-vermelho); }
+  .acao:disabled { opacity: .45; cursor: not-allowed; }
+  .acao.ocupado:disabled { opacity: .8; cursor: progress; }
+  .botoes { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+  .link-btn { border: 0; background: transparent; color: var(--azul); font-weight: 600; padding: 2px 0; min-height: 24px; text-decoration: underline; text-underline-offset: 3px; }
+
+  /* ── Modais: criar e editar abrem aqui, nunca empurrando a página ──────────── */
+  dialog { margin: auto; border: 2px solid var(--regua-forte); border-radius: 3px; background: var(--placa); color: var(--tinta); padding: 0; box-shadow: 0 18px 48px var(--sombra); }
+  dialog::backdrop { background: var(--veu); }
+  dialog.modal { width: min(580px, calc(100vw - 32px)); }
+  dialog.modal form { display: flex; flex-direction: column; max-height: calc(100dvh - 40px); }
+  .m-cab { padding: 16px 14px 12px 18px; border-bottom: 1px solid var(--regua); display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; }
+  .m-cab h2 { font: 800 27px/1.05 "Barlow Condensed"; letter-spacing: .01em; }
+  .m-cab p { grid-column: 1; font-size: 13.5px; color: var(--tinta-2); max-width: 60ch; }
+  .m-cab p b { color: var(--tinta); font-weight: 600; }
+  .m-cab .icone-btn { grid-column: 2; grid-row: 1 / span 2; align-self: start; }
+  .m-corpo { padding: 14px 18px 16px; overflow: auto; display: grid; gap: 14px; }
+  .m-rodape { padding: 12px 18px; border-top: 1px solid var(--regua); display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  .m-rodape .esq { margin-right: auto; }
+
+  .linha-2 { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 12px; }
+  .campo { display: grid; gap: 5px; align-content: start; border: 0; padding: 0; min-width: 0; }
+  .campo label, .campo .rot, .campo legend { font: 600 13px "Barlow"; color: var(--tinta); padding: 0; }
+  .opc { font-weight: 400; color: var(--tinta-2); }
+  .campo input, .campo select { border: 2px solid var(--regua-forte); border-radius: 3px; background: var(--placa); padding: 6px 8px; min-width: 0; height: 38px; width: 100%; }
+  .campo input::placeholder { color: var(--tinta-3); }
+  .campo input:focus-visible, .campo select:focus-visible { border-color: var(--azul); outline: 3px solid var(--azul); outline-offset: 1px; }
+  .campo input.maiusc { text-transform: uppercase; font-weight: 600; letter-spacing: .04em; }
+  .campo.erro input, .campo.erro select { border-color: var(--vermelho); }
+  .msg-erro { display: flex; gap: 6px; align-items: flex-start; font-size: 13px; color: var(--vermelho); font-weight: 600; }
+  .msg-erro svg { margin-top: 1px; }
+  .dica { font-size: 12.5px; color: var(--tinta-2); }
+  [id$="-erro"]:empty, #f-apelido-msg:empty { display: none; }
+
+  .chips-campo { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; min-height: 38px; padding: 4px 6px; border: 2px solid var(--regua-forte); border-radius: 3px; background: var(--placa); cursor: text; }
+  .chips-campo:focus-within { outline: 3px solid var(--azul); outline-offset: 1px; border-color: var(--azul); }
+  .chips-campo input { flex: 1; min-width: 160px; border: 0; height: 26px; padding: 0 4px; background: transparent; outline: none; text-transform: uppercase; font-weight: 600; letter-spacing: .04em; }
+  .chips-campo input::placeholder { text-transform: none; font-weight: 400; letter-spacing: 0; color: var(--tinta-3); }
+  .chip { display: inline-flex; align-items: center; gap: 2px; min-height: 26px; padding: 0 0 0 8px; border: 1.5px solid var(--regua-forte); border-radius: 3px; font: 700 13px "Barlow Condensed"; letter-spacing: .05em; }
+  .chip button { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border: 0; border-radius: 2px; background: transparent; color: var(--tinta-2); }
+  .chip button:hover { background: var(--chao); color: var(--vermelho); }
+
+  /* Exceção, não regra: só aparece onde ninguém além do Admin enxerga. Tom neutro, não alerta. */
+  .so-admin { display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 7px; border: 1.5px dashed var(--tinta-3); border-radius: 3px; font: 600 12.5px "Barlow"; color: var(--tinta-2); white-space: nowrap; }
+  .so-admin svg { width: 14px; height: 14px; }
+  td.c-nome .so-admin { margin-left: 8px; }
+  .nomes { color: var(--tinta); }
+
+  .efeito { border: 2px solid var(--regua-forte); border-radius: 3px; padding: 10px 12px 11px; display: grid; gap: 7px; background: var(--chao); }
+  .efeito h3 { font: 600 14px "Barlow"; }
+  .efeito p { display: flex; gap: 8px; align-items: flex-start; font-size: 13.5px; color: var(--tinta-2); }
+  .efeito p > svg { margin-top: 2px; color: var(--tinta); }
+  .efeito p b { color: var(--tinta); font-weight: 700; }
+  .efeito p.voce { border-top: 1px solid var(--regua); padding-top: 7px; color: var(--tinta); }
+  .nota-gestor { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; color: var(--tinta-2); }
+  .nota-gestor svg { margin-top: 2px; }
+  .m-erro { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border: 2px solid var(--vermelho); border-radius: 3px; font-size: 13.5px; }
+  .m-erro > svg { width: 20px; height: 20px; color: var(--vermelho); }
+  .m-erro b { display: block; color: var(--vermelho); }
+
+  /* Confirmação: modal próprio, por cima do de edição quando vem dele */
+  dialog.conf { width: min(460px, calc(100vw - 32px)); }
+  dialog.conf .d-corpo { padding: 16px 18px 14px; display: grid; gap: 8px; }
+  dialog.conf h2 { font: 800 25px/1.1 "Barlow Condensed"; }
+  dialog.conf p { font-size: 14px; color: var(--tinta-2); }
+  dialog.conf p b { color: var(--tinta); }
+  dialog.conf .botoes { padding: 12px 18px; border-top: 1px solid var(--regua); justify-content: flex-end; }
+
+  .rodape { display: flex; align-items: center; gap: 16px; padding: 0 18px; border-top: 1px solid var(--regua); font-size: 12px; color: var(--tinta-2); white-space: nowrap; overflow: hidden; }
+  .rodape kbd { font: 700 11px "Barlow Condensed"; border: 1.5px solid var(--regua); border-radius: 2px; padding: 0 4px; color: var(--tinta); }
+  .rodape .cenario { margin-left: auto; display: inline-flex; gap: 6px; align-items: center; }
+  .rodape select { font-size: 12px; height: 24px; border: 1.5px solid var(--regua-forte); border-radius: 3px; background: var(--placa); }
+
+  .toast { position: fixed; left: 18px; bottom: 44px; z-index: 20; display: flex; align-items: center; gap: 10px; background: var(--tinta); color: var(--chao); padding: 10px 14px; border-radius: 3px; font-size: 14px; box-shadow: 0 6px 18px var(--sombra); transform: translateY(12px); opacity: 0; transition: transform .25s cubic-bezier(.16,1,.3,1), opacity .25s; pointer-events: none; max-width: calc(100vw - 36px); }
+  .toast.ver { transform: none; opacity: 1; }
+  .toast svg { color: var(--amarelo); }
+
+  @media (prefers-reduced-motion: reduce) { .toast { transition: none; } .carregando svg { animation: none; } }
+
+  /* Notebook estreito: a nav encolhe antes da busca. */
+  @media (max-width: 1280px) { .nav { gap: 14px; } .nav a { font-size: 14px; } .topo { gap: 16px; } }
+
+  /* Celular: funciona, sem ser otimizado. Nada rola de lado: as linhas empilham. */
+  @media (max-width: 760px) {
+    .app { grid-template-rows: auto auto auto 1fr auto; }
+    .topo { flex-wrap: wrap; gap: 8px 14px; padding: 8px 12px; }
+    .busca { order: 3; flex-basis: 100%; max-width: none; }
+    .busca kbd { display: none; }
+    .nav { gap: 14px; overflow-x: auto; min-width: 0; flex: 1 1 0; }
+    .botao-topo span { display: none; }
+    .abas { padding: 0 12px; overflow-x: auto; }
+    .abas h1 { display: none; }
+    .placas { padding: 10px 12px; }
+    .placas-dir { margin-left: 0; }
+    .faixa { padding: 6px 12px; align-items: flex-start; }
+    thead { display: none; }
+    tr.cab-grupo > th { padding: 14px 12px 8px; }
+    .cab-acoes { margin-left: 0; }
+    tbody tr.linha { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; border-bottom: 1px solid var(--regua); background: var(--placa); }
+    tbody tr.linha td { display: block; height: auto; border: 0; width: auto; }
+    td.c-cod { padding: 8px 8px 0 12px; }
+    td.c-nome { padding-top: 8px; }
+    td.c-ali { grid-column: 1 / -1; padding: 0 12px 6px; }
+    td.c-ali:has(.sem) { display: none; }
+    td.c-acoes { grid-row: 1; grid-column: 3; padding: 8px 8px 0 0; }
+    .linha-2 { grid-template-columns: 1fr; }
+    .rodape { padding: 6px 12px; }
+    .rodape > span:not(.cenario) { display: none; }
+    .toast { left: 12px; bottom: 52px; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="topo">
+    <span class="marca" role="img" aria-label="Serv3, Grupo Christus">SERV<span class="marca-placa">3</span></span>
+    <label class="busca"><svg class="ic" aria-hidden="true"><use href="sprite.svg#buscar"/></svg><input id="busca" type="search" placeholder="Buscar sede: código, nome ou apelido" autocomplete="off" aria-label="Buscar sede por código, nome, apelido ou região"><kbd>CTRL K</kbd></label>
+    <nav class="nav" aria-label="Telas" id="nav"></nav>
+    <div class="topo-dir"><button class="botao-topo" id="tema" type="button"><svg class="ic" aria-hidden="true"><use href="sprite.svg#lua"/></svg><span>Escuro</span></button></div>
+  </header>
+
+  <nav class="abas" aria-label="Seções de Configurações" id="abas"></nav>
+
+  <div>
+    <div class="placas" id="placas" role="toolbar" aria-label="Filtrar sedes e criar"></div>
+    <div class="faixa" id="faixa" hidden aria-live="polite"></div>
+  </div>
+
+  <main class="lista" id="lista" tabindex="-1" aria-label="Regiões e sedes">
+    <table id="tabela">
+      <thead><tr><th scope="col">Código</th><th scope="col">Nome da sede</th><th scope="col">Apelidos no assunto do e-mail</th><th scope="col"><span class="sr">Ações</span></th></tr></thead>
+      <tbody id="sem-grupos" hidden></tbody>
+    </table>
+    <div class="vazio" id="vazio" hidden aria-live="polite"></div>
+  </main>
+
+  <footer class="rodape">
+    <span><kbd>CTRL K</kbd> busca</span><span><kbd>N</kbd> nova sede</span><span><kbd>ESC</kbd> fecha o modal</span>
+    <span class="cenario">
+      <label for="perfil">Perfil</label>
+      <select id="perfil"><option>Admin</option><option>Gestor</option></select>
+      <label for="cenario">Protótipo · dados fictícios · cenário</label>
+      <select id="cenario">
+        <option value="dados">Com dados</option>
+        <option value="nova-sede">Nova sede na Universidade</option>
+        <option value="nova-sede-benfica">Admin: nova sede que só o Admin vai ver</option>
+        <option value="nova-regiao">Nova região</option>
+        <option value="editar-sede">Editar sede, trocando a região</option>
+        <option value="conflito">Gestor: código já usado em OS antigas</option>
+        <option value="erro-salvar">Erro ao salvar (sem resposta)</option>
+        <option value="excluir-bloqueado">Excluir sede que tem OS</option>
+        <option value="busca">Busca sem resultado</option>
+        <option value="vazio">Nenhuma região cadastrada</option>
+        <option value="carregando">Carregando</option>
+        <option value="falha">Falha ao carregar</option>
+        <option value="negado">Sem acesso (perfil Usuário)</option>
+      </select></span>
+  </footer>
+</div>
+
+<!-- Um modal só para criar/editar sede e região: o corpo muda conforme o caso. -->
+<dialog class="modal" id="modal" aria-labelledby="m-titulo" aria-describedby="m-desc">
+  <form id="m-form" novalidate>
+    <div class="m-cab">
+      <h2 id="m-titulo"></h2>
+      <p id="m-desc"></p>
+      <button type="button" class="icone-btn" data-fechar aria-label="Fechar sem salvar (Esc)" title="Fechar (Esc)"><svg class="ic" aria-hidden="true"><use href="sprite.svg#fechar"/></svg></button>
+    </div>
+    <div class="m-corpo" id="m-corpo"></div>
+    <div class="m-rodape">
+      <span class="esq" id="m-esq"></span>
+      <button type="button" class="acao" data-fechar>Cancelar</button>
+      <button type="submit" class="acao pri" id="m-ok"></button>
+    </div>
+  </form>
+</dialog>
+
+<dialog class="conf" id="confirma" aria-labelledby="c-titulo" aria-describedby="c-texto">
+  <div class="d-corpo"><h2 id="c-titulo"></h2><div id="c-texto"></div><div id="c-erro" role="alert"></div></div>
+  <div class="botoes"><button type="button" class="acao" id="c-nao" autofocus>Cancelar</button><button type="button" class="acao perigo cheio" id="c-ok"></button></div>
+</dialog>
+
+<div class="toast" id="toast" role="status"><svg class="ic" aria-hidden="true"><use href="sprite.svg#ok"/></svg><span></span></div>
+
+<script>
+  const ic = n => `<svg class="ic" aria-hidden="true"><use href="sprite.svg#${n}"/></svg>`;
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const plural = (n, um, varios) => `${n} ${n === 1 ? um : varios}`;
+  const chave = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
+
+  // ── Dados fictícios. Regiões e sedes seguem o catálogo padrão do repositório
+  //    (api/_lib/catalogDefaults.js); pessoas são só contagens, sem nome. ─────────
+  const REGIOES = [
+    { id: 'universidade', code: 'UNI', name: 'Universidade', group: 'universidade', emUso: true },
+    { id: 'regiao-dionisio-torres', code: 'RDT', name: 'Região Dionísio Torres', group: 'operacao', emUso: true },
+    { id: 'regiao-aldeota', code: 'RAL', name: 'Região Aldeota', group: 'operacao', emUso: true },
+    { id: 'regiao-parquelandia', code: 'RPQ', name: 'Região Parquelândia', group: 'operacao', emUso: true },
+    { id: 'regiao-sul', code: 'RSU', name: 'Região Sul', group: 'operacao', emUso: true },
+    { id: 'regiao-benfica', code: 'RBN', name: 'Região Benfica', group: 'operacao', emUso: true },
+  ];
+  const SEDES = [
+    { id: 'ald', code: 'ALD', name: 'Aldeota', regionId: 'universidade', aliases: ['CESIU', 'CVU'], emUso: true },
+    { id: 'bn-uni', code: 'BN', name: 'Benfica', regionId: 'universidade', aliases: [], emUso: true },
+    { id: 'dl', code: 'DL', name: 'Dom Luís', regionId: 'universidade', aliases: [], emUso: true },
+    { id: 'eus', code: 'EUS', name: 'Eusébio', regionId: 'universidade', aliases: [], emUso: true },
+    { id: 'pe', code: 'PE', name: 'Parque Ecológico', regionId: 'universidade', aliases: [], emUso: true },
+    { id: 'pql3', code: 'PQL3', name: 'Parquelândia', regionId: 'universidade', aliases: [], emUso: true },
+    { id: 'dt', code: 'DT', name: 'DT', regionId: 'regiao-dionisio-torres', aliases: ['DT1'], emUso: true },
+    { id: 'dt2', code: 'DT2', name: 'DT2', regionId: 'regiao-dionisio-torres', aliases: [], emUso: true },
+    { id: 'pdt', code: 'PDT', name: 'PDT', regionId: 'regiao-dionisio-torres', aliases: [], emUso: true },
+    { id: 'idiomas', code: 'IDIOMAS', name: 'IDIOMAS', regionId: 'regiao-dionisio-torres', aliases: [], emUso: false },
+    { id: 'bs', code: 'BS', name: 'BS', regionId: 'regiao-aldeota', aliases: [], emUso: true },
+    { id: 'sp', code: 'SP', name: 'SP', regionId: 'regiao-aldeota', aliases: [], emUso: true },
+    { id: 'pnv', code: 'PNV', name: 'PNV', regionId: 'regiao-aldeota', aliases: ['PRÉ NUNES'], emUso: true },
+    { id: 'pql1', code: 'PQL1', name: 'PQL1', regionId: 'regiao-parquelandia', aliases: [], emUso: true },
+    { id: 'pql2', code: 'PQL2', name: 'PQL2', regionId: 'regiao-parquelandia', aliases: [], emUso: true },
+    { id: 'pjf', code: 'PJF', name: 'PJF', regionId: 'regiao-parquelandia', aliases: [], emUso: true },
+    { id: 'sul1', code: 'SUL1', name: 'SUL1', regionId: 'regiao-sul', aliases: [], emUso: true },
+    { id: 'sul2', code: 'SUL2', name: 'SUL2', regionId: 'regiao-sul', aliases: [], emUso: true },
+    { id: 'sul3', code: 'SUL3', name: 'SUL3', regionId: 'regiao-sul', aliases: [], emUso: true },
+    { id: 'psul', code: 'PSUL', name: 'PSUL', regionId: 'regiao-sul', aliases: ['PRÉ SUL'], emUso: true },
+    { id: 'bn', code: 'BN', name: 'BN', regionId: 'regiao-benfica', aliases: [], emUso: true },
+  ];
+  // Regra aprovada (04/12): região sem sede marcada no cadastro = região inteira,
+  // inclusive sedes futuras; com sedes marcadas = só elas. Admin vê tudo e não conta.
+  // inteira = quantas pessoas têm a região inteira; marcadas = quem tem só algumas sedes
+  // (nomes FICTÍCIOS; só o Admin vê nomes).
+  const PESSOAS = {
+    universidade: { inteira: 6, marcadas: [
+      { nome: 'Tânia Moura', sedes: ['pql3'] }, { nome: 'Rafael Sousa', sedes: ['dl', 'pe'] }, { nome: 'Júlia Nogueira', sedes: ['ald'] },
+      { nome: 'Diego Rocha', sedes: ['eus'] }, { nome: 'Fernanda Leal', sedes: ['pql3', 'ald'] }] },
+    'regiao-dionisio-torres': { inteira: 3, marcadas: [{ nome: 'Bruno Teixeira', sedes: ['dt'] }, { nome: 'Lúcia Prado', sedes: ['dt2', 'pdt'] }] },
+    'regiao-aldeota': { inteira: 0, marcadas: [{ nome: 'Renata Lobo', sedes: ['bs'] }, { nome: 'Caio Fontes', sedes: ['bs', 'sp'] }] },
+    'regiao-parquelandia': { inteira: 2, marcadas: [{ nome: 'Sérgio Alves', sedes: ['pql1'] }] },
+    'regiao-sul': { inteira: 3, marcadas: [{ nome: 'Paula Viana', sedes: ['sul3'] }] },
+    'regiao-benfica': { inteira: 0, marcadas: [{ nome: 'Helena Castro', sedes: ['bn'] }, { nome: 'Marcos Lima', sedes: ['bn'] }] },
+  };
+  // O Gestor do cenário: Universidade com PQL3 e DL marcadas; Região Sul inteira.
+  const VOCE = { universidade: ['pql3', 'dl'], 'regiao-sul': [] };
+  // Valores que o servidor acha em OS antigas (travarTerritorioParaGestor recusa).
+  const EM_OS_ANTIGAS = ['PQL4', 'CSU', 'COLEGIO SUL'];
+  const GRUPO = { operacao: 'Colégio', universidade: 'Universidade' };
+
+  // ── Estado ──────────────────────────────────────────────────────────────────
+  let regioes = [], sedes = [];
+  let perfil = 'Admin';
+  let carga = 'ok';             // ok | carregando | falha | negado
+  let filtro = 'todas';         // todas | operacao | universidade
+  let busca = '';
+  let recem = null;             // id da sede/região recém-criada, para destacar
+  let falhaRede = false;        // cenário: a próxima gravação não recebe resposta
+  let modal = null;             // { tipo: 'sede'|'regiao', id, d, erro, erros }
+  let salvando = false;
+  let voltarFoco = null;
+
+  const admin = () => perfil === 'Admin';
+  const regiao = id => regioes.find(r => r.id === id);
+  const sedesDe = rid => sedes.filter(s => s.regionId === rid).sort((a, b) => a.code.localeCompare(b.code, 'pt-BR', { numeric: true }));
+  const daRegiao = r => /^regi[aã]o\b/i.test(r.name) ? `a ${r.name}` : `a região ${r.name}`;
+  const pessoasDe = rid => PESSOAS[rid] || { inteira: 0, marcadas: [] };
+  // A exceção que o Admin precisa ver: sede (ou região) que ninguém além dele enxerga.
+  const soAdminSede = s => { const p = pessoasDe(s.regionId); return !p.inteira && !p.marcadas.some(m => m.sedes.includes(s.id)); };
+  const soAdminRegiao = r => { const p = pessoasDe(r.id); return !p.inteira && !p.marcadas.length; };
+  // Gestor: o seletor de região mostra só as regiões do cadastro dele.
+  const regioesDoUsuario = () => admin() ? regioes : regioes.filter(r => r.id in VOCE);
+  const SINAL_SO_ADMIN = `<span class="so-admin" title="Ninguém além do Admin tem isto no cadastro">${'<svg class="ic" aria-hidden="true"><use href="sprite.svg#cadeado"/></svg>'}só o Admin vê</span>`;
+
+  // ── Navegação (topo) e abas ─────────────────────────────────────────────────
+  function desenharNav() {
+    const telas = [['Gestão', 'gestao.html'], ['Financeiro', '#'], ['Indicadores', '#']];
+    if (carga !== 'negado') telas.push(['Terceiros', 'terceiros.html'], ['Catálogo', 'catalogo.html'], ['Configurações', 'territorio.html']);
+    $('nav').innerHTML = telas.map(([t, h]) => `<a href="${h}" ${t === 'Configurações' ? 'aria-current="page"' : ''}>${t}</a>`).join('');
+    // Gestor só tem Território em Configurações (o Catálogo saiu para o menu).
+    const abas = admin() ? ['Acessos', 'Território', 'Comunicação', 'Prioridades', 'Integrações'] : ['Território'];
+    $('abas').innerHTML = `<h1>Configurações</h1>` + (carga === 'negado' ? '' : abas.map(a => `<a class="aba" href="#" ${a === 'Território' ? 'aria-current="page"' : 'data-fora'}>${a}</a>`).join(''));
+  }
+
+  // ── Placas ──────────────────────────────────────────────────────────────────
+  function desenharPlacas() {
+    const q = busca.trim();
+    const bloqueado = carga !== 'ok';
+    const n = g => sedes.filter(s => g === 'todas' || regiao(s.regionId)?.group === g).length;
+    $('placas').classList.toggle('buscando', Boolean(q));
+    $('placas').innerHTML = [['todas', 'Todas as sedes'], ['operacao', 'Colégio'], ['universidade', 'Universidade']]
+      .map(([id, rot]) => `<button class="placa" data-filtro="${id}" aria-pressed="${!q && filtro === id}" ${bloqueado || !regioes.length ? 'disabled' : ''}>${rot}<span class="n">${bloqueado ? '' : n(id)}</span></button>`).join('') +
+      `<button class="icone-btn" id="atualizar" aria-label="Recarregar sedes e regiões" title="Recarregar" ${carga === 'negado' ? 'disabled' : ''}>${ic('atualizar')}</button>
+      <div class="placas-dir">
+        <button class="acao" id="nova-regiao" ${bloqueado ? 'disabled' : ''}>${ic('adicionar')}Nova região</button>
+        <button class="acao pri" id="nova-sede" ${bloqueado || !regioes.length ? 'disabled' : ''} ${!regioes.length && !bloqueado ? 'title="Crie uma região antes"' : ''}>${ic('adicionar')}Nova sede</button>
+      </div>`;
+    const f = $('faixa');
+    if (q && carga === 'ok') {
+      f.hidden = false;
+      f.innerHTML = `${ic('buscar')}<span>Buscando <b>“${esc(q)}”</b> em código, nome, apelido e região: ${plural(contarBusca(), 'sede', 'sedes')} · <button class="link-btn" id="limpar-busca">limpar busca</button></span>`;
+    } else if (perfil === 'Gestor' && carga === 'ok') {
+      f.hidden = false;
+      f.innerHTML = `${ic('cadeado')}<span>Você cria sedes e regiões. <b>Editar e excluir é do Admin</b>: nome, código e região decidem quem vê as OS.</span>`;
+    } else f.hidden = true;
+  }
+
+  // ── Lista ───────────────────────────────────────────────────────────────────
+  function bateBusca(s, r) {
+    const q = chave(busca);
+    if (!q) return true;
+    return [s.code, s.name, ...s.aliases].some(v => chave(v).includes(q)) || chave(r.name).includes(q) || chave(r.code) === q;
+  }
+  function contarBusca() { return regioes.reduce((t, r) => t + sedesDe(r.id).filter(s => bateBusca(s, r)).length, 0); }
+
+  function desenharLista() {
+    const t = $('tabela'), v = $('vazio');
+    t.querySelectorAll('tbody.grupo').forEach(b => b.remove());
+    if (carga !== 'ok') {
+      t.hidden = true; v.hidden = false;
+      v.className = 'vazio' + (carga === 'carregando' ? ' carregando' : carga === 'falha' ? ' erro-carga' : '');
+      v.innerHTML = carga === 'carregando'
+        ? `<span style="display:inline-flex;gap:8px;align-items:center">${ic('carregando')}Carregando regiões e sedes…</span>`
+        : carga === 'falha'
+        ? `<b>${ic('alerta-circulo')}Regiões e sedes não carregaram.</b><span>Nada foi alterado. Enquanto a lista não carrega, criar fica travado: sem ela não dá para conferir código repetido nem dizer quem passa a ver a sede.</span><div class="botoes"><button class="acao" id="tentar">${ic('atualizar')}Tentar de novo</button></div>`
+        : `<b>Configurações é do Admin e do Gestor.</b><span>Seu perfil (Usuário) vê as OS das sedes marcadas no seu cadastro. Para ver outra sede, fale com o Admin.</span>`;
+      return;
+    }
+    if (!regioes.length) {
+      t.hidden = true; v.hidden = false; v.className = 'vazio';
+      v.innerHTML = `<b>Nenhuma região cadastrada.</b><span>Toda sede mora numa região, e é pela região que se decide quem vê as OS. Comece pela região (ex.: Universidade, Região Sul) e depois crie as sedes dentro dela.</span><div class="botoes"><button class="acao pri" data-nova-regiao>${ic('adicionar')}Nova região</button></div>`;
+      return;
+    }
+    const visiveis = regioes.filter(r => (busca.trim() || filtro === 'todas' || r.group === filtro));
+    const blocos = visiveis.map(r => {
+      const lista = sedesDe(r.id).filter(s => bateBusca(s, r));
+      if (busca.trim() && !lista.length) return '';
+      const minha = admin() || r.id in VOCE;
+      const linhas = lista.length ? lista.map(s => `
+        <tr class="linha ${admin() ? 'clicavel' : ''} ${recem === s.id ? 'recem' : ''}" data-sede="${s.id}">
+          <td class="c-cod">${esc(s.code)}</td>
+          <td class="c-nome">${s.name && chave(s.name) !== chave(s.code) ? esc(s.name) : '<span class="sem" title="O nome cadastrado é igual ao código">igual ao código</span>'}${admin() && soAdminSede(s) ? SINAL_SO_ADMIN : ''}</td>
+          <td class="c-ali">${s.aliases.length ? `<span class="tags">${s.aliases.map(a => `<span class="tag">${esc(a)}</span>`).join('')}</span>` : '<span class="sem">nenhum</span>'}</td>
+          <td class="c-acoes">${admin() ? `<button class="linha-btn" data-editar-sede="${s.id}" aria-label="Editar a sede ${esc(s.code)}">Editar</button>` : ''}</td>
+        </tr>`).join('')
+        : `<tr><td colspan="4" class="sem-sede" style="height:44px">Nenhuma sede nesta região.${minha ? ` <button class="link-btn" data-nova-sede="${r.id}">Criar a primeira</button>` : ''}</td></tr>`;
+      return `<tbody class="grupo" aria-labelledby="g-${r.id}">
+        <tr class="cab-grupo ${recem === r.id ? 'recem' : ''}"><th colspan="4" scope="rowgroup" id="g-${r.id}">
+          <div class="cab-linha">
+            <span class="g-nome">${esc(r.name)}</span><span class="cod" title="Código da região">${esc(r.code || '—')}</span>${chave(GRUPO[r.group] || r.group) === chave(r.name) ? '' : `<span class="sinal">${GRUPO[r.group] || esc(r.group)}</span>`}
+            <span class="g-meta num">${plural(sedesDe(r.id).length, 'sede', 'sedes')}</span>
+            ${admin() && soAdminRegiao(r) ? SINAL_SO_ADMIN : ''}
+            <span class="cab-acoes">
+              ${minha ? `<button class="acao peq" data-nova-sede="${r.id}" aria-label="Nova sede em ${esc(r.name)}">${ic('adicionar')}Sede aqui</button>` : ''}
+              ${admin() ? `<button class="acao peq" data-editar-regiao="${r.id}" aria-label="Editar ${esc(daRegiao(r))}">Editar região</button>` : ''}
+            </span>
+          </div>
+        </th></tr>${linhas}</tbody>`;
+    }).join('');
+    t.hidden = !blocos; v.hidden = Boolean(blocos); v.className = 'vazio';
+    if (!blocos) {
+      v.innerHTML = `<b>Nenhuma sede com “${esc(busca.trim())}”.</b><span>Procurei no código, no nome, nos apelidos e no nome da região.</span><div class="botoes"><button class="acao" id="limpar-busca-2">Limpar busca</button><button class="acao pri" data-nova-sede="" data-codigo="${esc(busca.trim())}">${ic('adicionar')}Criar sede “${esc(busca.trim().toUpperCase())}”</button></div>`;
+      return;
+    }
+    t.insertAdjacentHTML('beforeend', blocos);
+  }
+
+  // ── Quem passa a ver: a regra por região, dita na tela ───────────────────────
+  function efeitoSede(rid, deRid) {
+    const r = regiao(rid);
+    if (!r) return `<p>${ic('pessoas')}<span>Escolha a região para ver quem passa a enxergar esta sede.</span></p>`;
+    const p = pessoasDe(rid), ni = p.inteira, nm = p.marcadas.length;
+    const mudou = deRid && deRid !== rid;
+    let h = '';
+    if (mudou) {
+      const d = regiao(deRid), nd = pessoasDe(deRid).inteira;
+      h += `<p>${ic('seta-esquerda')}<span>Sai de quem tem ${esc(daRegiao(d))} inteira: ${nd ? `<b>${plural(nd, 'pessoa deixa', 'pessoas deixam')}</b> de ver as OS desta sede.` : 'ninguém tinha a região inteira.'}</span></p>`;
+    }
+    // "Aparece para N" fica só número; quem NÃO vê é que precisa de nome (é com quem o Admin vai agir).
+    h += ni
+      ? `<p>${ic('pessoas')}<span>${mudou ? 'Entra' : 'Aparece sozinha'} para <b>${plural(ni, 'pessoa', 'pessoas')}</b> que ${ni === 1 ? 'tem' : 'têm'} ${esc(daRegiao(r))} inteira.</span></p>`
+      : `<p>${ic('pessoas')}<span>Ninguém tem ${esc(daRegiao(r))} inteira no cadastro. Por enquanto, <b>só o Admin</b> vê esta sede.</span></p>`;
+    if (nm) h += admin()
+      ? `<p>${ic('cadeado')}<span>Não ${nm === 1 ? 'vê' : 'veem'} esta até alguém marcá-la no cadastro, porque ${nm === 1 ? 'tem' : 'têm'} só algumas sedes ${esc(daRegiao(r)).replace(/^a /, 'da ')} marcadas: <span class="nomes">${p.marcadas.map(m => esc(m.nome)).join(', ')}</span>. <button type="button" class="link-btn" data-acessos>Abrir Acessos</button></span></p>`
+      : `<p>${ic('cadeado')}<span><b>${plural(nm, 'pessoa tem', 'pessoas têm')}</b> só algumas sedes ${esc(daRegiao(r)).replace(/^a /, 'da ')} marcadas e não ${nm === 1 ? 'vê' : 'veem'} esta até o Admin marcá-la no cadastro.</span></p>`;
+    if (perfil === 'Gestor') {
+      const minha = VOCE[rid];
+      const marcadas = (minha || []).map(id => sedes.find(s => s.id === id)?.code).filter(Boolean);
+      // O seletor do Gestor só tem regiões do cadastro dele: "não está no seu cadastro" não acontece.
+      h += `<p class="voce">${ic('pessoa')}<span>${marcadas.length ? `<b>Você não vai ver esta sede:</b> no seu cadastro, ${esc(daRegiao(r))} tem só ${marcadas.join(' e ')} marcadas.`
+        : `<b>Você vê esta sede:</b> tem ${esc(daRegiao(r))} inteira.`}</span></p>`;
+    }
+    return h;
+  }
+  function efeitoRegiao(original) {
+    if (!original) return `<p>${ic('pessoas')}<span>Começa sem sedes e sem ninguém. Para alguém ver, a região precisa ser marcada no cadastro da pessoa${admin() ? ' (Acessos)' : ', pelo Admin'}.</span></p>
+      <p>${ic('local')}<span>Quem tiver a região inteira passa a ver, sozinho, toda sede criada nela depois.</span></p>
+      <p>${ic('aviso')}<span>Região nova conta como <b>Colégio</b> nos Indicadores. Sede da faculdade entra na região Universidade, que já existe.</span></p>`;
+    return `<p>${ic('pessoas')}<span>Nome e código decidem quem vê as OS desta região.${soAdminRegiao(original) ? ' Hoje <b>só o Admin</b> vê esta região: ninguém mais a tem no cadastro.' : ''}</span></p>`;
+  }
+
+  // ── Modal de criar/editar ───────────────────────────────────────────────────
+  const msg = t => t ? `<span class="msg-erro">${ic('alerta-circulo')}<span>${t}</span></span>` : '';
+  function abrirModal(tipo, id = null, preset = {}) {
+    voltarFoco = document.activeElement;
+    const o = id ? (tipo === 'sede' ? sedes.find(s => s.id === id) : regiao(id)) : null;
+    // Região pedida que não está no cadastro do Gestor não vem pré-escolhida.
+    const regiaoPedida = regioesDoUsuario().some(r => r.id === preset.regionId) ? preset.regionId : '';
+    const d = tipo === 'sede'
+      ? { regionId: o?.regionId || regiaoPedida, code: o?.code || preset.code || '', name: o?.name || '', aliases: [...(o?.aliases || [])] }
+      : { code: o?.code || '', name: o?.name || '' };
+    modal = { tipo, id, d, erro: '', erros: {}, msgApelido: '' };
+    desenharModal();
+    $('modal').showModal();
+    const primeiro = tipo === 'sede' && !d.regionId ? $('f-regiao') : $('f-cod');
+    primeiro?.focus();
+  }
+  function desenharModal() {
+    const { tipo, id, d, erro, erros } = modal;
+    const o = id ? (tipo === 'sede' ? sedes.find(s => s.id === id) : regiao(id)) : null;
+    const novo = !o;
+    const rotulo = o ? (tipo === 'sede' ? `${o.code}${chave(o.name) !== chave(o.code) ? ' · ' + o.name : ''}` : o.name) : '';
+    $('m-titulo').textContent = `${novo ? 'Nova' : 'Editar'} ${tipo === 'sede' ? 'sede' : 'região'}`;
+    $('m-desc').innerHTML = novo
+      ? (tipo === 'sede' ? 'Cria uma sede numa região. Nenhuma sede existente é alterada.' : 'Cria uma região vazia. Nenhuma região existente é alterada.')
+      : `Alterando <b>${esc(rotulo)}</b>. ${tipo === 'sede' ? 'A sede continua a mesma' : 'A região continua a mesma'}; muda o que está escrito nela.`;
+    $('m-ok').innerHTML = `${ic('ok')}${novo ? (tipo === 'sede' ? 'Criar sede' : 'Criar região') : 'Salvar alterações'}`;
+    $('m-esq').innerHTML = !novo && admin() ? `<button type="button" class="acao perigo" id="m-excluir">${ic('lixeira')}Excluir ${tipo === 'sede' ? 'sede' : 'região'}</button>` : '';
+    const topo = erro ? `<div class="m-erro" role="alert">${ic('alerta-circulo')}<div><b>Não salvou: o servidor não respondeu.</b>Nada foi gravado e o que você digitou continua aqui. Tente de novo.</div></div>` : '';
+    const notaGestor = perfil === 'Gestor' ? `<p class="nota-gestor">${ic('cadeado')}<span>Depois de criada, mudar nome, código${tipo === 'sede' ? ', região ou apelidos' : ''} é com o Admin. Confira antes de criar.</span></p>` : '';
+    // Código da SEDE é obrigatório (é o que o e-mail traz no assunto); o da região, não.
+    const codObrig = tipo === 'sede';
+    const codNome = (dicaCod) => `
+      <div class="linha-2">
+        <div class="campo ${erros.code ? 'erro' : ''}"><label for="f-cod">Código${codObrig ? '' : ' <span class="opc">(opcional)</span>'}</label>
+          <input id="f-cod" class="maiusc" ${codObrig ? 'aria-required="true"' : ''} value="${esc(d.code)}" autocomplete="off" spellcheck="false" aria-describedby="f-cod-dica f-cod-erro" ${erros.code ? 'aria-invalid="true"' : ''}></div>
+        <div class="campo ${erros.name ? 'erro' : ''}"><label for="f-nome">Nome</label>
+          <input id="f-nome" value="${esc(d.name)}" autocomplete="off" aria-describedby="f-nome-erro" ${erros.name ? 'aria-invalid="true"' : ''}></div>
+      </div>
+      <div id="f-cod-erro" aria-live="polite">${msg(erros.code)}</div><div id="f-nome-erro" aria-live="polite">${msg(erros.name)}</div>
+      <span class="dica" id="f-cod-dica" style="margin-top:-10px">${dicaCod}</span>`;
+    if (tipo === 'sede') {
+      $('m-corpo').innerHTML = `${topo}
+        <div class="campo ${erros.regionId ? 'erro' : ''}"><label for="f-regiao">Região</label>
+          <select id="f-regiao" aria-describedby="f-regiao-erro" ${erros.regionId ? 'aria-invalid="true"' : ''}><option value="">Escolha a região</option>${regioesDoUsuario().map(r => { const g = GRUPO[r.group] || r.group; return `<option value="${r.id}" ${r.id === d.regionId ? 'selected' : ''}>${esc(r.name)}${chave(g) === chave(r.name) ? '' : ' · ' + esc(g)}</option>`; }).join('')}</select>
+          <div id="f-regiao-erro" aria-live="polite">${msg(erros.regionId)}</div>
+          ${perfil === 'Gestor' ? '<span class="dica">Só aparecem as regiões do seu cadastro.</span>' : ''}</div>
+        ${codNome('O código é o que vem entre colchetes no assunto do e-mail, ex.: [PQL3]. Sem ele, o e-mail não acha a sede.')}
+        <div class="campo"><label for="f-apelido">Apelidos no assunto do e-mail <span class="opc">(opcional)</span></label>
+          <div class="chips-campo" id="chips">${chipsHTML()}</div>
+          <div id="f-apelido-msg" aria-live="polite">${msg(modal.msgApelido)}</div>
+          <span class="dica" id="f-apelido-dica">Enter ou vírgula para incluir. E-mail com [APELIDO] no assunto entra nesta sede, sem precisar de deploy.</span></div>
+        ${novo || d.regionId !== o.regionId ? `<section class="efeito" aria-labelledby="ef-t"><h3 id="ef-t">${novo ? 'Quem passa a ver esta sede' : 'Trocar a região muda quem vê as OS desta sede'}</h3><div id="efeito" aria-live="polite">${efeitoSede(d.regionId, o?.regionId)}</div></section>`
+          : `<p class="dica" id="efeito-dica">Nome, código e região decidem quem vê as OS desta sede. Trocar a região mostra aqui quem ganha e quem perde.</p>`}
+        ${notaGestor}`;
+    } else {
+      $('m-corpo').innerHTML = `${topo}
+        ${codNome('Sigla curta da região, ex.: RSU.')}
+        ${o ? `<p class="dica">Operação: <b>${GRUPO[o.group] || esc(o.group)}</b> (não muda por aqui).</p>` : ''}
+        <section class="efeito" aria-labelledby="ef-t"><h3 id="ef-t">${novo ? 'Quem vê esta região' : 'Quem vê esta região hoje'}</h3><div id="efeito">${efeitoRegiao(o)}</div></section>
+        ${notaGestor}`;
+    }
+  }
+  function chipsHTML() {
+    return modal.d.aliases.map(a => `<span class="chip">${esc(a)}<button type="button" data-tirar-apelido="${esc(a)}" aria-label="Tirar o apelido ${esc(a)}">${ic('fechar')}</button></span>`).join('') +
+      `<input id="f-apelido" autocomplete="off" spellcheck="false" placeholder="${modal.d.aliases.length ? 'mais um…' : 'ex.: CESIU'}" aria-describedby="f-apelido-dica">`;
+  }
+  function lerModal() {
+    const d = modal.d;
+    d.code = ($('f-cod')?.value || '').trim().toUpperCase();
+    d.name = ($('f-nome')?.value || '').trim();
+    if (modal.tipo === 'sede') d.regionId = $('f-regiao').value;
+    return d;
+  }
+  function incluirApelido() {
+    const campo = $('f-apelido');
+    const a = campo.value.replace(/,/g, '').trim().toUpperCase();
+    if (!a) return;
+    modal.msgApelido = '';
+    const dono = sedes.find(s => s.id !== modal.id && [s.code, ...s.aliases].some(v => chave(v) === chave(a)));
+    if (dono) modal.msgApelido = `[${esc(a)}] já leva e-mails para ${esc(dono.code)} (${esc(regiao(dono.regionId)?.name)}). Escolha outro apelido.`;
+    else if (modal.d.aliases.some(v => chave(v) === chave(a))) modal.msgApelido = `[${esc(a)}] já está na lista.`;
+    else { modal.d.aliases.push(a); campo.value = ''; }
+    $('chips').innerHTML = chipsHTML();
+    $('f-apelido-msg').innerHTML = msg(modal.msgApelido);
+    if (modal.msgApelido) $('f-apelido').value = a;
+    $('f-apelido').focus();
+  }
+
+  function conflitoDoGestor(d) {
+    // O servidor (travarTerritorioParaGestor) recusa o que bate com catálogo, OS antigas
+    // ou escopo de alguém. Aqui só a simulação das duas mensagens que ele devolve.
+    const pedidas = [d.code, d.name, ...(d.aliases || [])].filter(Boolean).map(chave);
+    const valores = x => [x.code, x.name, ...(x.aliases || [])].filter(Boolean).map(chave);
+    const bate = [...sedes, ...regioes].find(x => valores(x).some(v => pedidas.includes(v)));
+    const antiga = [d.code, d.name].find(v => v && EM_OS_ANTIGAS.some(x => chave(x) === chave(v)));
+    if (!bate && !antiga) return null;
+    const noCodigo = d.code && (bate ? valores(bate).includes(chave(d.code)) : antiga === d.code);
+    return {
+      campo: noCodigo ? 'code' : 'name',
+      texto: bate ? `“${esc(bate.name || bate.code)}” já usa esse nome ou código. Escolha outro.` : 'Esse nome ou código já aparece em OS antigas. Escolha outro, ou peça ao Admin.',
+    };
+  }
+
+  // Duplo clique e Enter repetido: o botão trava enquanto "salva".
+  function enviar(botao, rotulo, fazer) {
+    if (botao.disabled) return;
+    const antes = botao.innerHTML;
+    botao.disabled = true; botao.classList.add('ocupado'); salvando = true;
+    botao.innerHTML = `<span class="carregando" style="display:inline-flex">${ic('carregando')}</span>${rotulo}`;
+    setTimeout(() => { salvando = false; fazer(); if (botao.isConnected) { botao.disabled = false; botao.classList.remove('ocupado'); botao.innerHTML = antes; } }, 700);
+  }
+
+  $('m-form').addEventListener('submit', ev => {
+    ev.preventDefault();
+    if (document.activeElement?.id === 'f-apelido' && $('f-apelido').value.trim()) { incluirApelido(); return; }
+    const d = lerModal();
+    const novo = !modal.id;
+    modal.erro = ''; modal.erros = {};
+    if (!d.name) modal.erros.name = `Informe o nome da ${modal.tipo === 'sede' ? 'sede' : 'região'}.`;
+    if (modal.tipo === 'sede' && !d.regionId) modal.erros.regionId = 'Escolha a região: é ela que decide quem vê a sede.';
+    if (modal.tipo === 'sede' && !d.code) modal.erros.code = 'Informe o código: é o que vem entre colchetes no assunto do e-mail.';
+    if (modal.tipo === 'sede' && d.code && sedes.some(s => s.id !== modal.id && s.regionId === d.regionId && chave(s.code) === chave(d.code))) modal.erros.code = `Já existe a sede ${esc(d.code)} nesta região.`;
+    if (Object.keys(modal.erros).length) { desenharModal(); focarErro(); return; }
+    enviar($('m-ok'), novo ? 'Criando…' : 'Salvando…', () => {
+      if (falhaRede) { falhaRede = false; modal.erro = 'rede'; desenharModal(); $('m-ok').focus(); return; }
+      if (perfil === 'Gestor') {
+        const c = conflitoDoGestor(d);
+        if (c) { modal.erros[c.campo] = c.texto; desenharModal(); focarErro(); return; }
+      }
+      gravar(d, novo);
+    });
+  });
+  function focarErro() {
+    const alvo = modal.erros.regionId ? 'f-regiao' : modal.erros.code ? 'f-cod' : 'f-nome';
+    $(alvo)?.focus();
+  }
+  function gravar(d, novo) {
+    const tipo = modal.tipo;
+    let texto;
+    if (tipo === 'sede') {
+      if (novo) {
+        const id = chave(d.code) + '-' + Date.now().toString(36);
+        sedes.push({ id, code: d.code, name: d.name, regionId: d.regionId, aliases: [...d.aliases], emUso: false });
+        const r = regiao(d.regionId), ni = pessoasDe(r.id).inteira;
+        const voceNao = perfil === 'Gestor' && (VOCE[r.id] || []).length;
+        texto = `Sede ${d.code} criada em ${r.name}${ni ? ` · aparece para ${plural(ni, 'pessoa', 'pessoas')}` : admin() ? ' · por enquanto só o Admin vê' : ''}${voceNao ? ' · você não vai vê-la' : ''}`;
+        recem = id;
+      } else {
+        Object.assign(sedes.find(s => s.id === modal.id), { code: d.code, name: d.name, regionId: d.regionId, aliases: [...d.aliases] });
+        texto = 'Sede salva'; recem = modal.id;
+      }
+    } else {
+      if (novo) {
+        const id = 'r-' + chave(d.code || d.name);
+        // Região nova é Colégio (o padrão atual); a Universidade já existe.
+        regioes.push({ id, code: d.code, name: d.name, group: 'operacao', emUso: false });
+        PESSOAS[id] = { inteira: 0, marcadas: [] };
+        texto = `Região ${d.name} criada · agora crie as sedes dela`; recem = id;
+      } else {
+        Object.assign(regiao(modal.id), { code: d.code, name: d.name });
+        texto = 'Região salva'; recem = modal.id;
+      }
+    }
+    fecharModal(false);
+    desenharPlacas(); desenharLista(); avisar(texto);
+    document.querySelector(`[data-sede="${recem}"], #g-${CSS.escape(recem)}`)?.scrollIntoView({ block: 'center' });
+  }
+  function fecharModal(devolverFoco = true) {
+    if (salvando) return;
+    $('modal').close();
+    modal = null;
+    if (devolverFoco && voltarFoco?.isConnected) voltarFoco.focus();
+    else $('lista').focus({ preventScroll: true });
+  }
+  $('modal').addEventListener('cancel', ev => { ev.preventDefault(); if (!salvando) fecharModal(); });
+  $('modal').addEventListener('click', ev => {
+    const b = ev.target.closest('button');
+    if (ev.target.id === 'chips') { $('f-apelido').focus(); return; }
+    if (!b) return;
+    if (b.hasAttribute('data-fechar')) return fecharModal();
+    if (b.dataset.tirarApelido) {
+      modal.d.aliases = modal.d.aliases.filter(a => a !== b.dataset.tirarApelido);
+      $('chips').innerHTML = chipsHTML(); $('f-apelido').focus(); return;
+    }
+    if (b.hasAttribute('data-acessos')) return avisar('Abriria Configurações › Acessos (fora deste protótipo)');
+    if (b.id === 'm-excluir') return pedirExclusao();
+  });
+  $('modal').addEventListener('keydown', ev => {
+    if (ev.target.id !== 'f-apelido') return;
+    if (ev.key === 'Enter' || ev.key === ',') { if (ev.target.value.trim()) { ev.preventDefault(); incluirApelido(); } else if (ev.key === ',') ev.preventDefault(); }
+    if (ev.key === 'Backspace' && !ev.target.value && modal.d.aliases.length) { modal.d.aliases.pop(); $('chips').innerHTML = chipsHTML(); $('f-apelido').focus(); }
+  });
+  $('modal').addEventListener('change', ev => {
+    if (!modal) return;
+    if (ev.target.id === 'f-regiao') {
+      lerModal(); delete modal.erros.regionId;
+      const o = modal.id ? sedes.find(s => s.id === modal.id) : null;
+      // Na edição, o quadro só aparece quando a região muda: redesenha e volta ao seletor.
+      if (o && (!$('efeito') || modal.d.regionId === o.regionId)) { desenharModal(); $('f-regiao').focus(); return; }
+      $('efeito').innerHTML = efeitoSede(modal.d.regionId, o?.regionId);
+      $('f-regiao').closest('.campo').classList.remove('erro'); $('f-regiao-erro').innerHTML = '';
+    }
+  });
+  $('modal').addEventListener('input', ev => {
+    if (!modal) return;
+    const c = ev.target.closest('.campo');
+    if (c?.classList.contains('erro') && ev.target.matches('#f-cod, #f-nome')) {
+      c.classList.remove('erro'); ev.target.removeAttribute('aria-invalid');
+      const k = ev.target.id === 'f-cod' ? 'code' : 'name';
+      delete modal.erros[k]; $(ev.target.id + '-erro').innerHTML = '';
+    }
+    if (ev.target.id === 'f-apelido' && modal.msgApelido) { modal.msgApelido = ''; $('f-apelido-msg').innerHTML = ''; }
+  });
+
+  // ── Excluir: confirmação própria; o servidor recusa o que está em uso ─────────
+  let aoConfirmar = null, confirmado = false;
+  function confirmar(titulo, html, rotulo, fazer) {
+    $('c-titulo').textContent = titulo; $('c-texto').innerHTML = html; $('c-erro').innerHTML = '';
+    $('c-ok').hidden = false; $('c-ok').innerHTML = rotulo; $('c-nao').textContent = 'Cancelar';
+    aoConfirmar = fazer; confirmado = false;
+    $('confirma').showModal(); $('c-nao').focus();
+  }
+  $('c-nao').addEventListener('click', () => $('confirma').close());
+  $('confirma').addEventListener('cancel', ev => { if (salvando) ev.preventDefault(); });
+  $('c-ok').addEventListener('click', () => enviar($('c-ok'), 'Excluindo…', () => {
+    const erro = aoConfirmar();
+    if (erro) {
+      $('c-erro').innerHTML = `<div class="m-erro">${ic('alerta-circulo')}<div><b>Não excluiu.</b>${erro}</div></div>`;
+      $('c-ok').hidden = true; $('c-nao').textContent = 'Fechar'; $('c-nao').focus();
+      return;
+    }
+    confirmado = true; $('confirma').close();
+  }));
+  // Excluiu: a linha e o modal de edição sumiram; o foco vai para a lista, não para o nada.
+  $('confirma').addEventListener('close', () => {
+    if (!confirmado) { if ($('modal').open) $('m-excluir')?.focus(); return; }
+    $('lista').focus({ preventScroll: true });
+  });
+
+  function pedirExclusao() {
+    const { tipo, id } = modal;
+    if (tipo === 'sede') {
+      const s = sedes.find(x => x.id === id);
+      confirmar(`Excluir a sede ${s.code}?`,
+        `<p>Não tem volta. Se houver OS ou pessoa ligada a <b>${esc(s.code)}</b>, o sistema recusa e nada muda.</p>`,
+        `${ic('lixeira')}Excluir sede`,
+        () => {
+          if (s.emUso) return 'Não dá para excluir a sede: já existem OS vinculadas a ela. Ela continua na lista.';
+          sedes = sedes.filter(x => x.id !== id); fecharModal(false); desenharPlacas(); desenharLista(); avisar(`Sede ${s.code} excluída`);
+        });
+    } else {
+      const r = regiao(id), n = sedesDe(id).length;
+      confirmar(`Excluir ${daRegiao(r)}?`,
+        `<p>Não tem volta. ${n ? `Ela tem <b>${plural(n, 'sede', 'sedes')}</b>: o sistema recusa enquanto houver sede, pessoa ou OS ligada a ela.` : 'O sistema recusa se houver pessoa ou OS ligada a ela.'}</p>`,
+        `${ic('lixeira')}Excluir região`,
+        () => {
+          if (n) return 'Não dá para excluir a região enquanto existirem sedes vinculadas a ela.';
+          if (r.emUso) return 'Não dá para excluir a região: já existem OS vinculadas a ela.';
+          regioes = regioes.filter(x => x.id !== id); fecharModal(false); desenharPlacas(); desenharLista(); avisar(`${r.name} excluída`);
+        });
+    }
+  }
+
+  // ── Eventos da tela ─────────────────────────────────────────────────────────
+  $('placas').addEventListener('click', ev => {
+    const b = ev.target.closest('button'); if (!b) return;
+    if (b.dataset.filtro) { filtro = b.dataset.filtro; busca = ''; $('busca').value = ''; }
+    else if (b.id === 'atualizar') return cenario($('cenario').value === 'falha' ? 'dados' : 'recarregar');
+    else if (b.id === 'nova-regiao') return abrirModal('regiao');
+    else if (b.id === 'nova-sede') return abrirModal('sede', null, { regionId: filtro === 'universidade' ? 'universidade' : '' });
+    desenharPlacas(); desenharLista();
+  });
+  $('faixa').addEventListener('click', ev => { if (ev.target.id === 'limpar-busca') limparBusca(); });
+  $('lista').addEventListener('click', ev => {
+    const b = ev.target.closest('button');
+    if (b) {
+      if (b.id === 'tentar') return cenario('dados');
+      if (b.id === 'limpar-busca-2') return limparBusca();
+      if (b.hasAttribute('data-nova-regiao')) return abrirModal('regiao');
+      if (b.dataset.novaSede !== undefined) return abrirModal('sede', null, { regionId: b.dataset.novaSede, code: (b.dataset.codigo || '').toUpperCase() });
+      if (b.dataset.editarSede) return abrirModal('sede', b.dataset.editarSede);
+      if (b.dataset.editarRegiao) return abrirModal('regiao', b.dataset.editarRegiao);
+      return;
+    }
+    const tr = ev.target.closest('tr.linha.clicavel');
+    if (tr) tr.querySelector('[data-editar-sede]')?.click();
+  });
+  $('abas').addEventListener('click', ev => {
+    const a = ev.target.closest('[data-fora]'); if (!a) return;
+    ev.preventDefault();
+    avisar(a.textContent === 'Comunicação' ? 'Comunicação (agora com “Quem pode autorizar por e-mail”, só Admin) fica fora deste protótipo' : `${a.textContent} fica fora deste protótipo`);
+  });
+  function limparBusca() { busca = ''; $('busca').value = ''; desenharPlacas(); desenharLista(); $('busca').focus(); }
+  $('busca').addEventListener('input', ev => { busca = ev.target.value; recem = null; desenharPlacas(); desenharLista(); });
+
+  document.addEventListener('keydown', ev => {
+    if ($('modal').open || $('confirma').open) return;   // Esc e Tab ficam com o modal
+    const digitando = ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName);
+    if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'k') { ev.preventDefault(); $('busca').focus(); $('busca').select(); return; }
+    if (ev.key === 'Escape' && digitando) { document.activeElement.blur(); return; }
+    if (digitando || carga !== 'ok' || !regioes.length) return;
+    if (ev.key === 'n' && !ev.ctrlKey && !ev.metaKey && !ev.altKey) { ev.preventDefault(); abrirModal('sede'); }
+  });
+
+  // ── Tema, aviso ─────────────────────────────────────────────────────────────
+  function aplicarTema(escuro) {
+    document.documentElement.dataset.tema = escuro ? 'escuro' : 'claro';
+    $('tema').innerHTML = `${ic(escuro ? 'sol' : 'lua')}<span>${escuro ? 'Claro' : 'Escuro'}</span>`;
+  }
+  $('tema').addEventListener('click', () => aplicarTema(document.documentElement.dataset.tema !== 'escuro'));
+  let tempo;
+  function avisar(texto) {
+    $('toast').querySelector('span').textContent = texto;
+    $('toast').classList.add('ver');
+    clearTimeout(tempo); tempo = setTimeout(() => $('toast').classList.remove('ver'), 3200);
+  }
+
+  // ── Cenários (rodapé, ou ?cenario=…&perfil=Gestor&tema=escuro) ──────────────────
+  function cenario(c) {
+    if ($('modal').open) { salvando = false; $('modal').close(); modal = null; }
+    if ($('confirma').open) $('confirma').close();
+    if (c === 'recarregar') {
+      carga = 'carregando'; desenharPlacas(); desenharLista();
+      return setTimeout(() => { carga = 'ok'; desenharPlacas(); desenharLista(); avisar('Regiões e sedes recarregadas'); }, 600);
+    }
+    $('cenario').value = c;
+    if (c === 'conflito') perfil = 'Gestor';
+    if (c === 'negado') perfil = 'Usuario';
+    else if (perfil === 'Usuario') perfil = 'Admin';
+    if (['editar-sede', 'excluir-bloqueado', 'nova-sede-benfica'].includes(c)) perfil = 'Admin';
+    $('perfil').value = perfil === 'Usuario' ? 'Admin' : perfil;
+    $('perfil').disabled = c === 'negado';
+    regioes = c === 'vazio' ? [] : REGIOES.map(r => ({ ...r }));
+    sedes = c === 'vazio' ? [] : SEDES.map(s => ({ ...s, aliases: [...s.aliases] }));
+    carga = ['carregando', 'falha', 'negado'].includes(c) ? c : 'ok';
+    filtro = 'todas'; busca = ''; $('busca').value = ''; recem = null; falhaRede = false;
+    if (c === 'busca') busca = $('busca').value = 'PQL9';
+    desenharNav(); desenharPlacas(); desenharLista();
+    if (c === 'nova-sede') abrirModal('sede', null, { regionId: 'universidade' });
+    if (c === 'nova-sede-benfica') abrirModal('sede', null, { regionId: 'regiao-benfica' });
+    if (c === 'nova-regiao') abrirModal('regiao');
+    if (c === 'editar-sede') { abrirModal('sede', 'sul3'); modal.d.regionId = 'universidade'; desenharModal(); $('f-regiao').focus(); }
+    if (c === 'conflito') {
+      abrirModal('sede', null, { regionId: 'universidade', code: 'PQL4' });
+      $('f-nome').value = 'Parquelândia 4'; lerModal();
+      modal.erros.code = 'Esse nome ou código já aparece em OS antigas. Escolha outro, ou peça ao Admin.';
+      desenharModal(); $('f-cod').focus();
+    }
+    if (c === 'erro-salvar') {
+      abrirModal('sede', null, { regionId: 'regiao-sul', code: 'SUL4' });
+      $('f-nome').value = 'SUL4'; lerModal(); modal.d.aliases = ['PRÉ SUL 2'];
+      modal.erro = 'rede'; desenharModal(); $('m-ok').focus();
+    }
+    if (c === 'excluir-bloqueado') { abrirModal('sede', 'pql1'); pedirExclusao(); }
+  }
+  $('cenario').addEventListener('change', ev => cenario(ev.target.value));
+  $('perfil').addEventListener('change', ev => {
+    perfil = ev.target.value;
+    const c = $('cenario').value;
+    // Cenário que só existe para o outro perfil volta para "Com dados".
+    const soAdmin = ['editar-sede', 'excluir-bloqueado', 'nova-sede-benfica'], soGestor = ['conflito'];
+    cenario((perfil === 'Gestor' && soAdmin.includes(c)) || (perfil === 'Admin' && soGestor.includes(c)) ? 'dados' : c);
+  });
+
+  const qs = new URLSearchParams(location.search);
+  aplicarTema(qs.get('tema') === 'escuro');
+  if (qs.get('perfil') === 'Gestor') perfil = 'Gestor';
+  cenario(qs.get('cenario') || 'dados');
+</script>
+</body>
+</html>

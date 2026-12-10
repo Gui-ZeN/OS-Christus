@@ -1,0 +1,953 @@
+<!doctype html>
+<html lang="pt-BR" data-tema="claro">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Triagem · Serv3 (protótipo)</title>
+<link rel="icon" href="favicon-serv3.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Condensed:wght@500;600;700;800&display=swap" rel="stylesheet">
+<style>
+  /* Tokens idênticos aos do gestao.html / terceiros.html / territorio.html (aprovados). */
+  :root, [data-tema="claro"] {
+    --chao: #F4F4F1; --placa: #FFFFFF; --tinta: #15171A; --tinta-2: #4E5258; --tinta-3: #6E7277;
+    --regua: #D6D6D1; --regua-forte: #15171A; --topo: #15171A; --topo-tinta: #F4F4F1;
+    --amarelo: #FFC400; --sobre-amarelo: #15171A;
+    --vermelho: #C8102E; --sobre-vermelho: #FFFFFF; --vermelho-texto: #C8102E;
+    --verde: #00843D; --sobre-verde: #FFFFFF;
+    --azul: #0057B8; --sobre-azul: #FFFFFF; --azul-claro: #E6EEF8;
+    --selecao: #FFE28A; --borda-topo: #4A4E55; --sombra: rgb(0 0 0 / .2);
+    --veu: rgb(21 23 26 / .45);
+  }
+  [data-tema="escuro"] {
+    --chao: #111315; --placa: #1A1D21; --tinta: #ECECE8; --tinta-2: #B9BCC0; --tinta-3: #969A9F;
+    --regua: #2C3036; --regua-forte: #ECECE8; --topo: #08090A; --topo-tinta: #ECECE8;
+    --amarelo: #FFC400; --sobre-amarelo: #15171A;
+    --vermelho: #E5384F; --sobre-vermelho: #FFFFFF;
+    /* #E5384F como TEXTO sobre a placa escura dá 4,04:1 (reprovou no axe). Preenchimento continua no --vermelho. */
+    --vermelho-texto: #F0566A;
+    --verde: #2DB36A; --sobre-verde: #0B1A10;
+    --azul: #4D8DFF; --sobre-azul: #0A1424; --azul-claro: #1B2A42;
+    --selecao: #6B5200; --borda-topo: #4A4E55; --sombra: rgb(0 0 0 / .45);
+    --veu: rgb(0 0 0 / .6);
+  }
+  * { box-sizing: border-box; margin: 0; }
+  html, body { height: 100%; }
+  body { background: var(--chao); color: var(--tinta); font: 400 14px/1.45 "Barlow", sans-serif; overflow: hidden; }
+  ::selection { background: var(--selecao); color: var(--tinta); }
+  :focus-visible { outline: 3px solid var(--azul); outline-offset: 2px; }
+  * { scrollbar-width: thin; scrollbar-color: var(--regua) transparent; }
+  button { font: inherit; color: inherit; cursor: pointer; }
+  input, textarea, select { font: inherit; color: var(--tinta); caret-color: var(--azul); }
+  .num { font-variant-numeric: tabular-nums; }
+  svg.ic { width: 16px; height: 16px; flex: none; }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  [hidden] { display: none !important; }
+
+  .app { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: 52px auto auto 1fr 30px; height: 100vh; height: 100dvh; }
+  /* Linhas fixas: a faixa escondida (display:none) não pode empurrar a fila para a linha do rodapé. */
+  .faixa { grid-row: 3; } .corpo { grid-row: 4; } .rodape { grid-row: 5; }
+
+  /* ── Topo: o mesmo das outras telas; a Triagem entra no menu com o contador ─── */
+  .topo { display: flex; align-items: center; gap: 22px; padding: 0 18px; background: var(--topo); color: var(--topo-tinta); }
+  .marca { display: inline-flex; align-items: center; gap: .06em; font: 800 26px/1 "Barlow Condensed", sans-serif; letter-spacing: .02em; color: var(--topo-tinta); user-select: none; }
+  .marca-placa { display: inline-flex; align-items: center; justify-content: center; height: 1.08em; min-width: .9em; padding: 0 .16em; background: var(--amarelo); color: var(--sobre-amarelo); border: 2px solid var(--sobre-amarelo); border-radius: 3px; }
+  .busca { flex: 1; max-width: 420px; display: flex; align-items: center; gap: 10px; background: var(--chao); color: var(--tinta); border-radius: 3px; padding: 0 12px; height: 34px; }
+  .busca input { flex: 1; align-self: stretch; min-width: 0; border: 0; background: transparent; outline: none; font-size: 15px; }
+  .busca input::placeholder { color: var(--tinta-2); }
+  .busca:focus-within { outline: 3px solid var(--azul); outline-offset: 2px; }
+  .busca kbd { font: 700 11px "Barlow Condensed"; letter-spacing: .06em; background: var(--tinta); color: var(--chao); padding: 2px 6px; border-radius: 2px; }
+  .nav { display: flex; gap: 20px; }
+  .nav a { display: inline-flex; align-items: center; gap: 6px; color: var(--topo-tinta); opacity: .6; text-decoration: none; font-size: 15px; padding: 4px 0; border-bottom: 3px solid transparent; white-space: nowrap; }
+  .nav a[aria-current] { opacity: 1; border-color: var(--amarelo); }
+  .nav a:hover { opacity: 1; }
+  /* O contador é a placa amarela do logo em miniatura: atenção, não alarme. */
+  .conta-nav { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 18px; padding: 0 5px; border-radius: 2px; background: var(--amarelo); color: var(--sobre-amarelo); font: 700 13px/1 "Barlow"; font-variant-numeric: tabular-nums; }
+  .nav a:has(.conta-nav) { opacity: 1; }
+  .topo-dir { margin-left: auto; display: flex; gap: 8px; align-items: center; }
+  .botao-topo { display: inline-flex; align-items: center; gap: 6px; background: transparent; border: 1.5px solid var(--borda-topo); color: var(--topo-tinta); border-radius: 3px; height: 30px; padding: 0 10px; font-size: 13px; }
+  .botao-topo:hover { border-color: var(--topo-tinta); }
+
+  /* ── Cabeçalho da tela ─────────────────────────────────────────────────────── */
+  .cab-tela { display: flex; align-items: center; gap: 8px 16px; padding: 0 18px; min-height: 46px; background: var(--placa); border-bottom: 1px solid var(--regua); flex-wrap: wrap; }
+  .cab-tela h1 { font: 800 22px/1 "Barlow Condensed"; letter-spacing: .03em; text-transform: uppercase; }
+  .resumo { font-size: 14px; color: var(--tinta-2); }
+  .resumo b { color: var(--tinta); font-weight: 600; }
+  .cab-tela .icone-btn { margin-left: auto; }
+  .icone-btn { display: inline-flex; align-items: center; justify-content: center; min-width: 32px; min-height: 32px; background: transparent; border: 0; padding: 6px; border-radius: 3px; color: var(--tinta-2); }
+  .icone-btn:hover { background: var(--chao); color: var(--tinta); }
+  .icone-btn:disabled { opacity: .45; cursor: not-allowed; }
+
+  /* Resultado da última decisão: fica até a próxima, porque a fila encolheu e isso precisa de explicação. */
+  .faixa { display: flex; align-items: center; gap: 10px; padding: 6px 10px 6px 18px; font-size: 14px; border-bottom: 2px solid var(--regua-forte); background: var(--placa); }
+  .faixa > .ic { color: var(--verde); }
+  .faixa .texto { flex: 1; min-width: 0; }
+  .faixa b { font-weight: 700; }
+
+  /* ── Corpo: fila à esquerda, mensagem aberta à direita ─────────────────────── */
+  .corpo { display: grid; grid-template-columns: minmax(300px, 380px) minmax(0, 1fr); min-height: 0; }
+  .corpo.estado { grid-template-columns: minmax(0, 1fr); }
+  .lista { overflow: auto; min-height: 0; border-right: 2px solid var(--regua-forte); background: var(--chao); }
+  .itens { list-style: none; padding: 0; }
+  .item { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 1px 10px; width: 100%; text-align: left; padding: 9px 14px 10px 18px; border: 0; border-bottom: 1px solid var(--regua); background: transparent; }
+  .item:hover { background: var(--placa); }
+  .item[aria-current="true"] { background: var(--azul-claro); }
+  .item:focus-visible { outline-offset: -3px; }
+  .i-de { font-size: 13px; color: var(--tinta-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .i-quando { font-size: 13px; color: var(--tinta-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .i-assunto { grid-column: 1 / -1; font-weight: 600; font-size: 14.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .i-sinais { grid-column: 1 / -1; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-top: 4px; }
+  .tag { display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 7px; border: 1.5px solid var(--regua-forte); border-radius: 3px; font: 600 12.5px "Barlow"; color: var(--tinta); white-space: nowrap; }
+  .tag svg { width: 14px; height: 14px; }
+  .tag.leve { border-color: var(--regua); color: var(--tinta-2); }
+  .tag.tracejada { border-style: dashed; border-color: var(--tinta-3); color: var(--tinta-2); }
+
+  .leitura { display: flex; flex-direction: column; min-height: 0; background: var(--placa); }
+  .l-rolo { flex: 1; overflow: auto; min-height: 0; }
+  .l-cab { padding: 14px 20px 12px; border-bottom: 1px solid var(--regua); display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  .acao.voltar { display: none; }
+  .l-assunto { font: 800 28px/1.08 "Barlow Condensed"; letter-spacing: .01em; overflow-wrap: anywhere; max-width: 40ch; }
+  .l-meta { display: flex; flex-wrap: wrap; gap: 2px 18px; font-size: 14px; color: var(--tinta-2); }
+  .l-meta span { display: inline-flex; align-items: center; gap: 6px; }
+  .l-meta b { color: var(--tinta); font-weight: 600; }
+
+  .sec { padding: 12px 20px 14px; border-bottom: 1px solid var(--regua); display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .sec h3 { font: 600 14px "Barlow"; color: var(--tinta-2); }
+  /* O motivo em linguagem de gente: placa neutra, não alerta. */
+  .motivo { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 10px; padding: 10px 12px; border: 2px solid var(--regua-forte); border-radius: 3px; background: var(--chao); max-width: 78ch; }
+  .motivo > svg { width: 20px; height: 20px; grid-row: span 2; margin-top: 1px; }
+  .motivo b { font-weight: 700; font-size: 15px; }
+  .motivo p { font-size: 14px; color: var(--tinta-2); grid-column: 2; }
+  .corpo-msg { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14.5px; line-height: 1.55; max-width: 72ch; }
+  .corpo-msg .citado { color: var(--tinta-2); }
+  .cortado { font-size: 13px; color: var(--tinta-2); }
+  .anexos { display: flex; flex-wrap: wrap; gap: 6px; }
+  .anexo { display: inline-flex; align-items: center; gap: 6px; min-height: 30px; padding: 0 10px; border: 1.5px solid var(--regua); border-radius: 3px; font-size: 13.5px; background: var(--placa); max-width: 100%; overflow-wrap: anywhere; text-align: left; }
+  .anexo:hover { border-color: var(--regua-forte); }
+  .nada { font-size: 13.5px; color: var(--tinta-2); display: flex; gap: 8px; align-items: flex-start; }
+  .nada svg { margin-top: 2px; }
+  .irmas { display: grid; border-top: 1px solid var(--regua); max-width: 78ch; }
+  .irma { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 10px; align-items: center; min-height: 34px; padding: 4px 0; border: 0; border-bottom: 1px solid var(--regua); background: transparent; text-align: left; font-size: 13.5px; }
+  .irma:hover { background: var(--chao); }
+  .irma .num { color: var(--tinta-2); }
+  .irma span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  /* Barra fixa com as três decisões: nunca rola para fora. */
+  .l-acoes { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 10px 20px; border-top: 2px solid var(--regua-forte); background: var(--placa); }
+  .l-acoes .leva { font-size: 13px; color: var(--tinta-2); display: inline-flex; gap: 6px; align-items: center; }
+  .l-acoes .dir { margin-left: auto; }
+
+  .acao { display: inline-flex; justify-content: center; align-items: center; gap: 6px; height: 34px; padding: 0 12px; border: 2px solid var(--regua-forte); background: var(--placa); border-radius: 3px; font: 700 13px "Barlow Condensed"; letter-spacing: .05em; text-transform: uppercase; white-space: nowrap; }
+  .acao:hover { background: var(--chao); }
+  .acao:active { transform: translateY(1px); }
+  .acao.pri { background: var(--azul); border-color: var(--azul); color: var(--sobre-azul); }
+  .acao.pri:hover { filter: brightness(1.08); }
+  .acao.perigo { color: var(--vermelho-texto); border-color: var(--vermelho-texto); }
+  .acao.perigo.cheio { background: var(--vermelho); color: var(--sobre-vermelho); }
+  .acao:disabled { opacity: .45; cursor: not-allowed; }
+  .acao.ocupado:disabled { opacity: .8; cursor: progress; }
+  .botoes { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+  .link-btn { border: 0; background: transparent; color: var(--azul); font-weight: 600; padding: 2px 0; min-height: 24px; text-decoration: underline; text-underline-offset: 3px; }
+
+  .vazio { padding: 48px 24px; color: var(--tinta-2); font-size: 15px; max-width: 72ch; display: grid; gap: 6px; justify-items: start; align-content: start; }
+  .vazio b { display: inline-flex; gap: 10px; align-items: center; color: var(--tinta); font-size: 19px; }
+  .vazio b svg { width: 20px; height: 20px; }
+  .vazio.em-dia b svg { color: var(--verde); }
+  .vazio .botoes { margin-top: 8px; }
+  .carregando svg { animation: girar 1s linear infinite; }
+  @keyframes girar { to { transform: rotate(360deg); } }
+  .erro-carga b { color: var(--vermelho-texto); }
+
+  /* Nota do protótipo: o que a tela mostra e o servidor ainda não manda. Some pelo rodapé. */
+  .nota-proto { display: block; padding: 6px 9px; border: 1.5px dashed var(--azul); border-radius: 3px; font-size: 12.5px; color: var(--tinta-2); max-width: 78ch; overflow-wrap: anywhere; }
+  .nota-proto::before { content: "Protótipo"; display: inline-block; margin-right: 8px; font: 700 11px/18px "Barlow Condensed"; letter-spacing: .08em; text-transform: uppercase; color: var(--azul); }
+  .nota-proto code { font: 600 12px "Barlow"; color: var(--tinta); }
+  body.sem-notas .nota-proto { display: none; }
+
+  /* ── Modais: criar, vincular e descartar abrem aqui; a página não cresce ────── */
+  dialog { margin: auto; border: 2px solid var(--regua-forte); border-radius: 3px; background: var(--placa); color: var(--tinta); padding: 0; box-shadow: 0 18px 48px var(--sombra); }
+  dialog::backdrop { background: var(--veu); }
+  dialog.modal { width: min(640px, calc(100vw - 32px)); }
+  dialog.modal form { display: flex; flex-direction: column; max-height: calc(100dvh - 40px); }
+  .m-cab { padding: 16px 14px 12px 18px; border-bottom: 1px solid var(--regua); display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; }
+  .m-cab h2 { font: 800 27px/1.05 "Barlow Condensed"; letter-spacing: .01em; }
+  .m-cab p { grid-column: 1; font-size: 13.5px; color: var(--tinta-2); max-width: 62ch; }
+  .m-cab p b { color: var(--tinta); font-weight: 600; }
+  .m-cab .icone-btn { grid-column: 2; grid-row: 1 / span 2; align-self: start; }
+  .m-corpo { padding: 14px 18px 16px; overflow: auto; display: grid; gap: 14px; min-height: 0; }
+  .m-rodape { padding: 12px 18px; border-top: 1px solid var(--regua); display: flex; gap: 6px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
+
+  .campo { display: grid; gap: 5px; align-content: start; border: 0; padding: 0; min-width: 0; }
+  .campo label, .campo legend { font: 600 13px "Barlow"; color: var(--tinta); padding: 0; }
+  .campo input[type="search"] { border: 2px solid var(--regua-forte); border-radius: 3px; background: var(--placa); padding: 6px 8px; height: 38px; width: 100%; min-width: 0; }
+  .campo input::placeholder { color: var(--tinta-2); }
+  .campo input[type="search"]:focus-visible { border-color: var(--azul); outline: 3px solid var(--azul); outline-offset: 1px; }
+  .dica { font-size: 12.5px; color: var(--tinta-2); display: flex; gap: 6px; align-items: flex-start; }
+  .dica svg { width: 14px; height: 14px; margin-top: 2px; }
+
+  /* Candidatas: uma OS por linha, rádio de verdade (setas andam, espaço escolhe). */
+  .cands { display: grid; gap: 12px; }
+  .grupo-cand h3 { font: 600 12.5px "Barlow"; color: var(--tinta-2); margin-bottom: 4px; }
+  .cand { display: grid; grid-template-columns: 20px 74px minmax(0, 1fr) auto; gap: 2px 10px; align-items: center; min-height: 40px; padding: 5px 8px; border: 1.5px solid var(--regua); border-radius: 3px; margin-top: -1.5px; cursor: pointer; }
+  .cand:hover { background: var(--chao); }
+  .cand:has(input:checked) { border-color: var(--azul); background: var(--azul-claro); position: relative; }
+  .cand:has(input:focus-visible) { outline: 3px solid var(--azul); outline-offset: 1px; position: relative; }
+  .cand input { width: 16px; height: 16px; accent-color: var(--azul); margin: 0; }
+  .cand input:focus-visible { outline: none; }
+  .c-id { font: 700 16px "Barlow Condensed"; letter-spacing: .02em; font-variant-numeric: tabular-nums; }
+  .c-txt { min-width: 0; display: grid; }
+  .c-txt .a { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
+  .c-txt .s { font-size: 12.5px; color: var(--tinta-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .etapa-mini { display: inline-flex; align-items: center; height: 22px; padding: 0 6px; border: 1.5px solid var(--regua-forte); border-radius: 3px; font: 700 12px "Barlow Condensed"; letter-spacing: .05em; text-transform: uppercase; white-space: nowrap; }
+  .etapa-mini.fechada { border-style: dashed; border-color: var(--tinta-3); color: var(--tinta-2); }
+  .sem-cand { font-size: 13.5px; color: var(--tinta-2); padding: 6px 0; }
+  .sem-cand b { color: var(--tinta); }
+
+  /* Sedes: placas de rádio, mais rápidas que um select de 20 itens. */
+  .sedes { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 5px; }
+  .sede { position: relative; display: inline-flex; align-items: center; justify-content: center; height: 34px; padding: 0 8px; border: 2px solid var(--regua-forte); border-radius: 3px; background: var(--placa); font: 700 14px "Barlow Condensed"; letter-spacing: .05em; cursor: pointer; }
+  .sede input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
+  .sede:hover { background: var(--chao); }
+  .sede:has(input:checked) { background: var(--amarelo); color: var(--sobre-amarelo); border-color: var(--sobre-amarelo); }
+  .sede:has(input:focus-visible) { outline: 3px solid var(--azul); outline-offset: 2px; }
+  .previa-assunto { font-size: 13.5px; color: var(--tinta-2); }
+  .previa-assunto b { color: var(--tinta); font-weight: 600; }
+
+  .efeito { border: 2px solid var(--regua-forte); border-radius: 3px; padding: 10px 12px 11px; display: grid; gap: 7px; background: var(--chao); }
+  .efeito h3 { font: 600 14px "Barlow"; }
+  .efeito p { display: flex; gap: 8px; align-items: flex-start; font-size: 13.5px; color: var(--tinta-2); }
+  .efeito p > svg { margin-top: 2px; color: var(--tinta); }
+  .efeito p b { color: var(--tinta); font-weight: 700; }
+  .encerrado { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 10px; padding: 10px 12px; border: 2px solid var(--regua-forte); border-radius: 3px; }
+  .encerrado > svg { width: 20px; height: 20px; grid-row: span 2; }
+  .encerrado b { font-size: 15px; }
+  .encerrado p { grid-column: 2; font-size: 13.5px; color: var(--tinta-2); }
+  .m-erro { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border: 2px solid var(--vermelho-texto); border-radius: 3px; font-size: 13.5px; }
+  .m-erro > svg { width: 20px; height: 20px; color: var(--vermelho-texto); }
+  .m-erro b { display: block; color: var(--vermelho-texto); }
+  /* Conflito não é erro de ninguém: placa neutra. */
+  .m-conflito { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border: 2px solid var(--regua-forte); border-radius: 3px; background: var(--chao); font-size: 13.5px; color: var(--tinta-2); }
+  .m-conflito > svg { width: 20px; height: 20px; color: var(--tinta); }
+  .m-conflito b { display: block; color: var(--tinta); font-size: 15px; }
+
+  dialog.conf { width: min(470px, calc(100vw - 32px)); }
+  dialog.conf .d-corpo { padding: 16px 18px 14px; display: grid; gap: 8px; }
+  dialog.conf h2 { font: 800 25px/1.1 "Barlow Condensed"; }
+  dialog.conf p { font-size: 14px; color: var(--tinta-2); }
+  dialog.conf p b { color: var(--tinta); }
+  dialog.conf .botoes { padding: 12px 18px; border-top: 1px solid var(--regua); justify-content: flex-end; }
+
+  .rodape { display: flex; align-items: center; gap: 16px; padding: 0 18px; border-top: 1px solid var(--regua); font-size: 12px; color: var(--tinta-2); white-space: nowrap; overflow: hidden; }
+  .rodape kbd { font: 700 11px "Barlow Condensed"; border: 1.5px solid var(--regua); border-radius: 2px; padding: 0 4px; color: var(--tinta); }
+  .rodape .cenario { margin-left: auto; display: inline-flex; gap: 6px; align-items: center; }
+  .rodape select { font-size: 12px; height: 24px; border: 1.5px solid var(--regua-forte); border-radius: 3px; background: var(--placa); }
+  .rodape input[type="checkbox"] { width: 16px; height: 16px; accent-color: var(--azul); }
+  .rodape label { display: inline-flex; align-items: center; gap: 4px; min-height: 24px; }
+
+  .toast { position: fixed; left: 18px; bottom: 44px; z-index: 20; display: flex; align-items: center; gap: 10px; background: var(--tinta); color: var(--chao); padding: 10px 14px; border-radius: 3px; font-size: 14px; box-shadow: 0 6px 18px var(--sombra); transform: translateY(12px); opacity: 0; transition: transform .25s cubic-bezier(.16,1,.3,1), opacity .25s; pointer-events: none; max-width: calc(100vw - 36px); }
+  .toast.ver { transform: none; opacity: 1; }
+  .toast svg { color: var(--amarelo); }
+
+  @media (prefers-reduced-motion: reduce) { .toast { transition: none; } .carregando svg { animation: none; } }
+
+  /* Notebook estreito: a nav encolhe antes da busca. */
+  @media (max-width: 1366px) { .nav { gap: 14px; } .nav a { font-size: 14px; } .topo { gap: 16px; } .busca { max-width: 340px; } }
+
+  /* Celular: funciona, sem ser otimizado. Fila OU mensagem, com "voltar"; nada rola de lado. */
+  @media (max-width: 760px) {
+    .app { grid-template-rows: auto auto auto 1fr auto; }
+    .topo { flex-wrap: wrap; gap: 8px 14px; padding: 8px 12px; }
+    .busca { order: 3; flex-basis: 100%; max-width: none; }
+    .busca kbd { display: none; }
+    .nav { gap: 14px; overflow-x: auto; min-width: 0; flex: 1 1 0; }
+    .botao-topo span { display: none; }
+    .cab-tela { padding: 6px 12px; flex-wrap: nowrap; }
+    .resumo { flex: 1; min-width: 0; font-size: 13px; }
+    .faixa { padding: 6px 6px 6px 12px; }
+    .corpo { grid-template-columns: minmax(0, 1fr); }
+    .lista { border-right: 0; }
+    .corpo:not(.lendo) .leitura { display: none; }
+    .corpo.lendo .lista { display: none; }
+    .acao.voltar { display: inline-flex; justify-self: start; }
+    .item { padding: 9px 12px 10px; }
+    .l-cab, .sec { padding-left: 12px; padding-right: 12px; }
+    .l-assunto { font-size: 24px; }
+    .l-acoes { padding: 8px 12px; }
+    .l-acoes .leva { flex-basis: 100%; }
+    .l-acoes .dir { margin-left: 0; }
+    .cand { grid-template-columns: 20px 64px minmax(0, 1fr); }
+    .cand .etapa-mini { grid-column: 3; justify-self: start; }
+    .rodape { padding: 6px 12px; }
+    .rodape > span:not(.cenario) { display: none; }
+    .rodape .cenario { flex-wrap: wrap; margin-left: 0; white-space: normal; }
+    .toast { left: 12px; bottom: 60px; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="topo">
+    <span class="marca" role="img" aria-label="Serv3, Grupo Christus">SERV<span class="marca-placa">3</span></span>
+    <label class="busca"><svg class="ic" aria-hidden="true"><use href="sprite.svg#buscar"/></svg><input id="busca" type="search" placeholder="Buscar na triagem: remetente ou assunto" autocomplete="off" aria-label="Buscar na triagem por remetente ou assunto"><kbd>CTRL K</kbd></label>
+    <nav class="nav" aria-label="Telas" id="nav"></nav>
+    <div class="topo-dir"><button class="botao-topo" id="tema" type="button"><svg class="ic" aria-hidden="true"><use href="sprite.svg#lua"/></svg><span>Escuro</span></button></div>
+  </header>
+
+  <div class="cab-tela">
+    <h1>Triagem</h1>
+    <span class="resumo" id="resumo" aria-live="polite"></span>
+    <button class="icone-btn" id="atualizar" type="button" aria-label="Recarregar a triagem" title="Recarregar"><svg class="ic" aria-hidden="true"><use href="sprite.svg#atualizar"/></svg></button>
+  </div>
+  <div class="faixa" id="faixa" hidden role="status"></div>
+
+  <main class="corpo" id="corpo">
+    <section class="lista" id="lista" aria-label="Mensagens esperando decisão">
+      <ul class="itens" id="itens"></ul>
+    </section>
+    <section class="leitura" id="leitura" aria-labelledby="l-assunto">
+      <div class="l-rolo" id="l-rolo" tabindex="-1"></div>
+      <div class="l-acoes" id="l-acoes"></div>
+    </section>
+    <div class="vazio" id="vazio" hidden></div>
+  </main>
+
+  <footer class="rodape">
+    <span><kbd>CTRL K</kbd> busca</span><span><kbd>↑</kbd> <kbd>↓</kbd> anda na fila</span><span><kbd>ESC</kbd> fecha o modal</span>
+    <span class="cenario">
+      <label><input type="checkbox" id="notas" checked>Notas</label>
+      <label for="perfil">Perfil</label>
+      <select id="perfil"><option>Admin</option><option>Gestor</option></select>
+      <label for="cenario">Protótipo · dados fictícios · cenário</label>
+      <select id="cenario">
+        <option value="dados">Com mensagens</option>
+        <option value="remetente">Vincular: remetente de fora cita OS</option>
+        <option value="apagada">Criar OS: a OS da conversa foi apagada</option>
+        <option value="irmas">Resultado: levou junto a mesma conversa</option>
+        <option value="conflito">Outra pessoa resolveu enquanto você olhava</option>
+        <option value="erro-gravar">Erro ao gravar (sem resposta)</option>
+        <option value="vazio">Fila vazia (o normal)</option>
+        <option value="carregando">Carregando</option>
+        <option value="falha">Falha ao carregar</option>
+        <option value="negado">Sem acesso (perfil Diretor)</option>
+      </select></span>
+  </footer>
+</div>
+
+<!-- Um modal para Vincular e Criar OS: o corpo muda conforme a decisão. -->
+<dialog class="modal" id="modal" aria-labelledby="m-titulo" aria-describedby="m-desc">
+  <form id="m-form" novalidate>
+    <div class="m-cab">
+      <h2 id="m-titulo"></h2>
+      <p id="m-desc"></p>
+      <button type="button" class="icone-btn" data-fechar aria-label="Fechar sem decidir (Esc)" title="Fechar (Esc)"><svg class="ic" aria-hidden="true"><use href="sprite.svg#fechar"/></svg></button>
+    </div>
+    <div class="m-corpo" id="m-corpo"></div>
+    <div class="m-rodape" id="m-rodape">
+      <button type="button" class="acao" data-fechar id="m-cancelar">Cancelar</button>
+      <button type="submit" class="acao pri" id="m-ok"></button>
+    </div>
+  </form>
+</dialog>
+
+<dialog class="conf" id="confirma" aria-labelledby="c-titulo" aria-describedby="c-texto">
+  <div class="d-corpo"><h2 id="c-titulo">Descartar a mensagem?</h2><div id="c-texto"></div><div id="c-erro" role="alert"></div></div>
+  <div class="botoes"><button type="button" class="acao" id="c-nao">Cancelar</button><button type="button" class="acao perigo cheio" id="c-ok"></button></div>
+</dialog>
+
+<div class="toast" id="toast" role="status"><svg class="ic" aria-hidden="true"><use href="sprite.svg#ok"/></svg><span></span></div>
+
+<script>
+  const ic = n => `<svg class="ic" aria-hidden="true"><use href="sprite.svg#${n}"/></svg>`;
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const plural = (n, um, varios) => `${n} ${n === 1 ? um : varios}`;
+  const chave = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+
+  // ── Datas: o protótipo vive em 04/12/2026, fuso de Fortaleza ──────────────────
+  const HOJE = '2026-12-04', ONTEM = '2026-12-03';
+  const dataBR = iso => `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`;
+  const hora = iso => iso.slice(11, 16);
+  const quandoCurto = iso => iso.slice(0, 10) === HOJE ? `hoje ${hora(iso)}` : iso.slice(0, 10) === ONTEM ? `ontem ${hora(iso)}` : `${dataBR(iso).slice(0, 5)} ${hora(iso)}`;
+  const diasDesde = iso => Math.round((Date.parse(HOJE) - Date.parse(iso.slice(0, 10))) / 864e5);
+
+  // ── Dados fictícios (nomes inventados, e-mails @test.local) ───────────────────
+  // Campos como o GET de `dropped-inbound` manda hoje, MAIS três que ele não manda:
+  // `attachments` (guardados), `deletedTicketId` e `threadId` — ver as notas na tela.
+  const MENSAGENS = [
+    { id: 'm6', fromEmail: 'biblioteca.dl@test.local', subject: 'Ar-condicionado da biblioteca pingando', receivedAt: '2026-12-04T09:55',
+      reason: 'sem-sede-e-sem-vinculo', attachmentCount: 0, attachments: [], threadId: 't6',
+      text: 'Bom dia,\n\no ar-condicionado do salão de leitura da biblioteca está pingando em cima das mesas perto da janela. Já colocamos um balde, mas molhou dois livros.\n\nPodem mandar alguém olhar?\n\nAtenciosamente,\nIrene Valadares\nBiblioteca' },
+    { id: 'm1', fromEmail: 'zeladoria.bloco2@test.local', subject: 'Re: Goteira na sala 12 de novo', receivedAt: '2026-12-04T08:17',
+      reason: 'sem-sede-e-sem-vinculo', attachmentCount: 2, attachments: [{ name: 'teto-sala12.jpg' }, { name: 'balde-sala12.jpg' }], threadId: 't1',
+      text: 'Bom dia,\n\nchoveu de madrugada e a goteira da sala 12 voltou, agora no canto da lousa. Mandei duas fotos.\n\nA aula das 10h vai ser remanejada para a sala 14.\n\nOtávio Brandão\nZeladoria, bloco 2\n\n> Em 03/12/2026 16:40, zeladoria.bloco2@test.local escreveu:\n> Sala 12 do bloco 2 com goteira perto da porta, piso molhado.' },
+    { id: 'm7', fromEmail: 'secretaria.ald@test.local', subject: 'Resposta automática: Fora do escritório', receivedAt: '2026-12-04T07:02',
+      reason: 'sem-sede-e-sem-vinculo', attachmentCount: 0, attachments: [], threadId: 't7',
+      text: 'Estou de férias até 08/12/2026. Para assuntos urgentes, procure a secretaria acadêmica pelo ramal 0000.\n\nEsta é uma mensagem automática.' },
+    { id: 'm2', fromEmail: 'zeladoria.bloco2@test.local', subject: 'Goteira na sala 12', receivedAt: '2026-12-03T16:40',
+      reason: 'sem-sede-e-sem-vinculo', attachmentCount: 0, attachments: [], threadId: 't1',
+      text: 'Sala 12 do bloco 2 com goteira perto da porta, piso molhado.\n\nOtávio Brandão\nZeladoria, bloco 2' },
+    { id: 'm3', fromEmail: 'vendas@vidracaria-farol.test.local', subject: 'OS-0274 orçamento do vidro da porta do auditório', receivedAt: '2026-12-03T11:20',
+      reason: 'remetente-desconhecido', citedTicketId: 'OS-0274', attachmentCount: 1, attachments: [{ name: 'orcamento-vidro-0274.pdf' }], threadId: 't3',
+      text: 'Prezados,\n\nsegue o orçamento do vidro temperado 10 mm para a porta do auditório, conforme visita de ontem. Validade de 15 dias.\n\nQualquer dúvida estou à disposição.\n\nCaetano Ribas\nVidraçaria Farol' },
+    { id: 'm5', fromEmail: 'chaveiro.rapido@test.local', subject: 'Re: OS-0190 fechadura da secretaria', receivedAt: '2026-12-02T14:05',
+      reason: 'remetente-desconhecido', citedTicketId: 'OS-0190', attachmentCount: 0, attachments: [], threadId: 't5',
+      text: 'Boa tarde, a fechadura nova chegou. Posso passar amanhã às 8h para instalar?\n\nWagner\nChaveiro Rápido' },
+    { id: 'm4', fromEmail: 'coord.colegio.sul@test.local', subject: 'Re: Infiltração no muro do estacionamento', receivedAt: '2026-11-28T10:05',
+      reason: 'os-apagada', deletedTicketId: 'OS-0263', attachmentCount: 3, attachments: [], threadId: 't4',
+      text: 'Pessoal,\n\na infiltração do muro do estacionamento voltou depois da chuva de ontem e agora está descascando a pintura do lado de dentro. Achei que tinha sido resolvido.\n\nRoberta Ximenes\nCoordenação, Colégio Sul' },
+  ];
+  // OS que o servidor devolveria como candidatas/busca. Gestor só recebe as do território dele.
+  const OS = [
+    { id: 'OS-0281', sede: 'PQL3', assunto: 'Goteira na sala 12', etapa: 'Em análise', de: 'zeladoria.bloco2@test.local' },
+    { id: 'OS-0266', sede: 'PQL3', assunto: 'Porta do banheiro do 2º andar sem trinco', etapa: 'Orçamento', de: 'zeladoria.bloco2@test.local' },
+    { id: 'OS-0230', sede: 'PQL3', assunto: 'Goteira no corredor do bloco 2', etapa: 'Concluída', de: 'zeladoria.bloco2@test.local' },
+    { id: 'OS-0274', sede: 'PQL3', assunto: 'Vidro da porta do auditório trincado', etapa: 'Orçamento', de: 'coord.pql3@test.local' },
+    { id: 'OS-0295', sede: 'PQL3', assunto: 'Impermeabilização da laje do bloco A', etapa: 'Contratação', de: 'coord.pql3@test.local' },
+    { id: 'OS-0290', sede: 'DL', assunto: 'Ar da sala de estudos desligando sozinho', etapa: 'Nova OS', de: 'biblioteca.dl@test.local' },
+    { id: 'OS-0277', sede: 'DL', assunto: 'Split pingando sobre as bancadas do laboratório 3', etapa: 'Em análise', de: 'lab.dl@test.local' },
+    { id: 'OS-0312', sede: 'DL', assunto: 'Forro solto na biblioteca', etapa: 'Em execução', de: 'biblioteca.dl@test.local' },
+    { id: 'OS-0301', sede: 'SUL3', assunto: 'Ar-condicionado da sala dos professores pingando', etapa: 'Orçamento', de: 'coord.colegio.sul@test.local' },
+    { id: 'OS-0297', sede: 'SUL3', assunto: 'Infiltração no muro da quadra', etapa: 'Em análise', de: 'coord.colegio.sul@test.local' },
+    { id: 'OS-0244', sede: 'SUL1', assunto: 'Muro do estacionamento com rachadura', etapa: 'Aguardando execução', de: 'portaria.sul1@test.local' },
+    { id: 'OS-0302', sede: 'PSUL', assunto: 'Lâmpadas queimadas no pátio', etapa: 'Em execução', de: 'coord.psul@test.local' },
+    { id: 'OS-0255', sede: 'ALD', assunto: 'Goteira na secretaria', etapa: 'Em análise', de: 'secretaria.ald@test.local' },
+    { id: 'OS-0310', sede: 'ALD', assunto: 'Torneira do banheiro masculino quebrada', etapa: 'Nova OS', de: 'secretaria.ald@test.local' },
+    { id: 'OS-0190', sede: 'BN', assunto: 'Troca de fechadura da secretaria', etapa: 'Aguardando execução', de: 'secretaria.bn@test.local' },
+  ];
+  // Sedes que o servidor manda (sedesPermitidasPara). O catálogo tem BN duas vezes (é o
+  // mesmo lugar, de propósito): a tela deduplica o código.
+  const SEDES_ADMIN = ['ALD', 'BN', 'DL', 'EUS', 'PE', 'PQL3', 'DT', 'DT2', 'PDT', 'IDIOMAS', 'BS', 'SP', 'PNV', 'PQL1', 'PQL2', 'PJF', 'SUL1', 'SUL2', 'SUL3', 'PSUL', 'BN'];
+  const SEDES_GESTOR = ['PQL3', 'DL', 'SUL1', 'SUL2', 'SUL3', 'PSUL'];
+  const MOTIVO = {
+    'sem-sede-e-sem-vinculo': m => ({ tag: `${ic('email-solto')}Sem sede`, icone: 'email-solto', titulo: 'Sem sede no assunto e sem OS para se ligar',
+      texto: 'O assunto não traz uma [SEDE] que o Serv3 reconheça, e a conversa não pertence a nenhuma OS. Por isso não virou OS sozinha.' }),
+    'remetente-desconhecido': m => ({ tag: `${ic('cadeado')}De fora da ${esc(m.citedTicketId)}`, icone: 'cadeado', titulo: `Cita a ${esc(m.citedTicketId)}, mas quem escreveu não faz parte dela`,
+      texto: `${esc(m.fromEmail)} nunca participou da ${esc(m.citedTicketId)}. O Serv3 não anexa sozinho, para ninguém entrar numa OS só por citar o número. Confira antes de vincular.` }),
+    'os-apagada': m => ({ tag: `${ic('lixeira')}${m.deletedTicketId ? esc(m.deletedTicketId) + ' apagada' : 'OS apagada'}`, icone: 'lixeira', titulo: `A OS desta conversa${m.deletedTicketId ? ` (${esc(m.deletedTicketId)})` : ''} foi apagada`,
+      texto: 'Alguém apagou a OS de propósito e a conversa continuou. Criar OS reabre um assunto que foi encerrado; vincular leva a mensagem para outra OS; descartar deixa como está.' }),
+  };
+
+  // ── Estado ──────────────────────────────────────────────────────────────────
+  let perfil = 'Admin';
+  let carga = 'ok';              // ok | carregando | falha | negado
+  let fila = [];
+  let selId = null;
+  let busca = '';
+  let lendo = false;             // celular: mensagem aberta no lugar da fila
+  let proxima = 'ok';            // simulação da próxima gravação: ok | erro | conflito
+  let modal = null;              // { tipo: 'vincular'|'criar', msg, escolha, q, estado }
+  let salvando = false;
+  let voltarFoco = null;
+  let seq = 318;
+
+  const admin = () => perfil === 'Admin';
+  const sedesDoServidor = () => [...new Set(admin() ? SEDES_ADMIN : SEDES_GESTOR)];
+  const osVisiveis = () => admin() ? OS : OS.filter(o => SEDES_GESTOR.includes(o.sede));
+  const podeVer = m => admin() || !m.citedTicketId || osVisiveis().some(o => o.id === m.citedTicketId);
+  const irmasDe = m => fila.filter(x => x.id !== m.id && x.threadId && x.threadId === m.threadId);
+  const sel = () => fila.find(m => m.id === selId) || null;
+  const visiveis = () => {
+    const q = chave(busca.trim());
+    return q ? fila.filter(m => chave(m.fromEmail + ' ' + m.subject).includes(q)) : fila;
+  };
+
+  // ── Topo e cabeçalho ────────────────────────────────────────────────────────
+  function desenharNav() {
+    const telas = [['Gestão', 'gestao.html'], ['Financeiro', '#'], ['Indicadores', '#']];
+    if (carga !== 'negado') telas.push(['Triagem', 'triagem.html'], ['Terceiros', 'terceiros.html'], ['Catálogo', 'catalogo.html'], ['Configurações', 'territorio.html']);
+    const n = carga === 'ok' ? fila.length : 0;
+    $('nav').innerHTML = telas.map(([t, h]) => t === 'Triagem'
+      ? `<a href="${h}" aria-current="page" aria-label="Triagem${n ? `: ${plural(n, 'mensagem esperando', 'mensagens esperando')}` : ''}">Triagem${n ? `<span class="conta-nav" aria-hidden="true">${n}</span>` : ''}</a>`
+      : `<a href="${h}">${t}</a>`).join('');
+  }
+  function desenharResumo() {
+    const r = $('resumo');
+    $('atualizar').disabled = carga === 'negado' || carga === 'carregando';
+    if (carga !== 'ok') { r.textContent = ''; return; }
+    if (!fila.length) { r.textContent = 'Nada esperando decisão.'; return; }
+    const antiga = fila.reduce((a, m) => m.receivedAt < a.receivedAt ? m : a);
+    r.innerHTML = `<b>${plural(fila.length, 'mensagem', 'mensagens')}</b> sem OS esperando decisão · a mais antiga chegou em <span class="num">${dataBR(antiga.receivedAt)}</span>`;
+  }
+
+  // ── Fila ────────────────────────────────────────────────────────────────────
+  function desenharFila() {
+    const v = $('vazio'), corpo = $('corpo');
+    const estado = carga !== 'ok' || !fila.length;
+    corpo.classList.toggle('estado', estado);
+    $('lista').hidden = estado; $('leitura').hidden = estado; v.hidden = !estado;
+    if (estado) {
+      corpo.classList.remove('lendo');
+      v.className = 'vazio' + (carga === 'carregando' ? ' carregando' : carga === 'falha' ? ' erro-carga' : carga === 'ok' ? ' em-dia' : '');
+      v.setAttribute('aria-live', 'polite');
+      v.innerHTML = carga === 'carregando'
+        ? `<span style="display:inline-flex;gap:8px;align-items:center">${ic('carregando')}Carregando a triagem…</span>`
+        : carga === 'falha'
+        ? `<b>${ic('alerta-circulo')}A triagem não carregou.</b><span>Nada foi alterado. As mensagens continuam guardadas; só não deu para buscar a lista agora.</span><div class="botoes"><button class="acao" id="tentar">${ic('atualizar')}Tentar de novo</button></div>`
+        : carga === 'negado'
+        ? `<b>${ic('cadeado')}Triagem é do Admin e do Gestor.</b><span>Seu perfil (Diretor) acompanha as OS do território pela Gestão. E-mail que chega sem sede é decidido por quem opera.</span>`
+        : `<b>${ic('ok-circulo')}Nada esperando triagem.</b><span>Todo e-mail que chegou virou OS, entrou numa OS ou foi descartado. Quando um chegar sem sede no assunto e sem OS para se ligar, ele aparece aqui e o menu mostra quantos são.</span>`;
+      return;
+    }
+    const lista = visiveis();
+    corpo.classList.toggle('lendo', lendo);
+    if (!lista.some(m => m.id === selId)) selId = lista[0]?.id || null;
+    $('itens').innerHTML = lista.length ? lista.map(m => {
+      const mo = MOTIVO[m.reason]?.(m) || MOTIVO['sem-sede-e-sem-vinculo'](m);
+      const irmas = irmasDe(m).length;
+      const anexos = m.attachments?.length || m.attachmentCount;
+      return `<li><button type="button" class="item" data-id="${m.id}" aria-current="${m.id === selId}" aria-label="${esc(m.subject)}, de ${esc(m.fromEmail)}, ${quandoCurto(m.receivedAt)}">
+        <span class="i-de">${esc(m.fromEmail)}</span><span class="i-quando">${quandoCurto(m.receivedAt)}</span>
+        <span class="i-assunto">${esc(m.subject) || '(sem assunto)'}</span>
+        <span class="i-sinais"><span class="tag">${mo.tag}</span>${anexos ? `<span class="tag leve">${ic('anexo')}<span class="num">${anexos}</span></span>` : ''}${irmas ? `<span class="tag tracejada" title="Mais ${irmas} desta mesma conversa na fila">mesma conversa +${irmas}</span>` : ''}</span>
+      </button></li>`;
+    }).join('') : `<li class="vazio"><b>Nada com “${esc(busca.trim())}”.</b><span>Procurei no remetente e no assunto das ${plural(fila.length, 'mensagem', 'mensagens')} da fila.</span><div class="botoes"><button class="acao" id="limpar-busca">Limpar busca</button></div></li>`;
+    desenharLeitura();
+  }
+
+  // ── Mensagem aberta ─────────────────────────────────────────────────────────
+  function corpoComCitacao(texto) {
+    return esc(texto).split('\n').map(l => /^&gt;/.test(l) ? `<span class="citado">${l}</span>` : l).join('\n');
+  }
+  function desenharLeitura() {
+    const m = sel();
+    if (!m) { $('l-rolo').innerHTML = ''; $('l-acoes').innerHTML = ''; return; }
+    const mo = MOTIVO[m.reason]?.(m) || MOTIVO['sem-sede-e-sem-vinculo'](m);
+    const irmas = irmasDe(m);
+    const esperando = diasDesde(m.receivedAt);
+    $('l-rolo').innerHTML = `
+      <div class="l-cab">
+        <button type="button" class="acao voltar" id="voltar">${ic('seta-esquerda')}Voltar para a fila</button>
+        <h2 class="l-assunto" id="l-assunto">${esc(m.subject) || '(sem assunto)'}</h2>
+        <div class="l-meta">
+          <span>${ic('email')}<b>${esc(m.fromEmail) || 'remetente desconhecido'}</b></span>
+          <span class="num">Recebida em ${dataBR(m.receivedAt)} às ${hora(m.receivedAt)}</span>
+          ${esperando >= 2 ? `<span class="num">${ic('relogio')}esperando há ${esperando} dias</span>` : ''}
+        </div>
+      </div>
+      <section class="sec" aria-label="Por que não virou OS">
+        <div class="motivo">${ic(mo.icone)}<b>${mo.titulo}</b><p>${mo.texto}</p></div>
+        ${m.reason === 'os-apagada' ? `<p class="nota-proto">O GET da fila não manda <code>deletedTicketId</code> hoje (está gravado no documento). Sem ele, a tela só sabe dizer “a OS desta conversa foi apagada”, sem o número.</p>` : ''}
+      </section>
+      <section class="sec" aria-labelledby="s-corpo">
+        <h3 id="s-corpo">Mensagem</h3>
+        ${m.text ? `<div class="corpo-msg">${corpoComCitacao(m.text)}</div>` : '<p class="nada">E-mail sem texto no corpo.</p>'}
+        ${m.text.length >= 4000 ? '<p class="cortado">Mostrando os primeiros 4.000 caracteres. O e-mail inteiro continua no Gmail.</p>' : ''}
+      </section>
+      <section class="sec" aria-labelledby="s-anexos">
+        <h3 id="s-anexos">Anexos</h3>
+        ${m.attachments?.length
+          ? `<div class="anexos">${m.attachments.map(a => `<button type="button" class="anexo" data-anexo="${esc(a.name)}">${ic(/\.(jpe?g|png|heic)$/i.test(a.name) ? 'imagem' : 'documento')}${esc(a.name)}</button>`).join('')}</div>
+             <p class="dica">${ic('ok')}Guardados: vão junto para a OS, se você criar ou vincular.</p>`
+          : m.attachmentCount
+          ? `<p class="nada">${ic('aviso')}<span>${plural(m.attachmentCount, 'anexo não foi guardado', 'anexos não foram guardados')}: o e-mail chegou antes de a triagem guardar anexos. Se precisar, abra o original no Gmail e encaminhe.</span></p>`
+          : '<p class="nada">Sem anexos.</p>'}
+        ${m.attachments?.length ? `<p class="nota-proto">O GET da fila não devolve <code>attachments</code> hoje, só <code>attachmentCount</code>. Por isso a tela atual diz “não preservados” até para os que estão guardados.</p>` : ''}
+      </section>
+      ${irmas.length ? `
+      <section class="sec" aria-labelledby="s-irmas">
+        <h3 id="s-irmas">Da mesma conversa, também na fila</h3>
+        <div class="irmas">${irmas.map(x => `<button type="button" class="irma" data-abrir="${x.id}"><span class="num">${quandoCurto(x.receivedAt)}</span><span>${esc(x.subject)}</span></button>`).join('')}</div>
+        <p class="dica">${ic('vincular')}Criar ou vincular leva ${irmas.length === 1 ? 'ela' : 'elas'} junto para a mesma OS. Descartar, não.</p>
+        <p class="nota-proto">Para avisar antes do clique, o GET precisa mandar <code>threadId</code> (ou a contagem de irmãs). Hoje a tela só sabe depois, pelo <code>irmasVinculadas</code>.</p>
+      </section>` : ''}`;
+    $('l-acoes').innerHTML = `
+      <button type="button" class="acao pri" id="a-criar">${ic('criar-os')}Criar OS</button>
+      <button type="button" class="acao" id="a-vincular">${ic('vincular')}Vincular a uma OS</button>
+      ${irmas.length ? `<span class="leva">${ic('email-solto')}leva junto ${plural(irmas.length, 'mensagem', 'mensagens')} da conversa</span>` : ''}
+      <button type="button" class="acao perigo dir" id="a-descartar">${ic('lixeira')}Descartar</button>`;
+  }
+
+  function escolher(id, focar = false) {
+    selId = id; lendo = true;
+    desenharFila();
+    $('l-rolo').scrollTop = 0;
+    if (focar) document.querySelector(`.item[data-id="${id}"]`)?.focus();
+  }
+
+  // ── Modal de Vincular / Criar ───────────────────────────────────────────────
+  const PARADAS = new Set(['para', 'como', 'novo', 'nova', 'mais', 'sobre', 'esta', 'este', 'sala', 'bloco', 'andar', 'resposta', 'automatica']);
+  const palavras = s => new Set(chave(s).replace(/os-\d+/g, ' ').split(/[^a-z0-9]+/).filter(w => w.length >= 4 && !PARADAS.has(w)));
+  function candidatas(m) {
+    const abertas = osVisiveis().filter(o => o.etapa !== 'Concluída');
+    const grupos = [];
+    const usados = new Set();
+    if (m.citedTicketId) {
+      const c = osVisiveis().find(o => o.id === m.citedTicketId);
+      if (c) { grupos.push(['Citada no e-mail', [c]]); usados.add(c.id); }
+    }
+    const mesmo = abertas.filter(o => o.de === m.fromEmail && !usados.has(o.id)).slice(0, 5);
+    mesmo.forEach(o => usados.add(o.id));
+    if (mesmo.length) grupos.push(['Abertas do mesmo remetente', mesmo]);
+    const pa = palavras(m.subject);
+    const parecidas = abertas.filter(o => !usados.has(o.id) && [...palavras(o.assunto)].some(w => pa.has(w))).slice(0, 5);
+    if (parecidas.length) grupos.push(['Com palavras do assunto em comum', parecidas]);
+    return grupos;
+  }
+  function resultadoBusca(q) {
+    const d = q.replace(/\D/g, '');
+    const k = chave(q.trim());
+    return osVisiveis().filter(o => (d.length >= 2 && o.id.replace(/\D/g, '').replace(/^0+/, '').includes(d.replace(/^0+/, ''))) || chave(o.assunto + ' ' + o.sede).includes(k)).slice(0, 8);
+  }
+  const linhaCand = (o, escolha) => `
+    <label class="cand"><input type="radio" name="os" value="${o.id}" ${o.id === escolha ? 'checked' : ''}>
+      <span class="c-id">${o.id}</span>
+      <span class="c-txt"><span class="a">${esc(o.assunto)}</span><span class="s">${esc(o.sede)} · aberta por ${esc(o.de)}</span></span>
+      <span class="etapa-mini ${o.etapa === 'Concluída' ? 'fechada' : ''}">${o.etapa}</span></label>`;
+
+  function abrirModal(tipo) {
+    const m = sel(); if (!m) return;
+    voltarFoco = document.activeElement;
+    modal = { tipo, msg: m, escolha: null, q: '', filtroSede: '', estado: null };
+    desenharModal();
+    $('modal').showModal();
+    (tipo === 'vincular' ? $('f-busca') : document.querySelector('#m-corpo input[name="sede"]'))?.focus();
+  }
+
+  function desenharCands() {
+    const { msg, escolha, q } = modal;
+    const alvo = $('cands');
+    if (q.trim()) {
+      const r = resultadoBusca(q);
+      alvo.innerHTML = r.length
+        ? `<div class="grupo-cand"><h3>Resultado da busca · ${plural(r.length, 'OS', 'OS')}</h3>${r.map(o => linhaCand(o, escolha)).join('')}</div>`
+        : `<p class="sem-cand"><b>Nenhuma OS que você possa abrir com “${esc(q.trim())}”.</b><br>Confira o número. OS de outro território não aparece aqui${admin() ? '' : ', mesmo que exista'}.</p>`;
+    } else {
+      const g = candidatas(msg);
+      alvo.innerHTML = g.length
+        ? g.map(([t, l]) => `<div class="grupo-cand"><h3>${t}</h3>${l.map(o => linhaCand(o, escolha)).join('')}</div>`).join('')
+        : `<p class="sem-cand">Nenhuma OS aberta do mesmo remetente nem com assunto parecido. Procure pelo número ou por uma palavra do assunto.</p>`;
+    }
+    atualizarBotaoOk();
+  }
+
+  function desenharModal() {
+    const { tipo, msg, estado } = modal;
+    const irmas = irmasDe(msg).length;
+    const m = msg;
+    const topo = estado === 'erro'
+      ? `<div class="m-erro" role="alert">${ic('alerta-circulo')}<div><b>Não gravou: o servidor não respondeu.</b>Nada mudou e a sua escolha continua aqui. Tente de novo.</div></div>`
+      : estado === 'conflito'
+      ? `<div class="m-conflito" role="alert">${ic('pessoas')}<div><b>Outra pessoa já decidiu esta mensagem.</b>Enquanto você olhava, ela foi resolvida por alguém da equipe. Nada foi gravado por você, e ela saiu da fila.</div></div>`
+      : '';
+    if (estado === 'conflito') {
+      $('m-titulo').textContent = tipo === 'vincular' ? 'Vincular a uma OS' : 'Criar OS';
+      $('m-desc').innerHTML = `<b>${esc(m.subject)}</b>, de ${esc(m.fromEmail)}`;
+      $('m-corpo').innerHTML = topo + `<p class="nota-proto">O 409 do servidor diz só “Esta mensagem já foi resolvida”. Para dizer quem e para onde foi, ele precisaria devolver <code>resolvedBy</code> e <code>resolution</code>/<code>resolvedTicketId</code>.</p>`;
+      $('m-ok').hidden = true; $('m-cancelar').textContent = 'Fechar e ir para a próxima';
+      return;
+    }
+    $('m-ok').hidden = false; $('m-cancelar').textContent = 'Cancelar';
+    if (tipo === 'vincular') {
+      $('m-titulo').textContent = 'Vincular a uma OS';
+      $('m-desc').innerHTML = `A mensagem de <b>${esc(m.fromEmail)}</b> entra no histórico da OS escolhida${irmas ? `, com mais ${plural(irmas, 'mensagem', 'mensagens')} da mesma conversa` : ''}. As próximas respostas desta conversa vão direto para ela.`;
+      $('m-corpo').innerHTML = `${topo}
+        ${m.reason === 'remetente-desconhecido' ? `<div class="efeito"><h3>Quem escreveu passa a fazer parte da OS</h3><p>${ic('cadeado')}<span><b>${esc(m.fromEmail)}</b> não participa da ${esc(m.citedTicketId)}. Vinculando, as próximas mensagens dele sobre ela entram direto, sem passar pela triagem.</span></p></div>` : ''}
+        <div class="campo"><label for="f-busca">Procurar OS por número ou assunto</label>
+          <input id="f-busca" type="search" autocomplete="off" spellcheck="false" placeholder="ex.: 281 ou goteira" value="${esc(modal.q)}" aria-describedby="f-busca-dica" aria-controls="cands">
+          <span class="dica" id="f-busca-dica">${ic('cadeado')}Só aparecem OS que você pode abrir${admin() ? '' : ' (as do seu território)'}.</span></div>
+        <div class="cands" id="cands" role="radiogroup" aria-label="OS de destino" aria-live="polite"></div>
+        <p class="nota-proto">Candidatas e busca precisam de rota nova no servidor, já filtrada por <code>canUserAccessTicket</code>. Hoje o servidor só recusa (403) depois que a pessoa digita “OS-0000” à mão.</p>`;
+      desenharCands();
+    } else {
+      const sedes = sedesDoServidor();
+      const apagada = m.reason === 'os-apagada';
+      const anexos = m.attachments?.length || 0;
+      $('m-titulo').textContent = apagada ? 'Criar OS nova para um assunto encerrado' : 'Criar OS a partir desta mensagem';
+      $('m-desc').innerHTML = `<b>${esc(m.subject)}</b>, de ${esc(m.fromEmail)}. Falta só a sede: é o que impediu a OS de nascer sozinha.`;
+      $('m-corpo').innerHTML = `${topo}
+        ${apagada ? `<div class="encerrado">${ic('lixeira')}<b>Esta conversa já teve uma OS, e ela foi apagada de propósito.</b><p>${m.deletedTicketId ? `A ${esc(m.deletedTicketId)} foi apagada. ` : ''}Criar aqui abre uma OS nova, com outro número, para o mesmo assunto. Se a mensagem só comenta o que já foi encerrado, descarte.</p></div>` : ''}
+        <fieldset class="campo"><legend id="f-sede-rot">Sede da nova OS</legend>
+          ${sedes.length > 10 ? `<input id="f-filtro-sede" type="search" autocomplete="off" spellcheck="false" placeholder="Filtrar sede" aria-label="Filtrar sede" value="${esc(modal.filtroSede)}" style="max-width:220px">` : ''}
+          <div class="sedes" id="sedes" role="radiogroup" aria-labelledby="f-sede-rot">${desenharSedes()}</div>
+          <span class="dica">${ic('cadeado')}${admin() ? 'Todas as sedes do catálogo.' : 'Só aparecem as sedes do seu território: OS criada fora dele sumiria da sua vista.'}</span>
+        </fieldset>
+        <p class="previa-assunto" id="previa" aria-live="polite">${previaAssunto()}</p>
+        <section class="efeito" aria-labelledby="ef-t"><h3 id="ef-t">O que acontece</h3>
+          <p>${ic('criar-os')}<span>Nasce como <b>Nova OS</b>, com o texto do e-mail${anexos ? ` e ${plural(anexos, 'anexo guardado', 'anexos guardados')}` : ''}. Se falar de água ou goteira, já nasce marcada.</span></p>
+          ${!anexos && m.attachmentCount ? `<p>${ic('aviso')}<span>${plural(m.attachmentCount, 'anexo não foi guardado', 'anexos não foram guardados')}: a OS nasce sem ${m.attachmentCount === 1 ? 'ele' : 'eles'}.</span></p>` : ''}
+          <p>${ic('pessoas')}<span>Os gestores da sede recebem o aviso de OS nova, como em qualquer OS que chega por e-mail.</span></p>
+          <p>${ic('triar')}<span>Urgência e equipe ficam para quem aceitar a OS.</span></p>
+          ${irmas ? `<p>${ic('email-solto')}<span>Leva junto <b>${plural(irmas, 'mensagem', 'mensagens')}</b> da mesma conversa.</span></p>` : ''}
+          <p>${ic('vincular')}<span>As próximas respostas desta conversa entram direto na OS.</span></p>
+        </section>`;
+    }
+    atualizarBotaoOk();
+  }
+  function desenharSedes() {
+    const f = chave(modal.filtroSede.trim());
+    const l = sedesDoServidor().filter(s => !f || chave(s).includes(f));
+    return l.length ? l.map(s => `<label class="sede"><input type="radio" name="sede" value="${s}" ${s === modal.escolha ? 'checked' : ''}>${s}</label>`).join('')
+      : `<p class="sem-cand">Nenhuma sede com “${esc(modal.filtroSede.trim())}”.</p>`;
+  }
+  function previaAssunto() {
+    const s = modal.msg.subject.replace(/^\s*re:\s*/i, '').trim();
+    return modal.escolha ? `Assunto da OS: <b>[${esc(modal.escolha)}] ${esc(s)}</b>` : 'Escolha a sede para ver o assunto com que a OS nasce.';
+  }
+  function atualizarBotaoOk() {
+    const ok = $('m-ok');
+    if (modal.tipo === 'vincular') {
+      ok.innerHTML = `${ic('vincular')}${modal.escolha ? `Vincular à ${modal.escolha}` : 'Vincular'}`;
+    } else {
+      ok.innerHTML = `${ic('criar-os')}${modal.escolha ? `Criar OS em ${esc(modal.escolha)}` : 'Criar OS'}`;
+    }
+    ok.disabled = !modal.escolha;
+    ok.title = modal.escolha ? '' : (modal.tipo === 'vincular' ? 'Escolha a OS de destino' : 'Escolha a sede');
+  }
+
+  // Duplo clique e Enter repetido: o botão trava enquanto grava e só volta no fim.
+  function enviar(botao, rotulo, fazer) {
+    if (botao.disabled || salvando) return;
+    const antes = botao.innerHTML;
+    botao.disabled = true; botao.classList.add('ocupado'); salvando = true;
+    botao.innerHTML = `<span class="carregando" style="display:inline-flex">${ic('carregando')}</span>${rotulo}`;
+    setTimeout(() => { salvando = false; if (botao.isConnected) { botao.disabled = false; botao.classList.remove('ocupado'); botao.innerHTML = antes; } fazer(); }, 700);
+  }
+  const consumirSimulacao = () => { const r = proxima; proxima = 'ok'; return r; };
+
+  $('m-form').addEventListener('submit', ev => {
+    ev.preventDefault();
+    if (!modal?.escolha || modal.estado === 'conflito') return;
+    const { tipo, msg, escolha } = modal;
+    enviar($('m-ok'), tipo === 'vincular' ? 'Vinculando…' : 'Criando…', () => {
+      const r = consumirSimulacao();
+      if (r === 'erro') { modal.estado = 'erro'; desenharModal(); $('m-ok').focus(); return; }
+      if (r === 'conflito') { modal.estado = 'conflito'; desenharModal(); $('m-cancelar').focus(); return; }
+      const ticketId = tipo === 'vincular' ? escolha : `OS-0${seq++}`;
+      resolver(msg, { tipo, ticketId, sede: tipo === 'criar' ? escolha : null });
+    });
+  });
+
+  /**
+   * O servidor leva junto as irmãs da conversa e devolve quantas. A tela relê a fila e
+   * diz quantas saíram — sem isto a fila encolhe mais do que o clique explica.
+   */
+  function resolver(msg, { tipo, ticketId, sede }) {
+    const antes = fila.length;
+    const irmas = tipo === 'descartar' ? [] : irmasDe(msg);
+    const sairam = new Set([msg.id, ...irmas.map(x => x.id)]);
+    const pos = visiveis().findIndex(m => m.id === msg.id);
+    fila = fila.filter(m => !sairam.has(m.id));
+    if (tipo === 'criar') OS.push({ id: ticketId, sede, assunto: msg.subject.replace(/^\s*re:\s*/i, ''), etapa: 'Nova OS', de: msg.fromEmail });
+    const depois = fila.length;
+    const resto = depois ? `A fila tinha ${antes} e agora tem ${depois}.` : 'A fila ficou vazia.';
+    const leva = irmas.length ? ` com mais ${plural(irmas.length, 'mensagem', 'mensagens')} da mesma conversa` : '';
+    const f = $('faixa');
+    f.hidden = false;
+    f.innerHTML = `${ic(tipo === 'descartar' ? 'lixeira' : 'ok-circulo')}<span class="texto">${tipo === 'vincular'
+      ? `<b>Vinculada à ${ticketId}</b>${leva}. ${resto}`
+      : tipo === 'criar'
+      ? `<b>${ticketId} criada em ${esc(sede)}</b>${leva}. ${resto}`
+      : `<b>Mensagem descartada.</b> ${resto}`}</span>
+      ${tipo === 'descartar' ? '' : `<button type="button" class="link-btn" data-abrir-os="${ticketId}">Abrir ${ticketId}</button>`}
+      <button type="button" class="icone-btn" id="faixa-fechar" aria-label="Dispensar este aviso">${ic('fechar')}</button>`;
+    if (modal) { $('modal').close(); modal = null; }
+    if ($('confirma').open) { confirmado = true; $('confirma').close(); }
+    // Segue para a próxima da fila, na mesma posição: decidir em sequência sem caçar.
+    const lista = visiveis();
+    selId = lista[Math.min(Math.max(pos, 0), lista.length - 1)]?.id || null;
+    lendo = false;
+    desenharNav(); desenharResumo(); desenharFila();
+    const alvo = selId && document.querySelector(`.item[data-id="${selId}"]`);
+    if (alvo) alvo.focus({ preventScroll: true });
+    else { $('vazio').setAttribute('tabindex', '-1'); $('vazio').focus(); }
+  }
+
+  function fecharModal() {
+    if (salvando || !modal) return;
+    const conflito = modal.estado === 'conflito';
+    const msg = modal.msg;
+    $('modal').close(); modal = null;
+    if (conflito) { sumirPorConflito(msg); return; }
+    if (voltarFoco?.isConnected) voltarFoco.focus();
+  }
+  function sumirPorConflito(msg) {
+    const pos = visiveis().findIndex(m => m.id === msg.id);
+    fila = fila.filter(m => m.id !== msg.id);
+    const lista = visiveis();
+    selId = lista[Math.min(Math.max(pos, 0), lista.length - 1)]?.id || null;
+    desenharNav(); desenharResumo(); desenharFila();
+    document.querySelector(`.item[data-id="${selId}"]`)?.focus();
+  }
+  $('modal').addEventListener('cancel', ev => { ev.preventDefault(); fecharModal(); });
+  $('modal').addEventListener('click', ev => {
+    const b = ev.target.closest('button');
+    if (b?.hasAttribute('data-fechar')) fecharModal();
+  });
+  $('modal').addEventListener('input', ev => {
+    if (!modal) return;
+    if (ev.target.id === 'f-busca') { modal.q = ev.target.value; desenharCands(); }
+    if (ev.target.id === 'f-filtro-sede') {
+      modal.filtroSede = ev.target.value;
+      $('sedes').innerHTML = desenharSedes();
+    }
+  });
+  $('modal').addEventListener('keydown', ev => {
+    // Enter no filtro de sede escolhe a única que sobrou; na busca, a primeira.
+    if (ev.key !== 'Enter') return;
+    if (ev.target.id === 'f-filtro-sede' || ev.target.id === 'f-busca') {
+      ev.preventDefault();
+      const primeiro = document.querySelector(ev.target.id === 'f-busca' ? '#cands input[name="os"]' : '#sedes input[name="sede"]');
+      if (primeiro) { primeiro.checked = true; primeiro.dispatchEvent(new Event('change', { bubbles: true })); primeiro.focus(); }
+    }
+  });
+  $('modal').addEventListener('change', ev => {
+    if (!modal) return;
+    if (ev.target.name === 'os' || ev.target.name === 'sede') {
+      modal.escolha = ev.target.value;
+      if (ev.target.name === 'sede') $('previa').innerHTML = previaAssunto();
+      atualizarBotaoOk();
+    }
+  });
+
+  // ── Descartar: confirmação própria ──────────────────────────────────────────
+  let confirmado = false;
+  function pedirDescarte() {
+    const m = sel(); if (!m) return;
+    voltarFoco = document.activeElement;
+    const irmas = irmasDe(m).length;
+    $('c-texto').innerHTML = `<p><b>${esc(m.subject) || '(sem assunto)'}</b>, de ${esc(m.fromEmail)}.</p>
+      <p>Sai da triagem sem ir para nenhuma OS e não volta para a fila. O e-mail original continua no Gmail.</p>
+      ${irmas ? `<p>${irmas === 1 ? 'A outra mensagem da mesma conversa continua' : `As outras ${irmas} mensagens da mesma conversa continuam`} na fila: descartar não leva junto.</p>` : ''}`;
+    $('c-erro').innerHTML = '';
+    $('c-ok').hidden = false; $('c-ok').innerHTML = `${ic('lixeira')}Descartar`; $('c-nao').textContent = 'Cancelar';
+    confirmado = false; descarteMsg = m;
+    $('confirma').showModal(); $('c-nao').focus();
+  }
+  let descarteMsg = null, conflitoDescarte = false;
+  $('c-nao').addEventListener('click', () => $('confirma').close());
+  $('confirma').addEventListener('cancel', ev => { if (salvando) ev.preventDefault(); });
+  $('c-ok').addEventListener('click', () => enviar($('c-ok'), 'Descartando…', () => {
+    const r = consumirSimulacao();
+    if (r === 'erro') {
+      $('c-erro').innerHTML = `<div class="m-erro">${ic('alerta-circulo')}<div><b>Não descartou: o servidor não respondeu.</b>A mensagem continua na fila. Tente de novo.</div></div>`;
+      $('c-ok').focus(); return;
+    }
+    if (r === 'conflito') {
+      $('c-erro').innerHTML = `<div class="m-conflito">${ic('pessoas')}<div><b>Outra pessoa já decidiu esta mensagem.</b>Nada foi gravado por você, e ela saiu da fila.</div></div>`;
+      $('c-ok').hidden = true; $('c-nao').textContent = 'Fechar e ir para a próxima'; conflitoDescarte = true; $('c-nao').focus(); return;
+    }
+    resolver(descarteMsg, { tipo: 'descartar' });
+  }));
+  $('confirma').addEventListener('close', () => {
+    if (conflitoDescarte) { conflitoDescarte = false; sumirPorConflito(descarteMsg); return; }
+    if (!confirmado && voltarFoco?.isConnected) voltarFoco.focus();
+  });
+
+  // ── Eventos da tela ─────────────────────────────────────────────────────────
+  $('itens').addEventListener('click', ev => {
+    if (ev.target.closest('#limpar-busca')) return limparBusca();
+    const b = ev.target.closest('.item'); if (!b) return;
+    escolher(b.dataset.id, true);
+    if (matchMedia('(max-width: 760px)').matches) $('l-rolo').focus();
+  });
+  $('itens').addEventListener('keydown', ev => {
+    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(ev.key) || !ev.target.closest('.item')) return;
+    ev.preventDefault(); andar(ev.key);
+  });
+  function andar(tecla) {
+    const l = visiveis(); if (!l.length) return;
+    const i = l.findIndex(m => m.id === selId);
+    const j = tecla === 'Home' ? 0 : tecla === 'End' ? l.length - 1 : Math.max(0, Math.min(l.length - 1, i + (tecla === 'ArrowDown' ? 1 : -1)));
+    escolher(l[j].id, true);
+    document.querySelector(`.item[data-id="${l[j].id}"]`)?.scrollIntoView({ block: 'nearest' });
+  }
+  $('leitura').addEventListener('click', ev => {
+    const b = ev.target.closest('button'); if (!b) return;
+    if (b.id === 'a-criar') return abrirModal('criar');
+    if (b.id === 'a-vincular') return abrirModal('vincular');
+    if (b.id === 'a-descartar') return pedirDescarte();
+    if (b.id === 'voltar') { lendo = false; desenharFila(); document.querySelector(`.item[data-id="${selId}"]`)?.focus(); return; }
+    if (b.dataset.abrir) return escolher(b.dataset.abrir, true);
+    if (b.dataset.anexo) return avisar(`Abriria ${b.dataset.anexo} numa aba nova`);
+  });
+  $('faixa').addEventListener('click', ev => {
+    const b = ev.target.closest('button'); if (!b) return;
+    if (b.id === 'faixa-fechar') { $('faixa').hidden = true; return; }
+    if (b.dataset.abrirOs) avisar(`Abriria a ${b.dataset.abrirOs} na Gestão`);
+  });
+  $('vazio').addEventListener('click', ev => { if (ev.target.closest('#tentar')) cenario('dados'); });
+  $('atualizar').addEventListener('click', () => recarregar());
+  $('nav').addEventListener('click', ev => { const a = ev.target.closest('a[href="#"]'); if (a) { ev.preventDefault(); avisar(`${a.textContent} fica fora deste protótipo`); } });
+  function limparBusca() { busca = ''; $('busca').value = ''; desenharFila(); $('busca').focus(); }
+  $('busca').addEventListener('input', ev => { busca = ev.target.value; desenharFila(); });
+
+  document.addEventListener('keydown', ev => {
+    if ($('modal').open || $('confirma').open) return;   // Esc e Tab ficam com o modal
+    const digitando = ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName);
+    if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'k') { ev.preventDefault(); $('busca').focus(); $('busca').select(); return; }
+    if (ev.key === 'Escape' && digitando) { document.activeElement.blur(); return; }
+    if (digitando || carga !== 'ok' || ev.target.closest?.('.item')) return;
+    if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
+      // Fora da lista, as setas só andam se o foco não estiver num lugar que rola.
+      if (ev.target.closest?.('#l-rolo')) return;
+      ev.preventDefault(); andar(ev.key);
+    }
+  });
+
+  // ── Tema, aviso ─────────────────────────────────────────────────────────────
+  function aplicarTema(escuro) {
+    document.documentElement.dataset.tema = escuro ? 'escuro' : 'claro';
+    $('tema').innerHTML = `${ic(escuro ? 'sol' : 'lua')}<span>${escuro ? 'Claro' : 'Escuro'}</span>`;
+  }
+  $('tema').addEventListener('click', () => aplicarTema(document.documentElement.dataset.tema !== 'escuro'));
+  let tempo;
+  function avisar(texto) {
+    $('toast').querySelector('span').textContent = texto;
+    $('toast').classList.add('ver');
+    clearTimeout(tempo); tempo = setTimeout(() => $('toast').classList.remove('ver'), 3200);
+  }
+  $('notas').addEventListener('change', ev => document.body.classList.toggle('sem-notas', !ev.target.checked));
+
+  // Foco preso nos modais: o showModal() deixa o Tab escapar para a barra do navegador
+  // depois do último botão. Aqui ele dá a volta dentro do modal.
+  for (const d of [$('modal'), $('confirma')]) d.addEventListener('keydown', ev => {
+    if (ev.key !== 'Tab') return;
+    const f = [...d.querySelectorAll('button, input, select, textarea, a[href]')]
+      .filter(e => !e.disabled && !e.hidden && e.offsetParent !== null && !(e.type === 'radio' && !e.checked && d.querySelector(`input[name="${e.name}"]:checked`)));
+    if (!f.length) return;
+    const i = f.indexOf(document.activeElement);
+    if (ev.shiftKey && i <= 0) { ev.preventDefault(); f[f.length - 1].focus(); }
+    else if (!ev.shiftKey && i === f.length - 1) { ev.preventDefault(); f[0].focus(); }
+  });
+
+  // ── Cenários (rodapé, ou ?cenario=…&perfil=Gestor&tema=escuro) ──────────────────
+  function carregarFila() { fila = MENSAGENS.filter(podeVer).map(m => ({ ...m })); }
+  function recarregar() {
+    carga = 'carregando'; desenharNav(); desenharResumo(); desenharFila();
+    setTimeout(() => { carga = 'ok'; desenharNav(); desenharResumo(); desenharFila(); avisar('Triagem recarregada'); }, 600);
+  }
+  function cenario(c) {
+    if ($('modal').open) { salvando = false; $('modal').close(); modal = null; }
+    if ($('confirma').open) { confirmado = true; $('confirma').close(); }
+    $('cenario').value = c;
+    if (c === 'negado') perfil = 'Diretor'; else if (perfil === 'Diretor') perfil = 'Admin';
+    $('perfil').value = perfil === 'Diretor' ? 'Admin' : perfil;
+    $('perfil').disabled = c === 'negado';
+    carga = ['carregando', 'falha', 'negado'].includes(c) ? c : 'ok';
+    carregarFila();
+    if (c === 'vazio') fila = [];
+    busca = ''; $('busca').value = ''; lendo = false; proxima = 'ok';
+    $('faixa').hidden = true;
+    selId = fila[0]?.id || null;
+    desenharNav(); desenharResumo(); desenharFila();
+    if (c === 'remetente') { escolher('m3'); abrirModal('vincular'); }
+    if (c === 'apagada') { escolher('m4'); abrirModal('criar'); }
+    if (c === 'irmas') { escolher('m1'); resolver(sel(), { tipo: 'vincular', ticketId: 'OS-0281' }); }
+    if (c === 'conflito') { proxima = 'conflito'; escolher('m1'); abrirModal('vincular'); marcar('OS-0281'); }
+    if (c === 'erro-gravar') { proxima = 'erro'; escolher('m6'); abrirModal('criar'); marcar('DL'); }
+  }
+  function marcar(valor) {
+    const r = document.querySelector(`#m-corpo input[value="${valor}"]`);
+    if (r) { r.checked = true; r.dispatchEvent(new Event('change', { bubbles: true })); $('m-ok').focus(); }
+  }
+  $('cenario').addEventListener('change', ev => cenario(ev.target.value));
+  $('perfil').addEventListener('change', ev => { perfil = ev.target.value; cenario($('cenario').value); });
+
+  const qs = new URLSearchParams(location.search);
+  aplicarTema(qs.get('tema') === 'escuro');
+  if (qs.get('perfil') === 'Gestor') perfil = 'Gestor';
+  if (qs.get('notas') === '0') { $('notas').checked = false; document.body.classList.add('sem-notas'); }
+  cenario(qs.get('cenario') || 'dados');
+</script>
+</body>
+</html>
