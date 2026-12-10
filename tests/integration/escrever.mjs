@@ -144,7 +144,10 @@ async function limpar() {
       for (const d of (await ref.collection(sub).get()).docs) await d.ref.delete();
     }
     await ref.delete().catch(() => {});
-    for (const [col, campo] of [['auditLogs', 'entityId'], ['emailEvents', 'ticketId']]) {
+    // `emailOutbox`: desde a F2.2b-1 o modo solicitante enfileira um item por resposta. Sem
+    // apagar, os pendentes daqui disputam a passada do worker dos testes seguintes
+    // (nova-os-pela-fila entregava 1 dos seus 2 — achado do auditor, 10/12).
+    for (const [col, campo] of [['auditLogs', 'entityId'], ['emailEvents', 'ticketId'], ['emailOutbox', 'ticketId']]) {
       for (const d of (await db.collection(col).where(campo, '==', id).get()).docs) await d.ref.delete();
     }
     for (const doc of [id, `${id}__director`]) await db.collection('emailThreads').doc(doc).delete().catch(() => {});

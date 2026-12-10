@@ -448,6 +448,33 @@ export async function entregarAvisoAgora(ticketId: string, outboxKey: string) {
   }
 }
 
+/** `na-fila` = não saiu agora; o item continua na fila e o worker tenta de novo. */
+export type EntregaDoEmail = 'enviado' | 'na-fila';
+
+/**
+ * Pede a entrega JÁ da resposta ao solicitante que a ação `escrever` enfileirou (F2.2b-1).
+ * O conteúdo e o destinatário são do servidor; daqui só sai qual item.
+ *
+ * ⚠️ Diferente do `entregarAvisoAgora`, DEVOLVE o resultado: a resposta é algo que a
+ * pessoa acabou de mandar, e a tela diz se saiu. Falha aqui NÃO é "reenvie": o item
+ * continua na fila, e reenviar duplicaria o e-mail.
+ */
+export async function entregarEmailAgora(ticketId: string, outboxKey: string): Promise<EntregaDoEmail> {
+  try {
+    const headers = await getAuthenticatedActorHeaders();
+    const response = await fetch('/api/mail?route=send', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...headers },
+      body: JSON.stringify({ ticketId, outboxKey }),
+    });
+    // Qualquer 2xx, inclusive `alreadySent` (a outra aba ou o worker chegou antes).
+    return response.ok ? 'enviado' : 'na-fila';
+  } catch (error) {
+    console.warn('[resposta ao solicitante] a entrega imediata falhou; o worker entrega', error);
+    return 'na-fila';
+  }
+}
+
 export async function patchTrackingTicketInApi(trackingToken: string, updates: Partial<Ticket>) {
   const response = await fetch('/api/tickets', {
     method: 'PATCH',

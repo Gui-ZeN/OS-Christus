@@ -26,16 +26,17 @@ import { TICKET_STATUS } from '../constants/ticketStatus';
 import { mergeEmails, normalizeForMatching, parseEmailTokens, sugerirInteressados } from './inbox/recipients';
 import { isTicketOpen } from '../constants/ticketLifecycle';
 import { canTransitionStatus, getAllowedNextStatuses, type AppActorRole } from '../constants/statusFlow';
-import { notifyTicketPublicReply, shouldNotifyRequesterForStatus } from '../services/ticketEmail';
+import { shouldNotifyRequesterForStatus } from '../services/ticketEmail';
 import { CatalogMacroService, CatalogRegion, CatalogServiceItem, CatalogSite, fetchCatalog, saveCatalogEntry } from '../services/catalogApi';
 import { DirectoryTeam, DirectoryUser, DirectoryVendor, fetchDirectory, upsertVendor } from '../services/directoryApi';
 import { fetchSettings, saveSettings } from '../services/settingsApi';
 import { uploadMessageAttachment } from '../services/ticketStorage';
-import { deleteTicketInApi } from '../services/ticketsApi';
+import { deleteTicketInApi, entregarEmailAgora } from '../services/ticketsApi';
 import { getAuthenticatedActorHeaders } from '../services/actorHeaders';
 import { useTrocaDeEtapa } from '../hooks/useTrocaDeEtapa';
 import { useHistoricoAnterior } from '../hooks/useHistoricoDaOs';
 import { textoPassaDoTeto, useEscrever } from '../hooks/useEscrever';
+import { entregarOEmail } from '../hooks/compositorDaOs';
 import { AvisoDoTetoDoCampo, EVENTO_TEXTO_TROCADO } from '../components/ui/AvisoDoTeto';
 import { formatDateTimeSafe } from '../utils/date';
 import { getTicketRegionLabel, getTicketSiteLabel } from '../utils/ticketTerritory';
@@ -1414,6 +1415,13 @@ export function InboxView() {
         const selectedInterestedEmails = mergeEmails(publicInterestedEmails);
         const copiasMudaram = !mesmosIds(selectedInterestedEmails, painelMontado.current.cc);
         if (copiasMudaram) {
+          // ⚠️ O servidor recusa mais de 10 cópias (400 `copias-invalidas`, F2.2b-1), e o
+          // `updateTicket` só devolve false: a tela culpava a conexão, e a OS aberta por e-mail
+          // com 11+ interessados ficava sem resposta (achado do auditor, 10/12). Diz o motivo.
+          if (selectedInterestedEmails.length > 10) {
+            showToast(comTextoMantido(`Nada foi gravado: a OS aceita no máximo 10 cópias. Tire ${selectedInterestedEmails.length - 10} e envie de novo.`), 6000);
+            return;
+          }
           const persisted = await updateTicket(activeTicket.id, { requesterCcEmails: selectedInterestedEmails });
           if (!persisted) {
             showToast(comTextoMantido('Nada foi gravado: as cópias da mensagem não salvaram — verifique a conexão e tente de novo.'), 6000);
@@ -1422,26 +1430,24 @@ export function InboxView() {
           painelMontado.current = { ...painelMontado.current, cc: selectedInterestedEmails };
         }
         const resultado = await escrever(activeTicket.id, { modo: 'solicitante', texto: trimmedReply, anexos: anexosDaAcao });
-        // Só notifica o solicitante DEPOIS de gravar: senão o e-mail sairia
-        // referenciando uma mensagem que não gravou (e o texto se perderia mudo). E o
-        // servidor só deixa ir no e-mail o anexo que já está gravado na OS.
+        // O e-mail nasce no servidor, na MESMA gravação da resposta (F2.2b-1): mensagem
+        // que não gravou não tem e-mail, e o e-mail leva o texto e os anexos gravados.
         if (resultado.ok === false) {
           const motivo = resultado.incerto ? resultado.mensagem : `A resposta não foi salva: ${resultado.mensagem}`;
           showToast(comTextoMantido(copiasMudaram ? `As cópias da mensagem foram salvas. ${motivo}` : motivo), 6000);
           return;
         }
-        // Responder SEMPRE dispara o e-mail (o propósito do modo é notificar o
-        // solicitante/interessados). Dá feedback se o e-mail não sair (não é
-        // fire-and-forget silencioso). A OS é a que o servidor devolveu.
-        // `displayActor`, não `sender`: quem lê é o solicitante, e "Caio Modelo
-        // (Gestor)" leva para fora um papel do organograma interno que não diz nada
-        // a quem está do outro lado. No histórico o papel continua — lá ele importa.
-        notifyTicketPublicReply(resultado.ticket, displayActor, trimmedReply || 'Mensagem com anexo.', uploadedReplyAttachments, selectedInterestedEmails)
-          .then(result => {
-            if (result === 'no-recipient') showToast('Resposta registrada, mas esta OS não tem e-mail do solicitante — nenhum e-mail foi enviado.', 5000);
-            else if (result === 'failed') showToast('Resposta registrada, mas o e-mail NÃO foi enviado ao solicitante. Tente reenviar.', 5000);
-          })
-          .catch(() => showToast('Resposta registrada, mas falhou o envio do e-mail.', 5000));
+        // Daqui só sai o pedido de entregar JÁ o item que o servidor enfileirou; o
+        // destinatário, as cópias, o remetente e o corpo são dele. Sem esperar: o
+        // composer limpa enquanto a entrega acontece, e o resultado chega num aviso.
+        // ⚠️ Não saiu agora = está na fila, e o worker tenta de novo. NÃO é "reenvie":
+        // reenviar gravaria outra resposta e mandaria o e-mail duas vezes.
+        void entregarOEmail(activeTicket.id, resultado.email, entregarEmailAgora).then(destino => {
+          if (destino === 'enviado') showToast('Resposta registrada e enviada.', 3500);
+          else if (destino === 'na-fila') showToast('Resposta registrada. O e-mail não saiu agora; o sistema tenta de novo sozinho.', 6000);
+          else if (destino === 'sem-destinatario') showToast('Resposta registrada, mas esta OS não tem e-mail do solicitante — nenhum e-mail foi enviado.', 5000);
+          else showToast('Resposta registrada.', 3500);
+        });
       }
 
       setReplyTextValue('');

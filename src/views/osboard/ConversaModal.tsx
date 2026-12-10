@@ -28,8 +28,8 @@ import type { HistoryItem } from '../../types';
  * Continua fora, e de propósito: trocar etapa junto (é o outro botão) e cadastro de
  * terceiro. Quem precisa disso tem o link para a OS completa, a um clique.
  *
- * O envio (anexo → ação `escrever` → `notifyTicketPublicReply`, o MESMO serviço da
- * Inbox) mora no `useCompositorDaOs`, que o painel da Gestão nova também usa. Um
+ * O envio (anexo → ação `escrever`, que enfileira o e-mail → entrega do item, o MESMO
+ * caminho da Inbox) mora no `useCompositorDaOs`, que o painel da Gestão nova também usa. Um
  * segundo botão de responder não pode virar um segundo jeito de mandar e-mail.
  */
 export function ConversaModal({ ticketId, onClose }: { ticketId: string; onClose: () => void }) {

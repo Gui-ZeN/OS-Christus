@@ -1,6 +1,6 @@
 import { useRef } from 'react';
 import { useApp } from '../context/AppContext';
-import { executarAcao, novaChave, type DadosDaEscrita } from '../services/acoesDaOsApi';
+import { executarAcao, novaChave, type DadosDaEscrita, type EmailDaEscrita } from '../services/acoesDaOsApi';
 import type { Ticket } from '../types';
 
 /** O mesmo teto do servidor (F2.2a, M6). Acima dele a tela avisa e não manda — nada é cortado. */
@@ -10,6 +10,8 @@ export const AVISO_ESCRITA_ANTERIOR_GRAVADA =
   'Uma tentativa anterior desta mensagem já foi gravada. Confira o histórico da OS antes de enviar de novo.';
 export const AVISO_ESCRITA_SEM_RESPOSTA =
   'O servidor não respondeu, e a mensagem pode ter sido gravada. Confira o histórico da OS e, se ela não estiver lá, envie de novo.';
+/** O 429 `limite-de-respostas` (F2.2b-1): nada foi gravado, e a mesma chave serve depois. */
+export const AVISO_LIMITE_DE_RESPOSTAS = 'Limite de respostas por e-mail atingido. Aguarde alguns minutos.';
 
 /** "O texto tem 5.230 caracteres; o limite é 5.000." — ou `null` se cabe. */
 export function textoPassaDoTeto(texto: string): string | null {
@@ -18,11 +20,14 @@ export function textoPassaDoTeto(texto: string): string | null {
 }
 
 /**
- * `ticket` é a OS como o servidor a deixou: é dela que o e-mail tira os destinatários.
+ * `ticket` é a OS como o servidor a deixou. `email` é o item que o servidor enfileirou
+ * na resposta ao solicitante (ausente na nota interna).
  * `incerto` = a mensagem PODE ter sido gravada; a tela mostra `mensagem` como está e
  * mantém o texto.
  */
-export type ResultadoDaEscrita = { ok: true; ticket: Ticket } | { ok: false; incerto: boolean; mensagem: string };
+export type ResultadoDaEscrita =
+  | { ok: true; ticket: Ticket; email?: EmailDaEscrita }
+  | { ok: false; incerto: boolean; mensagem: string };
 
 /**
  * ESCREVER NA OS PELA AÇÃO DO SERVIDOR (F2.2a) — nota interna e resposta ao solicitante,
@@ -55,8 +60,9 @@ export function useEscrever(chaves?: Map<string, string>) {
     if (r.ok === true) {
       mapa.delete(osId);
       aplicarOsDaAcao(r.ticket);
-      return { ok: true, ticket: r.ticket };
+      return { ok: true, ticket: r.ticket, ...(r.email ? { email: r.email } : {}) };
     }
+    if (r.codigo === 'limite-de-respostas') return { ok: false, incerto: false, mensagem: AVISO_LIMITE_DE_RESPOSTAS };
     // ⚠️ A chave já gravou OUTRO pedido: a 1ª tentativa passou e só a resposta se perdeu
     // (o texto ou os anexos mudaram entre as duas). A próxima precisa de chave nova.
     if (r.codigo === 'chave-em-uso') {

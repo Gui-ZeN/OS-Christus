@@ -1,4 +1,5 @@
-import type { DadosDaEscrita } from '../services/acoesDaOsApi';
+import type { DadosDaEscrita, EmailDaEscrita } from '../services/acoesDaOsApi';
+import type { EntregaDoEmail } from '../services/ticketsApi';
 import type { Ticket, TicketAttachment } from '../types';
 
 /**
@@ -95,10 +96,38 @@ export function montarEscrita(modo: ModoDoCompositor, texto: string, anexos: Tic
   };
 }
 
-/** O que a tela diz depois do e-mail ao solicitante. A mensagem já está gravada em todos os casos. */
-export function avisoDoEmail(envio: 'sent' | 'failed' | 'no-recipient' | 'empty'): string {
-  if (envio === 'no-recipient') return 'Mensagem registrada na OS, mas ela não tem e-mail de solicitante — nada foi enviado.';
-  if (envio === 'failed') return 'Mensagem registrada na OS, mas o e-mail NÃO saiu. Tente reenviar pela OS completa.';
+/** `sem-retorno` = o servidor gravou e não disse nada do e-mail (repetição sem item na fila). */
+export type DestinoDoEmail = EntregaDoEmail | 'sem-destinatario' | 'sem-retorno';
+
+/**
+ * Depois da `escrever` no modo `solicitante` (F2.2b-1): o servidor JÁ enfileirou o e-mail
+ * na mesma gravação, e aqui só se pede a entrega imediata daquele item. A Caixa e o
+ * compositor passam por aqui; `entregar` é o `entregarEmailAgora` (injetado para o vitest).
+ *
+ * ⚠️ A tela não monta mais destinatário, cópia nem corpo: eram do cliente, e o Gestor
+ * mandava o que quisesse para quem quisesse (C13).
+ */
+export async function entregarOEmail(
+  osId: string,
+  email: EmailDaEscrita | undefined,
+  entregar: (osId: string, outboxKey: string) => Promise<EntregaDoEmail>
+): Promise<DestinoDoEmail> {
+  if (!email) return 'sem-retorno';
+  if ('semDestinatario' in email) return 'sem-destinatario';
+  return entregar(osId, email.outboxKey);
+}
+
+/**
+ * O que o compositor diz depois do e-mail ao solicitante. A mensagem já está gravada em
+ * todos os casos.
+ *
+ * ⚠️ `na-fila` NÃO diz "reenvie" (era assim até a F2.2b-1): o item continua na fila e o
+ * worker tenta de novo; reenviar gravaria outra entrada e mandaria o e-mail duas vezes.
+ */
+export function avisoDoEmail(envio: DestinoDoEmail): string {
+  if (envio === 'sem-destinatario') return 'Mensagem registrada na OS, mas ela não tem e-mail de solicitante — nada foi enviado.';
+  if (envio === 'na-fila') return 'Mensagem registrada. O e-mail não saiu agora; o sistema tenta de novo sozinho.';
+  if (envio === 'sem-retorno') return 'Mensagem registrada na OS.';
   return 'Mensagem registrada e enviada.';
 }
 

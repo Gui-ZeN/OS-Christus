@@ -179,7 +179,8 @@ function textoDoAviso(status, corpo) {
   }
 }
 
-function resumoDaGarantia(ticket) {
+// Exportada para a resposta ao solicitante (respostaAoSolicitante.js, F2.2b-1): o mesmo resumo.
+export function resumoDaGarantia(ticket) {
   const inicio = toDateOrNull(ticket?.guarantee?.startAt);
   const fim = toDateOrNull(ticket?.guarantee?.endAt);
   if (!inicio || !fim) return 'Não informada';

@@ -61,6 +61,40 @@ function gravarPedidos(page: Page) {
   return { patches, acoes };
 }
 
+/**
+ * Todo pedido da tela a `/api/mail` (qualquer método), com o corpo. Fora ficam só as
+ * rotas de fundo da Caixa, que não nascem do envio: a sincronização do Gmail (a cada
+ * minuto) e a fila de descartados.
+ */
+function pedidosAoMail(page: Page) {
+  const pedidos: Array<{ route: string | null; corpo: Record<string, unknown> }> = [];
+  page.on('request', request => {
+    const url = new URL(request.url());
+    if (url.pathname !== '/api/mail') return;
+    const route = url.searchParams.get('route');
+    if (route === 'gmail-sync' || route === 'dropped-inbound') return;
+    pedidos.push({ route, corpo: JSON.parse(request.postData() || '{}') });
+  });
+  return pedidos;
+}
+
+/** O `email` que a ação `escrever` devolveu (F2.2b-1). Esperar a resposta ANTES do clique. */
+function emailDaAcao(page: Page) {
+  return page
+    .waitForResponse(r => {
+      const url = new URL(r.url());
+      return r.request().method() === 'POST' && url.pathname === '/api/tickets' && url.searchParams.get('route') === 'acao';
+    })
+    .then(async r => ((await r.json()) as { email?: { outboxKey?: string } }).email);
+}
+
+/** O `route=send` cai: a entrega imediata falha, e o item fica para o worker. */
+const derrubarEntrega = (page: Page) =>
+  page.route(
+    url => url.pathname === '/api/mail' && url.searchParams.get('route') === 'send',
+    route => route.abort('failed')
+  );
+
 test.describe('escrever na OS pela ação do servidor', () => {
   test.describe.configure({ mode: 'serial' });
   // O painel da OS só fica ao lado da conversa em tela larga.
@@ -112,6 +146,8 @@ test.describe('escrever na OS pela ação do servidor', () => {
 
   test.afterAll(async () => {
     await db().collection('tickets').doc(OS_ID).delete();
+    const itens = await db().collection('emailOutbox').where('ticketId', '==', OS_ID).get();
+    await Promise.all(itens.docs.map(d => d.ref.delete()));
   });
 
   async function abrirOs(page: Page, email: string) {
@@ -337,6 +373,89 @@ test.describe('escrever na OS pela ação do servidor', () => {
     await expect.poll(async () => Boolean((await lerOs()).followUpRequestedAt), { timeout: 15000 }).toBe(true);
     await modal.getByRole('button', { name: 'Já retornaram' }).click();
     await expect.poll(async () => (await lerOs()).followUpRequestedAt ?? null, { timeout: 15000 }).toBeNull();
+  });
+
+  /**
+   * ⚠️ F2.2b-1: a tela mandava destinatário, cópia, gatilho e corpo ao `route=send`, e o
+   * servidor confiava (C13). Agora a ação `escrever` enfileira o e-mail na mesma gravação,
+   * e a tela só pede a entrega daquele item. Com a entrega imediata caída, o item fica
+   * para o worker — e o aviso NÃO pode mandar reenviar: duplicaria resposta e e-mail.
+   */
+  test('na Gestão, a conversa: nota sem e-mail, resposta só pede o item da fila, entrega caída não manda reenviar', async ({ page }) => {
+    const pedidos = pedidosAoMail(page);
+    await loginWithPassword(page, adminEmail, password);
+    await page.goto('/?view=os-board');
+    await page.locator('table tbody tr').filter({ hasText: OS_ID }).getByTitle('Conversa').click();
+    const modal = page.getByRole('dialog');
+    await expect(modal.getByText('Conversa da OS').first()).toBeVisible();
+
+    const nota = `nota da conversa sem e-mail ${Date.now()}`;
+    await modal.locator('textarea').fill(nota);
+    await modal.getByRole('button', { name: 'Registrar nota' }).click();
+    await expect(modal.getByText('Nota interna registrada. Ninguém foi notificado.')).toBeVisible({ timeout: 15000 });
+    expect(pedidos).toEqual([]);
+
+    await modal.getByRole('button', { name: 'Mensagem ao solicitante' }).click();
+    const resposta = `resposta pela conversa ${Date.now()}`;
+    await modal.locator('textarea').fill(resposta);
+    const email = emailDaAcao(page);
+    await modal.getByRole('button', { name: 'Enviar ao solicitante' }).click();
+    const outboxKey = (await email)?.outboxKey;
+    expect(outboxKey, 'a ação escrever devolve o item da fila').toBeTruthy();
+    await expect(modal.getByText('Mensagem registrada e enviada.')).toBeVisible({ timeout: 15000 });
+    expect(pedidos).toEqual([{ route: 'send', corpo: { ticketId: OS_ID, outboxKey } }]);
+
+    await derrubarEntrega(page);
+    const caida = `resposta com a entrega caída ${Date.now()}`;
+    await modal.locator('textarea').fill(caida);
+    const email2 = emailDaAcao(page);
+    await modal.getByRole('button', { name: 'Enviar ao solicitante' }).click();
+    const outboxKey2 = (await email2)?.outboxKey;
+    expect(outboxKey2, 'a ação escrever devolve o item da fila').toBeTruthy();
+    await expect(modal.getByText('Mensagem registrada. O e-mail não saiu agora; o sistema tenta de novo sozinho.')).toBeVisible({ timeout: 15000 });
+    await expect(modal.getByText(/reenvi/i)).toHaveCount(0);
+    await expect(modal.locator('textarea')).toHaveValue('');
+    expect(pedidos.slice(1)).toEqual([{ route: 'send', corpo: { ticketId: OS_ID, outboxKey: outboxKey2 } }]);
+    expect(JSON.stringify((await lerOs()).history || [])).toContain(caida);
+    expect((await db().collection('emailOutbox').doc(`${OS_ID}__${outboxKey2}`).get()).exists).toBe(true);
+  });
+
+  test('na Caixa, Responder: nota sem e-mail, resposta só pede o item da fila, entrega caída não manda reenviar', async ({ page }) => {
+    const pedidos = pedidosAoMail(page);
+    await abrirOs(page, adminEmail);
+    const aviso = (texto: string | RegExp) => page.getByRole('status').filter({ hasText: texto });
+
+    const nota = `nota da Caixa sem e-mail ${Date.now()}`;
+    await campoDaNota(page).fill(nota);
+    await page.getByRole('button', { name: 'Salvar Nota' }).click();
+    // O composer só limpa no fim do envio: depois daqui, nenhum e-mail sairia mais.
+    await expect(campoDaNota(page)).toHaveValue('', { timeout: 15000 });
+    expect(JSON.stringify((await lerOs()).history || [])).toContain(nota);
+    expect(pedidos).toEqual([]);
+
+    await page.getByRole('button', { name: 'Mensagem aos Interessados' }).click();
+    const campo = page.getByPlaceholder('Mensagem para solicitante e interessados...');
+    const resposta = `resposta pela Caixa ${Date.now()}`;
+    await campo.fill(resposta);
+    const email = emailDaAcao(page);
+    await page.getByRole('button', { name: 'Enviar aos Interessados' }).click();
+    const outboxKey = (await email)?.outboxKey;
+    expect(outboxKey, 'a ação escrever devolve o item da fila').toBeTruthy();
+    await expect(aviso('Resposta registrada e enviada.')).toBeVisible({ timeout: 15000 });
+    expect(pedidos).toEqual([{ route: 'send', corpo: { ticketId: OS_ID, outboxKey } }]);
+
+    await derrubarEntrega(page);
+    const caida = `resposta da Caixa com a entrega caída ${Date.now()}`;
+    await campo.fill(caida);
+    const email2 = emailDaAcao(page);
+    await page.getByRole('button', { name: 'Enviar aos Interessados' }).click();
+    const outboxKey2 = (await email2)?.outboxKey;
+    expect(outboxKey2, 'a ação escrever devolve o item da fila').toBeTruthy();
+    await expect(aviso('Resposta registrada. O e-mail não saiu agora; o sistema tenta de novo sozinho.')).toBeVisible({ timeout: 15000 });
+    await expect(aviso(/reenvi/i)).toHaveCount(0);
+    expect(pedidos.slice(1)).toEqual([{ route: 'send', corpo: { ticketId: OS_ID, outboxKey: outboxKey2 } }]);
+    expect(JSON.stringify((await lerOs()).history || [])).toContain(caida);
+    expect((await db().collection('emailOutbox').doc(`${OS_ID}__${outboxKey2}`).get()).exists).toBe(true);
   });
 
   test('texto acima do teto: a tela avisa e não grava', async ({ page }) => {

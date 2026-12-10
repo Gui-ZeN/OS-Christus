@@ -172,8 +172,8 @@ await db.collection('tickets').doc(os2.id).update({ createdAt: umaHoraAtras });
 for (const chave of ['nova-os-solicitante', 'nova-os-triagem']) {
   await db.collection('emailOutbox').doc(`${os2.id}__${chave}`).update({ nextAttemptAt: umaHoraAtras });
 }
-// Enquanto o e-mail não saía, o solicitante respondeu por e-mail (a mensagem pela página
-// de acompanhamento não carimba `lastInboundAt` — defeito antigo, anotado para a F2.2b-1).
+// Enquanto o e-mail não saía, o solicitante respondeu (por e-mail ou, desde a F2.2b-1, pela
+// página de acompanhamento: as duas carimbam `lastInboundAt` — resposta-pela-fila C9).
 const mensagemNova = new Date(Date.now() - 30 * 60 * 1000);
 await db.collection('tickets').doc(os2.id).update({ lastInboundAt: mensagemNova, lastInboundMessageId: 'publico-depois-da-criacao' });
 await recomputeOperationalAttention(db, os2.id);

@@ -57,6 +57,9 @@ export const EMAIL_OUTBOX_TYPES = Object.freeze({
   // pelo ramo público de route=send, sem login.
   NEW_TICKET_REQUESTER: 'ticket.created.requester',
   NEW_TICKET_TRIAGE: 'ticket.created.triage',
+  // Resposta da equipe ao solicitante, enfileirada pela transação da ação `escrever`
+  // (F2.2b-1, 09/12/2026). Até aqui o navegador montava e mandava pelo route=send livre.
+  REQUESTER_REPLY: 'ticket.reply.requester',
 });
 
 // As chaves fixas dos dois itens de nova OS: uma OS, um item de cada.
@@ -84,6 +87,8 @@ export function describeEmailOutboxType(type) {
       return 'A confirmação de nova OS ao solicitante';
     case EMAIL_OUTBOX_TYPES.NEW_TICKET_TRIAGE:
       return 'A cópia de nova OS à triagem';
+    case EMAIL_OUTBOX_TYPES.REQUESTER_REPLY:
+      return 'A resposta ao solicitante';
     default:
       return 'Um e-mail da fila';
   }
@@ -142,7 +147,12 @@ export async function claimEmailOutbox(db, ticketId, outboxKey, options = {}) {
   const ref = db.collection('emailOutbox').doc(`${ticketId}__${key}`);
   const leaseToken = randomUUID();
   const respectSchedule = options.respectSchedule === true;
-  const allowDeadLetterRetry = options.allowDeadLetterRetry === true;
+  // Booleano, ou função do item: quem reabre o quê depende do TIPO, que só se conhece aqui,
+  // na transação (A6: item financeiro morto só o Admin reabre).
+  const podeReabrir = data =>
+    typeof options.allowDeadLetterRetry === 'function'
+      ? options.allowDeadLetterRetry(data) === true
+      : options.allowDeadLetterRetry === true;
 
   const result = await db.runTransaction(async tx => {
     const snap = await tx.get(ref);
@@ -155,7 +165,7 @@ export async function claimEmailOutbox(db, ticketId, outboxKey, options = {}) {
       return { state: 'sent', data, ref };
     }
     if (
-      !allowDeadLetterRetry &&
+      !podeReabrir(data) &&
       (data.status === 'dead-letter' ||
         Number(data.attempts || 0) >= MAX_EMAIL_OUTBOX_ATTEMPTS)
     ) {

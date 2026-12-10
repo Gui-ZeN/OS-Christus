@@ -50,7 +50,8 @@ import {
   ticketHistoryEntryRef,
   writeTicketHistoryEntries,
 } from './_lib/tickets.js';
-import { enforceRateLimit } from './_lib/rateLimit.js';
+import { contarNaJanela, enforceRateLimit } from './_lib/rateLimit.js';
+import { JANELA_DO_LIMITE_MS, LIMITE_DE_RESPOSTAS } from './_lib/respostaAoSolicitante.js';
 import { assertAllowedAttachmentContent } from './_lib/attachments.js';
 import { slugFilename } from './_lib/text.js';
 import { parseEmailList } from './_lib/email.js';
@@ -353,22 +354,26 @@ function buildPublicTrackingPayload(beforeData, approved) {
 function buildPublicRequesterMessagePayload(beforeData, message) {
   const now = new Date();
   const requesterLabel = String(beforeData?.requester || '').trim() || 'Solicitante';
-  const nextHistory = [
-    ...(Array.isArray(beforeData?.history) ? beforeData.history : []),
-    {
-      id: `public-message-${randomUUID()}`,
-      type: 'customer',
-      sender: requesterLabel,
-      time: now,
-      text: message,
-      visibility: 'public',
-      channel: 'public',
-    },
-  ];
+  const entrada = {
+    id: `public-message-${randomUUID()}`,
+    type: 'customer',
+    sender: requesterLabel,
+    time: now,
+    text: message,
+    visibility: 'public',
+    channel: 'public',
+  };
+  const nextHistory = [...(Array.isArray(beforeData?.history) ? beforeData.history : []), entrada];
   return {
     // Corte também aqui (ver buildPublicTrackingPayload): sem ele o embutido cresce
     // +1 a cada mensagem do solicitante numa OS migrada.
     history: boundEmbeddedHistory(nextHistory, beforeData?.historySubcollectionReady === true),
+    // ⚠️ A MENSAGEM PELO LINK TAMBÉM É "CHEGOU MENSAGEM" (F2.2b-1). Só a entrada por e-mail
+    // carimbava `lastInboundAt`/`lastInboundMessageId` (mail.js, `carimbo`), e a atenção
+    // "revisar mensagem" lê os carimbos, não o histórico: o que o solicitante escrevia pela
+    // página de acompanhamento nunca abria a revisão — ficava esperando alguém abrir a OS.
+    lastInboundAt: now,
+    lastInboundMessageId: entrada.id,
     updatedAt: now,
   };
 }
@@ -1937,7 +1942,7 @@ async function executarAcaoDaOs(res, db, user, corpo, acao) {
     ok: true,
     ...(r.repetida ? { repetida: true } : {}),
     ticket,
-    ...(acao.extrasDaResposta ? acao.extrasDaResposta(r) : {}),
+    ...(acao.extrasDaResposta ? await acao.extrasDaResposta(r, contexto) : {}),
   });
 }
 
@@ -2158,9 +2163,13 @@ async function aplicarTrocaDeEtapa(tx, { db, id, chave, user, actor, rotuloDoAto
  * tipo, visibilidade, canal, remetente e hora; cada anexo é remontado do bucket (do
  * cliente só `path` e `name`); texto conferido com teto; auditoria SEM o texto.
  *
- * ⚠️ O E-MAIL CONTINUA SAINDO DO NAVEGADOR nesta fatia, depois do sucesso da ação (resposta
- * ao solicitante). Levar o envio ao servidor é a F2.2b — até lá, o texto do
- * e-mail pode diferir do gravado.
+ * ⚠️ O E-MAIL DA RESPOSTA NASCE AQUI (F2.2b-1, 09/12/2026). Até então a tela, depois do
+ * sucesso da ação, montava e mandava o e-mail pelo route=send livre (destinatário, cópias
+ * e html do cliente — o C13), e o texto do e-mail podia diferir do gravado. Agora o modo
+ * `solicitante` cria, NA MESMA TRANSAÇÃO da entrada, o item `${id}__${chave}` da outbox
+ * (tipo `ticket.reply.requester`), só com referências; o despacho (mail.js) monta o e-mail
+ * da OS relida e da entrada gravada. A tela só pede a entrega pelo `outboxKey`; se a aba
+ * fechar, o worker entrega. A nota interna não cria item: a garantia é do servidor.
  *
  * ⚠️ ARQUIVO ÓRFÃO (decisão do Chefe, Q2): se a ação recusa, o arquivo que a tela já subiu
  * fica no bucket sem referência. Não é baixável (o download exige referência) nem vai por
@@ -2190,9 +2199,26 @@ function descreverEscrita() {
         caminhos: r.anexos.map(anexo => anexo.path),
         uid: user.uid || null,
         papel: user.role,
+        // Mede a F2.2b-1: respostas públicas × itens na fila (a diferença é só sem-destinatario).
+        email: r.email ? (r.email.outboxKey ? 'na-fila' : 'sem-destinatario') : null,
       },
     }),
+    // Contrato com a tela (F2.2b-1): `email` só no modo solicitante — `{ outboxKey }` para
+    // pedir a entrega, ou `{ semDestinatario: true }`. Na repetição, o item é relido: a 1ª
+    // tentativa pode ter gravado e perdido a resposta, e a tela ainda precisa da chave.
+    extrasDaResposta: async (r, { db, id, chave, pedido }) => {
+      if (pedido.modo !== 'solicitante') return {};
+      if (!r.repetida) return r.email ? { email: r.email } : {};
+      const item = await db.collection('emailOutbox').doc(`${id}__${chave}`).get();
+      return { email: item.exists ? { outboxKey: chave } : { semDestinatario: true } };
+    },
   };
+}
+
+// O contador do limite de respostas, por pessoa. Hash como o do IP em rateLimit.js.
+function limiteDeRespostasRef(db, user) {
+  const quem = createHash('sha256').update(`resposta-ao-solicitante:${user.uid || user.email || ''}`).digest('hex').slice(0, 40);
+  return db.collection('rateLimits').doc(`resposta-ao-solicitante__${quem}`);
 }
 
 function lerPedidoDeEscrita(dados, { user, id }) {
@@ -2210,6 +2236,14 @@ function lerPedidoDeEscrita(dados, { user, id }) {
   // M4 (a forma; a existência no bucket é conferida depois do escopo)
   const lidos = lerAnexosDaNota(dados.anexos, id);
   if (lidos.erro) return { recusa: [400, lidos.codigo, lidos.erro] };
+  // ⚠️ ARQUIVO DA PASTA INTERNA PODE IR AO SOLICITANTE (decisão do dono, 09/12/2026). O
+  // `seguranca` propôs recusar (um orçamento interno sairia por engano), mas a Caixa sobe a
+  // foto inserida no canal da aba aberta — quem insere em "Nota Interna" e troca para
+  // "Mensagem aos Interessados" teria erro e anexaria de novo. Quem envia escolheu o arquivo,
+  // e ele aparece na mensagem; o ganho não pagava o atrito (escrever.mjs #22).
+  // Risco aceito junto (seguranca R3, 10/12): quem tem a OS no escopo e sabe o CAMINHO exato
+  // de um arquivo em `internal/` — inclusive um órfão de ação recusada de outra pessoa — pode
+  // mandá-lo ao solicitante. Para fechar: aceitar de `internal/` só o já referenciado na OS.
   return { pedido: { modo: dados.modo, texto: lidoTexto.texto, anexos: lidos.anexos } };
 }
 
@@ -2230,7 +2264,7 @@ async function lerMetadadoDoArquivo(path) {
   }
 }
 
-async function aplicarEscrita(tx, { chave, user, actor, pedido, impressao, data, docRef }, metadados) {
+async function aplicarEscrita(tx, { db, id, chave, user, actor, rotuloDoAtor, pedido, impressao, data, docRef }, metadados) {
   // Vazio é conferido DEPOIS do escopo (parecer, caso 9): fora dele, a resposta é a da OS
   // inexistente, com ou sem texto.
   if (!pedido.texto && pedido.anexos.length === 0) {
@@ -2289,9 +2323,61 @@ async function aplicarEscrita(tx, { chave, user, actor, pedido, impressao, data,
   };
   if (novosNaOs.length > 0) payload.attachments = [...gravados, ...novosNaOs];
 
+  // ⚠️ LIMITE DE RESPOSTAS AO SOLICITANTE (decisão do dono, F2.2b-1): 20 por pessoa em 10 min.
+  // Cada resposta é um e-mail assinado pela caixa da casa para a lista de cópias da OS; sem
+  // teto, um Gestor (ou uma sessão roubada) disparava quantas quisesse (sonda: 25 de 25).
+  // Contado NESTA transação, depois de toda validação e antes de gravar: a recusa não grava
+  // nada (a mesma chave serve depois), a repetição não conta, e a nota interna não passa aqui.
+  let limite = null;
+  let email;
+  if (pedido.modo === 'solicitante') {
+    const limiteRef = limiteDeRespostasRef(db, user);
+    const conta = contarNaJanela((await tx.get(limiteRef)).data() || null, {
+      limite: LIMITE_DE_RESPOSTAS,
+      janelaMs: JANELA_DO_LIMITE_MS,
+      agora: agora.getTime(),
+    });
+    if (conta.excedeu) {
+      return {
+        recusa: [429, 'limite-de-respostas', `Você já enviou ${LIMITE_DE_RESPOSTAS} respostas ao solicitante nos últimos 10 minutos. Espere alguns minutos e envie de novo: o texto foi mantido.`],
+      };
+    }
+    limite = { ref: limiteRef, dados: conta.proximo };
+  }
+
   writeTicketHistoryEntries(tx, docRef, [entrada]);
   tx.set(docRef, payload, { merge: true });
-  return { anexos };
+
+  if (limite) {
+    tx.set(limite.ref, limite.dados);
+    // O e-mail da resposta, NA MESMA TRANSAÇÃO da entrada (F2.2b-1): não existe resposta
+    // gravada sem o seu item, nem item sem a resposta. O item guarda REFERÊNCIAS — a chave
+    // (= id da entrada), quem escreveu, o nome que vai no título —, nunca o texto, o
+    // destinatário ou as cópias: o despacho relê a OS e a entrada. `create`: nunca
+    // sobrescreve um item que já exista com o mesmo id.
+    if (parseEmailList(String(data.requesterEmail ?? '').trim()).length > 0) {
+      tx.create(db.collection('emailOutbox').doc(`${id}__${chave}`), {
+        id: chave,
+        commandKey: chave,
+        chave,
+        type: EMAIL_OUTBOX_TYPES.REQUESTER_REPLY,
+        ticketId: id,
+        status: 'pending',
+        attempts: 0,
+        nextAttemptAt: null,
+        // Do TOKEN, nunca do corpo. O papel decide, no despacho, que anexo pode ir (mail.js).
+        ator: { uid: user.uid || null, role: user.role, label: rotuloDoAtor },
+        // Sem o papel (ver respostaAoSolicitante.js).
+        remetente: user.name || 'Gestão',
+        createdAt: agora,
+        updatedAt: agora,
+      });
+      email = { outboxKey: chave };
+    } else {
+      email = { semDestinatario: true };
+    }
+  }
+  return { anexos, ...(email ? { email } : {}) };
 }
 
 // Nome → descrição. Ação na tabela de `acoesDaOs.js` sem descrição aqui responde
@@ -2874,6 +2960,9 @@ export default async function handler(req, res) {
             return sendJson(res, 409, { ok: false, error: 'Esta OS nao aceita novas mensagens pelo link.' });
           }
           const payload = msgResult.payload;
+          // O carimbo acima só vira "revisar mensagem" quando a atenção é recalculada — o
+          // mesmo par da entrada por e-mail (mail.js).
+          await recomputeOperationalAttention(db, trackingDoc.id);
           await db.collection('notifications').add({
             type: 'requester-message',
             ticketId: trackingDoc.id,
@@ -3004,6 +3093,31 @@ export default async function handler(req, res) {
           after: null,
         }).catch(erro => console.error('[tickets] falha ao registrar recusa', erro));
         return sendJson(res, 409, { ok: false, codigo: 'campo-aposentado', error: mensagem });
+      }
+      // ⚠️ AS CÓPIAS DA OS SÃO CONFERIDAS E RECUSADAS, NÃO LIMPAS (seguranca A4, F2.2b-1). São
+      // elas que a resposta ao solicitante usa como Cc, relidas no despacho. O PATCH gravava
+      // qualquer coisa — CRLF com `Bcc:`, vírgula dentro do item, `"Nome" <x>`, 60 endereços,
+      // até um objeto —, e o envio "consertava" na hora. Mesma regra da lista do aviso de
+      // etapa (`validarDestinatarios`: lista, até 10, um endereço limpo por item, minúsculo),
+      // ANTES de normalizar: a normalização esconderia a tentativa. Nada desta requisição é
+      // gravado.
+      if (Object.prototype.hasOwnProperty.call(rawUpdates, 'requesterCcEmails')) {
+        const validacao = validarDestinatarios(rawUpdates.requesterCcEmails);
+        if (validacao.erro) {
+          await writeAuditLog({
+            actor: buildActorLabel(user, actor),
+            action: 'tickets.update.rejected',
+            entity: 'ticket',
+            entityId: body.id,
+            before: { motivo: 'copias-invalidas', campos: Object.keys(rawUpdates) },
+            after: null,
+          }).catch(erro => console.error('[tickets] falha ao registrar recusa', erro));
+          return sendJson(res, 400, {
+            ok: false,
+            codigo: 'copias-invalidas',
+            error: 'Cópias inválidas: informe até 10 e-mails, um endereço por item, sem nome nem separador.',
+          });
+        }
       }
       // ⚠️ QUEM NÃO TROCA ETAPA: O `status` É DESCARTADO E O RESTO SEGUE (correção da F2.0).
       // Hoje nenhum papel que chega aqui deixa de trocar etapa (Admin e Gestor; o Diretor

@@ -16,6 +16,23 @@ export function getClientIp(req) {
 }
 
 /**
+ * A mesma janela fixa de `enforceRateLimit`, sem ler nem gravar: para quem conta DENTRO
+ * de uma transação maior (a resposta ao solicitante, F2.2b-1 — o limite só conta o que
+ * de fato gravou, e a recusa não grava nada). `dados` é o documento atual (ou null).
+ * @returns {{ excedeu: true } | { excedeu: false, proximo: object }}
+ */
+export function contarNaJanela(dados, { limite, janelaMs, agora = Date.now() }) {
+  if (!dados || agora - Number(dados.windowStart || 0) >= janelaMs) {
+    return { excedeu: false, proximo: { windowStart: agora, count: 1, updatedAt: new Date(agora) } };
+  }
+  if (Number(dados.count || 0) >= limite) return { excedeu: true };
+  return {
+    excedeu: false,
+    proximo: { windowStart: dados.windowStart, count: Number(dados.count || 0) + 1, updatedAt: new Date(agora) },
+  };
+}
+
+/**
  * Limiter de janela fixa, persistido no Firestore (coleção `rateLimits`), para
  * uso em endpoints públicos sem autenticação. O IP é armazenado com hash para
  * não persistir dado pessoal em claro.

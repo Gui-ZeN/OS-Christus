@@ -80,6 +80,8 @@ export const CODIGOS_DE_RECUSA_DA_ACAO = Object.freeze({
   'texto-vazio': 400, // sem texto e sem anexo
   'anexo-invalido': 400, // forma, caminho, nome, ou o arquivo não está no bucket
   'anexos-demais': 400, // mais que MAX_ANEXOS_DA_NOTA
+  // ── escrever ao solicitante pela fila (F2.2b-1) ──
+  'limite-de-respostas': 429, // 21ª resposta ao solicitante da mesma pessoa em 10 min; nada gravado
 });
 
 // ── Formatos fechados ────────────────────────────────────────────────────────────

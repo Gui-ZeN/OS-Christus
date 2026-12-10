@@ -44,8 +44,14 @@ export type DadosDaEscrita = {
 
 type DadosPorAcao = { 'trocar-etapa': DadosDaTrocaDeEtapa; escrever: DadosDaEscrita };
 
+/**
+ * O e-mail que a `escrever` no modo `solicitante` enfileirou (F2.2b-1): o item da fila,
+ * ou a OS não tem a quem mandar. Ausente no modo `interna`.
+ */
+export type EmailDaEscrita = { outboxKey: string } | { semDestinatario: true };
+
 export type ResultadoDaAcao =
-  | { ok: true; ticket: Ticket; repetida: boolean; avisoDeEtapa?: AvisoDeEtapa }
+  | { ok: true; ticket: Ticket; repetida: boolean; avisoDeEtapa?: AvisoDeEtapa; email?: EmailDaEscrita }
   /** `status` 0 = a resposta não chegou (rede). `codigo` pode faltar em servidor antigo. */
   | { ok: false; status: number; codigo: string | null; error: string };
 
@@ -84,6 +90,7 @@ export async function executarAcao<A extends keyof DadosPorAcao>(
     ticket?: Parameters<typeof hydrateTicket>[0];
     repetida?: boolean;
     avisoDeEtapa?: AvisoDeEtapa;
+    email?: EmailDaEscrita;
     codigo?: unknown;
     error?: unknown;
   }>(response);
@@ -94,6 +101,7 @@ export async function executarAcao<A extends keyof DadosPorAcao>(
       ticket: hydrateTicket(json.ticket),
       repetida: json.repetida === true,
       ...(json.avisoDeEtapa ? { avisoDeEtapa: json.avisoDeEtapa } : {}),
+      ...(json.email ? { email: json.email } : {}),
     };
   }
   return {

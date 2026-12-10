@@ -22,7 +22,9 @@ import {
   appendTicketHistory,
   copyTicketHistoryToSubcollection,
   reserveNextTicketId,
+  ticketHistoryEntryRef,
 } from './_lib/tickets.js';
+import { entradaDeRespostaPublica, montarRespostaAoSolicitante, respostaRecenteDaTela } from './_lib/respostaAoSolicitante.js';
 import {
   gmailGetMessage,
   gmailListHistory,
@@ -1654,6 +1656,9 @@ async function handleSend(req, res) {
   // Item de nova OS vindo da fila (F2.2b-2). Só o ramo da outbox liga: o corpo do pedido
   // não chega aqui.
   let novaOsDaFila = false;
+  // Resposta ao solicitante vinda da fila (F2.2b-1): o papel de QUEM ESCREVEU (filtra os
+  // anexos, também quando quem entrega é o cron) e quando a resposta foi gravada.
+  let respostaDaFila = null;
   const providerForLog = resolveConfiguredEmailProvider();
 
   try {
@@ -1689,9 +1694,15 @@ async function handleSend(req, res) {
         }
       }
 
+      // ⚠️ ITEM FINANCEIRO MORTO, SÓ O ADMIN REABRE (seguranca A6, decisão do dono, F2.2b-1).
+      // O Gestor reabria qualquer item em dead-letter do seu escopo, quantas vezes quisesse —
+      // inclusive o pagamento ao fornecedor. Os outros tipos ele continua reabrindo. O tipo só
+      // se conhece na transação do claim; a recusa vira 403 logo abaixo.
       const claim = await claimEmailOutbox(db, requestedTicketId, requestedOutboxKey, {
         respectSchedule: automatedOutboxDelivery,
-        allowDeadLetterRetry: !automatedOutboxDelivery,
+        allowDeadLetterRetry: automatedOutboxDelivery
+          ? false
+          : preauthenticatedUser?.role === 'Admin' || (item => item.type !== EMAIL_OUTBOX_TYPES.FINANCE_PAYMENT),
       });
       if (claim.state === 'sent') {
         return sendJson(res, 200, {
@@ -1714,6 +1725,13 @@ async function handleSend(req, res) {
           ticketId: requestedTicketId,
           outboxKey: requestedOutboxKey,
           skipped: 'backoff-active',
+        });
+      }
+      if (claim.state === 'dead-letter' && preauthenticatedUser) {
+        // Pessoa (não o cron) só chega aqui sem poder reabrir: o financeiro, sem ser Admin.
+        return sendJson(res, 403, {
+          ok: false,
+          error: 'Só o Admin reabre um e-mail financeiro que esgotou as tentativas.',
         });
       }
       if (claim.state === 'dead-letter') {
@@ -1800,6 +1818,50 @@ async function handleSend(req, res) {
           ? { ticketId: requestedTicketId, trigger: 'EMAIL-NOVA-OS', internalCopy: true, skipThread: true, outboxKey: requestedOutboxKey }
           : { ticketId: requestedTicketId, trigger: 'EMAIL-NOVA-OS', toEmail: destino, outboxKey: requestedOutboxKey };
         novaOsDaFila = true;
+      } else if (claim.data.type === EMAIL_OUTBOX_TYPES.REQUESTER_REPLY) {
+        // ⚠️ RESPOSTA AO SOLICITANTE PELA FILA (F2.2b-1, 09/12/2026). O item só aponta a
+        // entrada (`historyEntries/<chave>`) e quem escreveu; o corpo INTEIRO é trocado pelo
+        // montado aqui, da OS relida acima e da entrada gravada — nada do pedido passa
+        // (destinatário, cópias, html, gatilho, token). Segue pelo caminho comum, para
+        // herdar a conversa, o CC fixo, a nova tentativa e o carimbo de saída. O e-mail é o
+        // de antes: tests/integration/ouro-resposta-ao-solicitante.mjs.
+        const entradaSnap = await ticketHistoryEntryRef(requestedTicketSnap.ref, String(claim.data.chave || requestedOutboxKey)).get();
+        const entrada = entradaSnap.exists ? entradaSnap.data() : null;
+        // Só a resposta PÚBLICA da ação `escrever` vira e-mail. Item que aponte outra coisa
+        // (nota interna, entrada apagada) é encerrado sem enviar e sem alarme.
+        if (!entrada || !entradaDeRespostaPublica(entrada)) {
+          await closeEmailOutboxObsolete(claim.ref, 'A resposta deste e-mail não existe mais na OS.', claim.leaseToken);
+          outboxDeliveryConfirmed = true;
+          return sendJson(res, 200, {
+            ok: true,
+            ticketId: requestedTicketId,
+            outboxKey: requestedOutboxKey,
+            skipped: 'sem-resposta',
+          });
+        }
+        const territorio = await readTerritoryCatalog(db);
+        const resposta = montarRespostaAoSolicitante(requestedTicket, entrada, claim.data, {
+          baseUrl: process.env.APP_BASE_URL || process.env.PUBLIC_APP_URL || 'https://serv3.vercel.app',
+          regions: territorio.regions,
+          sites: territorio.sites,
+        });
+        if (!resposta) {
+          // O e-mail do solicitante saiu da OS depois da resposta: não há a quem mandar.
+          await markEmailOutboxSent(claim.ref, claim.leaseToken, { messageId: null, provider: 'skipped' });
+          outboxDeliveryConfirmed = true;
+          return sendJson(res, 200, {
+            ok: true,
+            ticketId: requestedTicketId,
+            outboxKey: requestedOutboxKey,
+            skipped: 'no-recipient',
+          });
+        }
+        body = { ...resposta, outboxKey: requestedOutboxKey };
+        respostaDaFila = {
+          // String vazia se faltar: o filtro de papel recusa (falha fechada), em vez de pular.
+          papel: String(claim.data.ator?.role || ''),
+          gravadaEm: toDateOrNull(entrada.time),
+        };
       } else if (claim.data.type === EMAIL_OUTBOX_TYPES.STATUS_REQUESTER) {
         // A OS foi relida acima. Se já saiu da etapa deste aviso (ou passou por ela de
         // novo), o item é de uma transição velha: encerra sem enviar (R3). É assim que
@@ -1963,6 +2025,47 @@ async function handleSend(req, res) {
           return sendJson(res, 403, { ok: false, error: 'Sem acesso a esta OS.' });
         }
       }
+
+      /*
+       * ⚠️ A ABA VELHA (transição da F2.2b-1, 09/12/2026). Até o deploy, a tela gravava a
+       * resposta pela ação `escrever` e mandava o e-mail por aqui, no modo livre. Depois dele
+       * a ação já enfileira o e-mail — e a aba aberta antes continua pedindo o envio livre.
+       * Se a resposta pública mais recente da OS (até 10 min) já tem o seu item na fila, o
+       * pedido não manda nada: o servidor manda (e a aba diz "enviada", o que é verdade).
+       * Senão, envia como sempre e deixa a trilha `email.send.legado` (sem o texto): é ela
+       * que mede quando o modo livre pode fechar (F2.2b-3, 7 dias sem nenhuma).
+       *
+       * ⚠️ A TRILHA VALE PARA TODO ENVIO LIVRE DE QUEM ESTÁ LOGADO, não só para este gatilho
+       * (seguranca R1, 10/12). Nenhuma tela usa mais o modo livre: o que chega aqui é aba velha
+       * ou abuso (um Gestor mandando `toEmail`/`html` livres com outro gatilho, ou sem
+       * nenhum, passava sem registro e por fora do limite de respostas). Medir só um gatilho
+       * diria "7 dias sem nenhum" com o relay em uso. O PULO continua só para a resposta.
+       */
+      if (user && !outboxRefForDelivery) {
+        const gatilhoLivre = String(trigger || '').trim();
+        if (gatilhoLivre === 'EMAIL-NOVA-MENSAGEM') {
+          const chaveDaResposta = respostaRecenteDaTela(ticketDataForSend?.history);
+          const naFila = chaveDaResposta
+            ? (await db.collection('emailOutbox').doc(`${ticketId}__${chaveDaResposta}`).get()).exists
+            : false;
+          if (naFila) {
+            return sendJson(res, 200, { ok: true, ticketId, skipped: 'pelo-servidor' });
+          }
+        }
+        await writeAuditLog({
+          actor: user.name || user.emailDoCadastro || 'painel',
+          action: 'email.send.legado',
+          entity: 'ticket',
+          entityId: String(ticketId).slice(0, 80),
+          before: null,
+          after: {
+            trigger: gatilhoLivre.slice(0, 60) || null,
+            papel: user.role,
+            uid: user.uid || null,
+            anexos: Array.isArray(body.attachments) ? body.attachments.length : 0,
+          },
+        }).catch(erro => console.error('[mail] falha ao registrar envio legado', erro));
+      }
     }
 
     /**
@@ -2080,8 +2183,11 @@ async function handleSend(req, res) {
     // vindas do DOC DO SERVIDOR (paths da própria OS), não do payload do cliente.
     // M2 (F2.2a): papel de quem envia (o cron e o formulário público não têm) e a OS lida
     // acima, para exigir referência gravada.
+    // ⚠️ NA RESPOSTA DA FILA, O PAPEL É O DE QUEM ESCREVEU (F2.2b-1), gravado no item pelo
+    // servidor — não o de quem aperta "enviar", e nunca "nenhum" quando quem entrega é o
+    // cron: sem isto, o despacho do cron pulava o filtro de papel.
     const contextoDosAnexos = {
-      papel: quemEnvia?.role || null,
+      papel: respostaDaFila ? respostaDaFila.papel : quemEnvia?.role || null,
       ator: quemEnvia?.email || null,
       ticketRef: ticketSnapForSend.ref,
       ticketData: ticketDataForSend,
@@ -2426,8 +2532,18 @@ async function handleSend(req, res) {
     // não é a equipe respondendo. Na hora da criação nada muda (é o que o ouro prova).
     const confirmacaoDepoisDeMensagemNova =
       novaOsDaFila && !String(ticketDataForSend?.lastInboundMessageId || '').startsWith('form-');
+    //
+    // ⚠️ E A RESPOSTA DA FILA CARIMBA QUANDO FOI ESCRITA, não quando saiu (F2.2b-1). Ela pode
+    // sair uma hora depois (Gmail fora, aba fechada e o worker entregando): se o solicitante
+    // escreveu nesse meio-tempo, carimbar "agora" fecharia a revisão da mensagem dele sem
+    // ninguém ler. A equipe respondeu quando escreveu. E o carimbo nunca anda para trás.
+    let carimboDeSaida = now;
+    if (respostaDaFila?.gravadaEm) {
+      const anterior = toDateOrNull(ticketDataForSend?.lastOutboundAt);
+      carimboDeSaida = anterior && anterior > respostaDaFila.gravadaEm ? anterior : respostaDaFila.gravadaEm;
+    }
     if (ticketId && !confirmacaoDepoisDeMensagemNova) {
-      await db.collection('tickets').doc(ticketId).set({ lastOutboundAt: now }, { merge: true });
+      await db.collection('tickets').doc(ticketId).set({ lastOutboundAt: carimboDeSaida }, { merge: true });
       await recomputeOperationalAttention(db, ticketId);
     }
 

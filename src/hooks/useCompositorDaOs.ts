@@ -1,7 +1,7 @@
 import { useState, useSyncExternalStore } from 'react';
 import { useApp } from '../context/AppContext';
-import { notifyTicketPublicReply } from '../services/ticketEmail';
 import { uploadMessageAttachment } from '../services/ticketStorage';
+import { entregarEmailAgora } from '../services/ticketsApi';
 import type { Ticket, TicketAttachment } from '../types';
 import { mensagemDeErro } from '../utils/errorMessage';
 import {
@@ -11,6 +11,7 @@ import {
   criarGuardaDeRascunhos,
   depoisDeGravar,
   destinatariosDe,
+  entregarOEmail,
   modosPara,
   modoValido,
   montarEscrita,
@@ -29,8 +30,9 @@ import { textoPassaDoTeto, useEscrever } from './useEscrever';
  *
  * ⚠️ UM CAMINHO SÓ. O envio nasceu dentro do `ConversaModal`, que proíbe um segundo
  * jeito de mandar e-mail; quando a Gestão nova precisou do compositor, ele saiu para cá
- * em vez de ser copiado. A ordem é a do modal: anexos sobem, a ação `escrever` grava,
- * e só então `notifyTicketPublicReply` (o serviço da Caixa) manda o e-mail.
+ * em vez de ser copiado. A ordem é a do modal: anexos sobem, a ação `escrever` grava
+ * (e, na resposta ao solicitante, enfileira o e-mail na mesma gravação), e só então
+ * `entregarOEmail` pede a entrega daquele item — o mesmo caminho da Caixa.
  *
  * `guarda`: onde os rascunhos ficam. Sem ela, cada chamada tem a sua (o modal, que
  * mostra uma OS só). A Gestão nova passa a dela para o rascunho sobreviver ao painel
@@ -112,15 +114,9 @@ export function useCompositorDaOs(ticket: Ticket | null, guarda?: GuardaDeRascun
         return;
       }
 
-      // A OS como o servidor a devolveu: destinatário e cópias de agora, não os de quando a tela abriu.
-      const envio = await notifyTicketPublicReply(
-        resultado.ticket,
-        currentUser?.name || 'Gestão',
-        mensagem,
-        anexos,
-        resultado.ticket.requesterCcEmails || []
-      );
-      avisar({ aviso: avisoDoEmail(envio) });
+      // O e-mail já está na fila do servidor, com destinatário e cópias lidos na gravação:
+      // daqui só sai o pedido de entregar aquele item agora.
+      avisar({ aviso: avisoDoEmail(await entregarOEmail(id, resultado.email, entregarEmailAgora)) });
     } catch (e) {
       avisar({ erro: mensagemDeErro(e, 'Falha ao enviar a mensagem.') });
     } finally {

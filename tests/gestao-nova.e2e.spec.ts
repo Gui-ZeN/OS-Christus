@@ -578,6 +578,26 @@ async function gravarEmails(page: Page) {
   return emails;
 }
 
+/**
+ * F2.2b-1: o `email` que a ação `escrever` devolveu no modo solicitante (o servidor
+ * enfileira o e-mail na MESMA gravação). Esperar a resposta ANTES do clique.
+ */
+function emailDaAcao(page: Page) {
+  return page
+    .waitForResponse(r => r.request().method() === 'POST' && ehAcao(new URL(r.url())))
+    .then(async r => ((await r.json()) as { email?: { outboxKey?: string; semDestinatario?: boolean } }).email);
+}
+
+/** O item da fila que a ação criou: `emailOutbox/<OS>__<outboxKey>` (api/_lib/emailOutbox.js). */
+const itemDaFila = async (id: string, outboxKey: string) => db().collection('emailOutbox').doc(`${id}__${outboxKey}`).get();
+
+async function apagarItensDaFila(ids: string[]) {
+  for (const id of ids) {
+    const itens = await db().collection('emailOutbox').where('ticketId', '==', id).get();
+    await Promise.all(itens.docs.map(d => d.ref.delete()));
+  }
+}
+
 test.describe('Gestão (nova): o compositor do painel', () => {
   test.beforeEach(async () => {
     for (const [id, dias] of [[COMP_A, 5000], [COMP_B, 4999]] as const) {
@@ -591,6 +611,7 @@ test.describe('Gestão (nova): o compositor do painel', () => {
 
   test.afterAll(async () => {
     for (const id of [COMP_A, COMP_B]) await db().recursiveDelete(db().collection('tickets').doc(id));
+    await apagarItensDaFila([COMP_A, COMP_B]);
   });
 
   test('nota interna: R foca, Ctrl+Enter grava como interna, nenhum e-mail sai e a entrada aparece', async ({ page }) => {
@@ -624,7 +645,12 @@ test.describe('Gestão (nova): o compositor do painel', () => {
     expect(emails).toEqual([]);
   });
 
-  test('solicitante: diz para quem vai, grava como pública e pede o e-mail pelo serviço da Caixa', async ({ page }) => {
+  /**
+   * ⚠️ F2.2b-1: a tela mandava destinatário, cópia, gatilho e corpo ao `route=send`, e o
+   * servidor confiava (C13). Agora o e-mail nasce na ação `escrever`, e daqui só sai QUAL
+   * item da fila entregar.
+   */
+  test('solicitante: diz para quem vai, grava como pública e só pede a entrega do item da fila', async ({ page }) => {
     const emails = await gravarEmails(page);
     await db().collection('tickets').doc(COMP_A).update({ requesterCcEmails: ['copia.e2e@test.local'] });
     await entrarPeloLink(page, `/?view=gestao&os=${COMP_A}`, adminEmail);
@@ -636,7 +662,10 @@ test.describe('Gestão (nova): o compositor do painel', () => {
 
     const mensagem = `resposta pela Gestão nova ${Date.now()}`;
     await campoDoCompositor(page, COMP_A).fill(mensagem);
+    const email = emailDaAcao(page);
     await painel.getByRole('button', { name: 'Enviar e-mail' }).click();
+    const outboxKey = (await email)?.outboxKey;
+    expect(outboxKey, 'a ação escrever devolve o item da fila').toBeTruthy();
 
     await expect(painel.getByText('Mensagem registrada e enviada.')).toBeVisible({ timeout: 15000 });
     await expect(campoDoCompositor(page, COMP_A)).toHaveValue('');
@@ -645,10 +674,72 @@ test.describe('Gestão (nova): o compositor do painel', () => {
     expect(embutidas[0]).toMatchObject({ type: 'tech', visibility: 'public' });
     expect(naSubcolecao[0]).toMatchObject({ type: 'tech', visibility: 'public' });
 
-    const daOs = emails.filter(e => e.ticketId === COMP_A);
-    expect(daOs).toHaveLength(1);
-    expect(daOs[0]).toMatchObject({ trigger: 'EMAIL-NOVA-MENSAGEM', toEmail: 'solicitante@test.local', ccEmail: 'copia.e2e@test.local' });
-    expect(JSON.stringify(daOs[0])).toContain(mensagem);
+    // Só QUAL item: nada de destinatário, gatilho, modelo, corpo ou HTML.
+    expect(emails).toEqual([{ ticketId: COMP_A, outboxKey }]);
+    expect((await itemDaFila(COMP_A, String(outboxKey))).exists).toBe(true);
+  });
+
+  test('solicitante com a entrega imediata caída: o aviso diz que o sistema tenta de novo, não "reenvie"', async ({ page }) => {
+    const emails = await gravarEmails(page);
+    // Registrada depois do `gravarEmails`, esta rota ganha no `route=send`: o pedido é
+    // contado aqui e abortado (o `emails` de cima fica vazio).
+    const pedidos: Array<Record<string, unknown>> = [];
+    await page.route(
+      url => url.pathname === '/api/mail' && url.searchParams.get('route') === 'send',
+      route => {
+        pedidos.push(JSON.parse(route.request().postData() || '{}'));
+        return route.abort('failed');
+      }
+    );
+    await entrarPeloLink(page, `/?view=gestao&os=${COMP_A}`, adminEmail);
+    const painel = painelDe(page, COMP_A);
+    await expect(painel.getByText(`E2E Gestão: compositor ${COMP_A}`)).toBeVisible({ timeout: 20000 });
+
+    await escolherModo(page, COMP_A, 'Solicitante');
+    const mensagem = `resposta com entrega caída ${Date.now()}`;
+    await campoDoCompositor(page, COMP_A).fill(mensagem);
+    const email = emailDaAcao(page);
+    await painel.getByRole('button', { name: 'Enviar e-mail' }).click();
+    const outboxKey = (await email)?.outboxKey;
+    expect(outboxKey, 'a ação escrever devolve o item da fila').toBeTruthy();
+
+    await expect(painel.getByText('Mensagem registrada. O e-mail não saiu agora; o sistema tenta de novo sozinho.')).toBeVisible({ timeout: 15000 });
+    await expect(painel.getByText(/reenvi/i)).toHaveCount(0);
+    // A mensagem está gravada, o texto saiu do compositor e o item continua na fila.
+    await expect(campoDoCompositor(page, COMP_A)).toHaveValue('');
+    expect((await entradasDe(COMP_A, mensagem)).embutidas).toHaveLength(1);
+    expect(pedidos).toEqual([{ ticketId: COMP_A, outboxKey }]);
+    expect(emails).toEqual([]);
+    expect((await itemDaFila(COMP_A, String(outboxKey))).exists).toBe(true);
+  });
+
+  test('limite de respostas (429): a mensagem diz o que é, o texto fica e nenhum e-mail é pedido', async ({ page }) => {
+    const emails = await gravarEmails(page);
+    await page.route(
+      url => ehAcao(url),
+      route =>
+        route.request().method() === 'POST'
+          ? route.fulfill({
+              status: 429,
+              contentType: 'application/json',
+              body: '{"ok":false,"codigo":"limite-de-respostas","error":"limite"}',
+            })
+          : route.continue()
+    );
+    await entrarPeloLink(page, `/?view=gestao&os=${COMP_A}`, adminEmail);
+    const painel = painelDe(page, COMP_A);
+    await expect(painel.getByText(`E2E Gestão: compositor ${COMP_A}`)).toBeVisible({ timeout: 20000 });
+
+    await escolherModo(page, COMP_A, 'Solicitante');
+    const mensagem = `resposta acima do limite ${Date.now()}`;
+    await campoDoCompositor(page, COMP_A).fill(mensagem);
+    await painel.getByRole('button', { name: 'Enviar e-mail' }).click();
+
+    await expect(painel.getByRole('alert')).toContainText('Limite de respostas por e-mail atingido. Aguarde alguns minutos.');
+    await expect(painel.getByRole('alert')).toContainText('Seu texto foi mantido.');
+    await expect(campoDoCompositor(page, COMP_A)).toHaveValue(mensagem);
+    await expect(painel.getByRole('button', { name: 'Enviar e-mail' })).toBeEnabled();
+    expect(emails).toEqual([]);
   });
 
   test('erro no envio: a mensagem aparece, o texto fica e nada é gravado', async ({ page }) => {
@@ -772,8 +863,9 @@ test.describe('Gestão (nova): o compositor do painel', () => {
 
     liberar();
     await expect.poll(() => emails.length, { timeout: 15000 }).toBe(1);
-    expect(emails[0]).toMatchObject({ ticketId: COMP_A, toEmail: 'solicitante@test.local' });
-    expect(JSON.stringify(emails[0])).toContain(mensagem);
+    // F2.2b-1: o destinatário é do servidor; a tela só diz de qual OS é o item.
+    expect(Object.keys(emails[0]).sort()).toEqual(['outboxKey', 'ticketId']);
+    expect(emails[0].ticketId).toBe(COMP_A);
     expect(JSON.stringify(emails[0])).not.toContain('outro.solicitante@test.local');
     const naA = await entradasDe(COMP_A, mensagem);
     expect(naA.embutidas).toHaveLength(1);

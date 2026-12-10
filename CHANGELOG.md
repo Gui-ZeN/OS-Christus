@@ -3,6 +3,42 @@
 Registro consolidado das mudanças. O histórico granular (com o "porquê") está
 nas mensagens de commit; este arquivo agrupa por tema para leitura rápida.
 
+## 2026-12-10 (E-mail F2.2b-1: a resposta ao solicitante sai pelo servidor)
+
+- **O e-mail da resposta nasce no servidor.** A ação `escrever` (modo `solicitante`) grava a
+  resposta e, NA MESMA TRANSAÇÃO, o item `emailOutbox/<OS>__<chave>` (tipo
+  `ticket.reply.requester`), só com referências (chave, autor do token). O despacho
+  (`api/_lib/respostaAoSolicitante.js`) relê a OS e a entrada e monta To, Cc, título, corpo e
+  anexos. A Caixa e a Conversa da Gestão só pedem a entrega pela chave; se a aba fechar, o
+  worker entrega. `notifyTicketPublicReply` (o e-mail montado no navegador) saiu.
+- **O e-mail não mudou.** `tests/integration/ouro-resposta-ao-solicitante.mjs` gravou o que o
+  fluxo antigo mandava e o novo produz o mesmo. Única diferença deliberada: resposta só com
+  anexo leva o texto gravado ("Mensagem enviada com anexo." + a lista).
+- **Limite de 20 respostas ao solicitante por pessoa em 10 min** (decisão do dono): 429
+  `limite-de-respostas`, nada gravado, a tela mantém o texto.
+- **Anexo vai pelo papel de quem ESCREVEU**, não de quem entrega (cron incluído).
+- **Reabrir e-mail financeiro que esgotou as tentativas: só o Admin.**
+- **Cópias da OS inválidas são recusadas** no PATCH (400 `copias-invalidas`: até 10, um
+  endereço limpo por item), não mais "consertadas". A Caixa diz o motivo antes de tentar.
+- **Aba velha:** o pedido livre da resposta que já está na fila não manda nada (`pelo-servidor`).
+  Todo envio livre de quem está logado deixa `email.send.legado` na auditoria (sem o texto):
+  é o que mede quando a F2.2b-3 pode fechar o modo livre. ⚠️ O `trigger` da trilha é o que
+  o pedido DECLARA: para separar aba velha de abuso, cruzar `uid`, data e `emailLogs`.
+- **Defeito antigo curado:** mensagem do solicitante pela página de acompanhamento não abria
+  "revisar mensagem" (não carimbava `lastInboundAt`).
+- **Carimbo de saída** da resposta entregue atrasada é a hora em que foi escrita, e nunca
+  anda para trás.
+- **Decisão do dono:** arquivo da pasta interna numa resposta ao solicitante continua aceito.
+- **Ainda aberto:** o `route=send` livre continua aceitando Gestor/Admin (o C13 só fecha na
+  F2.2b-3). Pendente antes de chamar de publicado: conferir no preview a entrega imediata.
+- `seguranca`: LIBERA COM RESSALVAS (relay aberto até a F2.2b-3; 403 em vez de 404 na entrega
+  fora do escopo, antigo; risco da pasta interna anotado). `auditor`: REPROVADO na 1ª rodada
+  (fila suja entre testes, carimbo sem teste, 11+ cópias culpando a conexão) e APROVADO COM
+  RESSALVAS depois das correções (22 de 23 mutantes pegos; o vivo é equivalente). Verificado:
+  integração script a script 47/48 (o 48º é a queda do libuv na saída de
+  `envio-publico-de-criacao`, anterior a esta etapa), vitest 2015, build, E2E 60/60 com o spec
+  novo `resposta-ao-solicitante.e2e.spec.ts` (fluxo sem stub do envio).
+
 ## 2026-12-09 (E-mail F2.2b-2: a nova OS manda os seus e-mails pela fila)
 
 - **Decisão do dono: tudo num deploy só.** A contenção do relay (`ad66a18`, branch

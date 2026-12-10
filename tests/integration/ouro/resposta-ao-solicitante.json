@@ -1,0 +1,325 @@
+{
+  "comConversaEAnexo": {
+    "conversa": {
+      "ccEmail": "caixa-fixa@christus.com.br",
+      "gmailThreadId": "gthread-raiz",
+      "lastDirection": "outbound",
+      "lastMessageId": "<os-<OS>-<id>@christus.com.br>",
+      "lastOutboundAt": "<instante>",
+      "participants": [
+        "maria@cliente.example",
+        "caixa-fixa@christus.com.br"
+      ],
+      "references": [
+        "<raiz-<OS>@cliente.example>",
+        "<os-<OS>-<id>@christus.com.br>"
+      ],
+      "rootMessageId": "<raiz-<OS>@cliente.example>",
+      "subject": "Re: <OS> - PQL3 - Infiltração no teto da sala 12",
+      "threadScope": "requester",
+      "ticketId": "<OS>",
+      "toEmail": "maria@cliente.example",
+      "updatedAt": "<instante>"
+    },
+    "emails": [
+      {
+        "cabecalhos": {
+          "Cc": "caixa-fixa@christus.com.br",
+          "Content-Type": "multipart/mixed; boundary=\"oschristus_mixed_<b>\"",
+          "From": "Serv3 <os@christus.com.br>",
+          "In-Reply-To": "<raiz-<OS>@cliente.example>",
+          "MIME-Version": "1.0",
+          "Message-Id": "<os-<OS>-<id>@christus.com.br>",
+          "References": "<raiz-<OS>@cliente.example>",
+          "Subject": "[B]Re: <OS> - PQL3 - Infiltração no teto da sala 12",
+          "To": "maria@cliente.example",
+          "X-OS-Ticket-ID": "<OS>",
+          "X-OS-Tracking-Token": "trk_ouro_resposta_conversa"
+        },
+        "corpo": "--oschristus_mixed_<b>\r\nContent-Type: multipart/alternative; boundary=\"oschristus_alt_<b>\"\r\n\r\n--oschristus_alt_<b>\r\nContent-Type: text/plain; charset=\"UTF-8\"\r\n\r\nVisita técnica marcada para quinta, às 9h.\nSegue o laudo.\n\nAnexos enviados:\n- laudo-tecnico.pdf\r\n\r\n--oschristus_alt_<b>\r\nContent-Type: text/html; charset=\"UTF-8\"\r\n\r\n\n<!doctype html>\n<html lang=\"pt-BR\">\n  <body style=\"margin:0;padding:20px 16px;background:#ffffff;color:#1f2328;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;\">\n    <div style=\"max-width:560px;\">\n      <div style=\"font-size:11px;letter-spacing:1.2px;text-transform:uppercase;color:#5a626b;\">Comunicação</div>\n      <div style=\"margin:6px 0 0;font-size:18px;font-weight:600;line-height:1.35;\">Gestor E2E enviou uma nova mensagem</div>\n      <div style=\"margin:3px 0 0;font-size:13px;color:#5a626b;\"><OS> · Em andamento</div>\n      <div style=\"margin:18px 0 0;\"><p style=\"margin:0 0 12px;color:#32383f;font-size:15px;line-height:1.6;\">Visita técnica marcada para quinta, às 9h.<br/>Segue o laudo.</p><p style=\"margin:0 0 12px;color:#32383f;font-size:15px;line-height:1.6;\">Anexos enviados:<br/>- laudo-tecnico.pdf</p></div>\n      <div style=\"margin:24px 0 0;padding:10px 0 0;border-top:1px solid #e6e8eb;font-size:12px;color:#5a626b;\">Serv3</div>\n    </div>\n  </body>\n</html>\r\n\r\n--oschristus_alt_<b>--\r\n\r\n--oschristus_mixed_<b>\r\nContent-Type: application/pdf; name=\"laudo-tecnico.pdf\"\r\nContent-Transfer-Encoding: base64\r\nContent-Disposition: attachment; filename=\"laudo-tecnico.pdf\"; filename*=UTF-8''laudo-tecnico.pdf\r\nContent-Description: laudo-tecnico.pdf\r\n\r\nJVBERi0xLjQKMSAwIG9iajw8Pj5lbmRvYmoKdHJhaWxlcjw8Pj4KJSVFT0Y=\r\n\r\n--oschristus_mixed_<b>--",
+        "threadId": "gthread-raiz"
+      }
+    ],
+    "eventos": [
+      {
+        "ccEmail": "caixa-fixa@christus.com.br",
+        "createdAt": "<instante>",
+        "messageId": "<os-<OS>-<id>@christus.com.br>",
+        "provider": "gmail",
+        "status": "success",
+        "subject": "Re: <OS> - PQL3 - Infiltração no teto da sala 12",
+        "ticketId": "<OS>",
+        "toEmail": "maria@cliente.example",
+        "ttlAt": "<instante>",
+        "type": "outbound"
+      }
+    ],
+    "historico": [
+      {
+        "acao": {
+          "chave": "nota-<uuid>",
+          "impressao": "900e1f7dcea16baed3b6f871863ce3ae",
+          "tipo": "escrever"
+        },
+        "attachments": [
+          {
+            "category": "attachment",
+            "contentType": "application/pdf",
+            "id": "<uuid>",
+            "name": "laudo-tecnico.pdf",
+            "path": "attachments/tickets/messages/<OS>/public/laudo-tecnico.pdf",
+            "size": 44,
+            "uploadedAt": "<instante>",
+            "url": ""
+          }
+        ],
+        "channel": "public",
+        "id": "nota-<uuid>",
+        "sender": "Gestor E2E (Gestor)",
+        "text": "Visita técnica marcada para quinta, às 9h.\nSegue o laudo.",
+        "ticketId": "<OS>",
+        "time": "<instante>",
+        "type": "tech",
+        "updatedAt": "<instante>",
+        "visibility": "public"
+      }
+    ],
+    "mensagensDaConversa": [
+      {
+        "attachments": [
+          {
+            "contentType": "application/pdf",
+            "name": "laudo-tecnico.pdf",
+            "size": 44
+          }
+        ],
+        "ccEmail": "caixa-fixa@christus.com.br",
+        "createdAt": "<instante>",
+        "direction": "outbound",
+        "headers": {
+          "In-Reply-To": "<raiz-<OS>@cliente.example>",
+          "References": "<raiz-<OS>@cliente.example>",
+          "X-OS-Ticket-ID": "<OS>",
+          "X-OS-Tracking-Token": "trk_ouro_resposta_conversa"
+        },
+        "html": "\n<!doctype html>\n<html lang=\"pt-BR\">\n  <body style=\"margin:0;padding:20px 16px;background:#ffffff;color:#1f2328;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;\">\n    <div style=\"max-width:560px;\">\n      <div style=\"font-size:11px;letter-spacing:1.2px;text-transform:uppercase;color:#5a626b;\">Comunicação</div>\n      <div style=\"margin:6px 0 0;font-size:18px;font-weight:600;line-height:1.35;\">Gestor E2E enviou uma nova mensagem</div>\n      <div style=\"margin:3px 0 0;font-size:13px;color:#5a626b;\"><OS> · Em andamento</div>\n      <div style=\"margin:18px 0 0;\"><p style=\"margin:0 0 12px;color:#32383f;font-size:15px;line-height:1.6;\">Visita técnica marcada para quinta, às 9h.<br/>Segue o laudo.</p><p style=\"margin:0 0 12px;color:#32383f;font-size:15px;line-height:1.6;\">Anexos enviados:<br/>- laudo-tecnico.pdf</p></div>\n      <div style=\"margin:24px 0 0;padding:10px 0 0;border-top:1px solid #e6e8eb;font-size:12px;color:#5a626b;\">Serv3</div>\n    </div>\n  </body>\n</html>",
+        "inReplyTo": "<raiz-<OS>@cliente.example>",
+        "messageId": "<os-<OS>-<id>@christus.com.br>",
+        "references": [
+          "<raiz-<OS>@cliente.example>",
+          "<os-<OS>-<id>@christus.com.br>"
+        ],
+        "rootMessageId": "<raiz-<OS>@cliente.example>",
+        "subject": "Re: <OS> - PQL3 - Infiltração no teto da sala 12",
+        "templateId": null,
+        "text": "Visita técnica marcada para quinta, às 9h.\nSegue o laudo.\n\nAnexos enviados:\n- laudo-tecnico.pdf",
+        "toEmail": "maria@cliente.example",
+        "trigger": "EMAIL-NOVA-MENSAGEM"
+      }
+    ],
+    "os": {
+      "attachments": [
+        {
+          "category": "attachment",
+          "contentType": "application/pdf",
+          "id": "<uuid>",
+          "name": "laudo-tecnico.pdf",
+          "path": "attachments/tickets/messages/<OS>/public/laudo-tecnico.pdf",
+          "size": 44,
+          "uploadedAt": "<instante>",
+          "url": ""
+        }
+      ],
+      "createdAt": "<instante>",
+      "guarantee": {
+        "endAt": "<instante>",
+        "months": 6,
+        "startAt": "<instante>"
+      },
+      "history": [
+        {
+          "acao": {
+            "chave": "nota-<uuid>",
+            "impressao": "900e1f7dcea16baed3b6f871863ce3ae",
+            "tipo": "escrever"
+          },
+          "attachments": [
+            {
+              "category": "attachment",
+              "contentType": "application/pdf",
+              "id": "<uuid>",
+              "name": "laudo-tecnico.pdf",
+              "path": "attachments/tickets/messages/<OS>/public/laudo-tecnico.pdf",
+              "size": 44,
+              "uploadedAt": "<instante>",
+              "url": ""
+            }
+          ],
+          "channel": "public",
+          "id": "nota-<uuid>",
+          "sender": "Gestor E2E (Gestor)",
+          "text": "Visita técnica marcada para quinta, às 9h.\nSegue o laudo.",
+          "time": "<instante>",
+          "type": "tech",
+          "visibility": "public"
+        }
+      ],
+      "lastOutboundAt": "<instante>",
+      "location": "Sala 12",
+      "macroServiceName": "Hidráulica",
+      "region": "universidade",
+      "regionId": "universidade",
+      "requester": "Maria Solicitante",
+      "requesterCcEmails": [],
+      "requesterEmail": "maria@cliente.example",
+      "sector": "Bloco B",
+      "sede": "PQL3",
+      "serviceCatalogName": "Vazamento",
+      "siteId": "pql3",
+      "stageEnteredAt": "<instante>",
+      "status": "Em andamento",
+      "subject": "Infiltração no teto da sala 12",
+      "time": "<instante>",
+      "trackingToken": "trk_ouro_resposta_conversa",
+      "updatedAt": "<instante>"
+    }
+  },
+  "comCopiasSemGarantia": {
+    "conversa": {
+      "ccEmail": "chefe@cliente.example, colega@cliente.example, caixa-fixa@christus.com.br",
+      "gmailThreadId": "gthread-nova",
+      "lastDirection": "outbound",
+      "lastMessageId": "<os-<OS>-<id>@christus.com.br>",
+      "lastOutboundAt": "<instante>",
+      "participants": [
+        "maria@cliente.example",
+        "chefe@cliente.example",
+        "colega@cliente.example",
+        "caixa-fixa@christus.com.br"
+      ],
+      "references": [
+        "<os-<OS>-<id>@christus.com.br>"
+      ],
+      "rootMessageId": "<os-<OS>-<id>@christus.com.br>",
+      "subject": "<OS> - PQL3 - Porta emperrada no bloco C",
+      "threadScope": "requester",
+      "ticketId": "<OS>",
+      "toEmail": "maria@cliente.example",
+      "updatedAt": "<instante>"
+    },
+    "emails": [
+      {
+        "cabecalhos": {
+          "Cc": "chefe@cliente.example, colega@cliente.example, caixa-fixa@christus.com.br",
+          "Content-Type": "multipart/alternative; boundary=\"oschristus_alt_<b>\"",
+          "From": "Serv3 <os@christus.com.br>",
+          "MIME-Version": "1.0",
+          "Message-Id": "<os-<OS>-<id>@christus.com.br>",
+          "Subject": "<OS> - PQL3 - Porta emperrada no bloco C",
+          "To": "maria@cliente.example",
+          "X-OS-Ticket-ID": "<OS>",
+          "X-OS-Tracking-Token": "trk_ouro_resposta_copias"
+        },
+        "corpo": "--oschristus_alt_<b>\r\nContent-Type: text/plain; charset=\"UTF-8\"\r\n\r\nRecebemos o pedido. A equipe passa aí amanhã.\r\n\r\n--oschristus_alt_<b>\r\nContent-Type: text/html; charset=\"UTF-8\"\r\n\r\n\n<!doctype html>\n<html lang=\"pt-BR\">\n  <body style=\"margin:0;padding:20px 16px;background:#ffffff;color:#1f2328;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;\">\n    <div style=\"max-width:560px;\">\n      <div style=\"font-size:11px;letter-spacing:1.2px;text-transform:uppercase;color:#5a626b;\">Comunicação</div>\n      <div style=\"margin:6px 0 0;font-size:18px;font-weight:600;line-height:1.35;\">Gestor E2E enviou uma nova mensagem</div>\n      <div style=\"margin:3px 0 0;font-size:13px;color:#5a626b;\"><OS> · Em andamento</div>\n      <div style=\"margin:18px 0 0;\"><p style=\"margin:0 0 12px;color:#32383f;font-size:15px;line-height:1.6;\">Recebemos o pedido. A equipe passa aí amanhã.</p></div>\n      <div style=\"margin:24px 0 0;padding:10px 0 0;border-top:1px solid #e6e8eb;font-size:12px;color:#5a626b;\">Serv3</div>\n    </div>\n  </body>\n</html>\r\n\r\n--oschristus_alt_<b>--",
+        "threadId": null
+      }
+    ],
+    "eventos": [
+      {
+        "ccEmail": "chefe@cliente.example, colega@cliente.example, caixa-fixa@christus.com.br",
+        "createdAt": "<instante>",
+        "messageId": "<os-<OS>-<id>@christus.com.br>",
+        "provider": "gmail",
+        "status": "success",
+        "subject": "<OS> - PQL3 - Porta emperrada no bloco C",
+        "ticketId": "<OS>",
+        "toEmail": "maria@cliente.example",
+        "ttlAt": "<instante>",
+        "type": "outbound"
+      }
+    ],
+    "historico": [
+      {
+        "acao": {
+          "chave": "nota-<uuid>",
+          "impressao": "754f3124700370bbe423f087057c4ee2",
+          "tipo": "escrever"
+        },
+        "channel": "public",
+        "id": "nota-<uuid>",
+        "sender": "Gestor E2E (Gestor)",
+        "text": "Recebemos o pedido. A equipe passa aí amanhã.",
+        "ticketId": "<OS>",
+        "time": "<instante>",
+        "type": "tech",
+        "updatedAt": "<instante>",
+        "visibility": "public"
+      }
+    ],
+    "mensagensDaConversa": [
+      {
+        "attachments": [],
+        "ccEmail": "chefe@cliente.example, colega@cliente.example, caixa-fixa@christus.com.br",
+        "createdAt": "<instante>",
+        "direction": "outbound",
+        "headers": {
+          "X-OS-Ticket-ID": "<OS>",
+          "X-OS-Tracking-Token": "trk_ouro_resposta_copias"
+        },
+        "html": "\n<!doctype html>\n<html lang=\"pt-BR\">\n  <body style=\"margin:0;padding:20px 16px;background:#ffffff;color:#1f2328;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;\">\n    <div style=\"max-width:560px;\">\n      <div style=\"font-size:11px;letter-spacing:1.2px;text-transform:uppercase;color:#5a626b;\">Comunicação</div>\n      <div style=\"margin:6px 0 0;font-size:18px;font-weight:600;line-height:1.35;\">Gestor E2E enviou uma nova mensagem</div>\n      <div style=\"margin:3px 0 0;font-size:13px;color:#5a626b;\"><OS> · Em andamento</div>\n      <div style=\"margin:18px 0 0;\"><p style=\"margin:0 0 12px;color:#32383f;font-size:15px;line-height:1.6;\">Recebemos o pedido. A equipe passa aí amanhã.</p></div>\n      <div style=\"margin:24px 0 0;padding:10px 0 0;border-top:1px solid #e6e8eb;font-size:12px;color:#5a626b;\">Serv3</div>\n    </div>\n  </body>\n</html>",
+        "inReplyTo": null,
+        "messageId": "<os-<OS>-<id>@christus.com.br>",
+        "references": [
+          "<os-<OS>-<id>@christus.com.br>"
+        ],
+        "rootMessageId": "<os-<OS>-<id>@christus.com.br>",
+        "subject": "<OS> - PQL3 - Porta emperrada no bloco C",
+        "templateId": null,
+        "text": "Recebemos o pedido. A equipe passa aí amanhã.",
+        "toEmail": "maria@cliente.example",
+        "trigger": "EMAIL-NOVA-MENSAGEM"
+      }
+    ],
+    "os": {
+      "attachments": [],
+      "createdAt": "<instante>",
+      "history": [
+        {
+          "acao": {
+            "chave": "nota-<uuid>",
+            "impressao": "754f3124700370bbe423f087057c4ee2",
+            "tipo": "escrever"
+          },
+          "channel": "public",
+          "id": "nota-<uuid>",
+          "sender": "Gestor E2E (Gestor)",
+          "text": "Recebemos o pedido. A equipe passa aí amanhã.",
+          "time": "<instante>",
+          "type": "tech",
+          "visibility": "public"
+        }
+      ],
+      "lastOutboundAt": "<instante>",
+      "location": "Sala 12",
+      "macroServiceName": "Hidráulica",
+      "region": "universidade",
+      "regionId": "universidade",
+      "requester": "Maria Solicitante",
+      "requesterCcEmails": [
+        "chefe@cliente.example",
+        "colega@cliente.example"
+      ],
+      "requesterEmail": "maria@cliente.example",
+      "sector": "Bloco B",
+      "sede": "PQL3",
+      "serviceCatalogName": "Vazamento",
+      "siteId": "pql3",
+      "stageEnteredAt": "<instante>",
+      "status": "Em andamento",
+      "subject": "Porta emperrada no bloco C",
+      "time": "<instante>",
+      "trackingToken": "trk_ouro_resposta_copias",
+      "updatedAt": "<instante>"
+    }
+  }
+}

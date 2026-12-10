@@ -8,6 +8,7 @@ import {
   criarGuardaDeRascunhos,
   depoisDeGravar,
   destinatariosDe,
+  entregarOEmail,
   modosPara,
   modoValido,
   montarEscrita,
@@ -120,10 +121,32 @@ describe('destinatários e aviso do e-mail', () => {
     expect(destinatariosDe(null)).toEqual([]);
   });
 
-  it('o e-mail que não saiu é dito, com a mensagem já gravada', () => {
-    expect(avisoDoEmail('sent')).toBe('Mensagem registrada e enviada.');
-    expect(avisoDoEmail('failed')).toMatch(/registrada na OS, mas o e-mail NÃO saiu/);
-    expect(avisoDoEmail('no-recipient')).toMatch(/não tem e-mail de solicitante — nada foi enviado/);
+  it('o e-mail que não saiu é dito, com a mensagem já gravada, e sem mandar reenviar', () => {
+    expect(avisoDoEmail('enviado')).toBe('Mensagem registrada e enviada.');
+    expect(avisoDoEmail('na-fila')).toBe('Mensagem registrada. O e-mail não saiu agora; o sistema tenta de novo sozinho.');
+    expect(avisoDoEmail('sem-destinatario')).toMatch(/não tem e-mail de solicitante — nada foi enviado/);
+    expect(avisoDoEmail('sem-retorno')).toBe('Mensagem registrada na OS.');
+    // ⚠️ Com a fila, reenviar grava outra resposta e manda o e-mail duas vezes (F2.2b-1).
+    for (const envio of ['enviado', 'na-fila', 'sem-destinatario', 'sem-retorno'] as const) {
+      expect(avisoDoEmail(envio)).not.toMatch(/reenvi/i);
+    }
+  });
+});
+
+describe('entregarOEmail (F2.2b-1)', () => {
+  it('com o item da fila, pede a entrega dele e devolve o que a entrega disse', async () => {
+    const entregar = vi.fn(async () => 'na-fila' as const);
+    await expect(entregarOEmail('OS-1', { outboxKey: 'nota-abc' }, entregar)).resolves.toBe('na-fila');
+    expect(entregar).toHaveBeenCalledWith('OS-1', 'nota-abc');
+    entregar.mockResolvedValueOnce('enviado' as never);
+    await expect(entregarOEmail('OS-1', { outboxKey: 'nota-abc' }, entregar)).resolves.toBe('enviado');
+  });
+
+  it('sem solicitante ou sem item, não pede entrega nenhuma', async () => {
+    const entregar = vi.fn(async () => 'enviado' as const);
+    await expect(entregarOEmail('OS-1', { semDestinatario: true }, entregar)).resolves.toBe('sem-destinatario');
+    await expect(entregarOEmail('OS-1', undefined, entregar)).resolves.toBe('sem-retorno');
+    expect(entregar).not.toHaveBeenCalled();
   });
 });
 
