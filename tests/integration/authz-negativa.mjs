@@ -279,6 +279,34 @@ async function main() {
     textoDoAdmin.slice(0, 200)
   );
 
+  // 4) EXCLUIR OS É SÓ DO ADMIN (F3.2, 11/12/2026, achado do `seguranca`). A Gestão nova
+  // esconde "Excluir OS" de quem não é Admin, mas esconder é conforto: quem nega é o
+  // `requireAdminUser` do DELETE. Sem este caso, trocar a guarda por outra mais larga
+  // não deixava nada vermelho.
+  const OS_A_EXCLUIR = 'OS-99701';
+  const osRef = db.collection('tickets').doc(OS_A_EXCLUIR);
+  await osRef.set({ id: OS_A_EXCLUIR, subject: 'Authz: excluir', status: 'Nova OS', sede: 'PQL3', history: [] });
+  const excluir = async token => {
+    const res = await fetch(`${API}/api/tickets`, {
+      method: 'DELETE',
+      headers: { 'Content-Type': 'application/json', authorization: `Bearer ${token}` },
+      body: JSON.stringify({ id: OS_A_EXCLUIR }),
+    });
+    return res.status;
+  };
+  for (const [papel, email] of [['Gestor', 'gestor.e2e@test.local'], ['Usuario', 'usuario.pe@test.local']]) {
+    const status = await excluir(await signIn(email));
+    check(`${papel} NAO exclui OS`, status === 403, `HTTP ${status}`);
+    check(`depois da recusa ao ${papel}, a OS continua existindo`, (await osRef.get()).exists);
+  }
+  // Controle: a mesma chamada, com o Admin, exclui — a recusa acima é do papel, não da rota.
+  const statusDoAdmin = await excluir(await signIn('admin@test.local'));
+  check(
+    'controle: o Admin exclui a mesma OS',
+    statusDoAdmin === 200 && !(await osRef.get()).exists,
+    `HTTP ${statusDoAdmin}`
+  );
+
   const falhas = results.filter(item => !item.pass).length;
   console.log(`\n=== ${results.length - falhas}/${results.length} OK ===`);
   process.exit(falhas > 0 ? 1 : 0);

@@ -15,6 +15,7 @@ import {
   mudarRascunho,
   rascunhoDe,
   retornoDe,
+  semRascunhoDe,
   type EstadoDosRascunhos,
 } from '../../src/hooks/compositorDaOs';
 import type { TicketAttachment } from '../../src/types';
@@ -168,5 +169,25 @@ describe('criarGuardaDeRascunhos', () => {
     const b = criarGuardaDeRascunhos();
     a.mudar(e => mudarRascunho(e, 'OS-1', { texto: 'só em a' }));
     expect(rascunhoDe(b.ler(), 'OS-1').texto).toBe('');
+  });
+});
+
+describe('semRascunhoDe (OS excluída)', () => {
+  it('tira o rascunho e o retorno só da OS excluída', () => {
+    let e = mudarRascunho(vazio(), 'OS-1', { texto: 'da excluída', modo: 'solicitante' });
+    e = comRetorno(e, 'OS-1', { erro: 'falhou' });
+    e = mudarRascunho(e, 'OS-2', { texto: 'da outra' });
+    e = comRetorno(e, 'OS-2', { aviso: 'ok' });
+    const depois = semRascunhoDe(e, 'OS-1');
+    expect(Object.keys(depois.rascunhos)).toEqual(['OS-2']);
+    expect(Object.keys(depois.retornos)).toEqual(['OS-2']);
+    expect(rascunhoDe(depois, 'OS-1').texto).toBe('');
+    expect(rascunhoDe(depois, 'OS-2').texto).toBe('da outra');
+    expect(retornoDe(depois, 'OS-2').aviso).toBe('ok');
+  });
+
+  it('OS sem rascunho: nada muda', () => {
+    const e = mudarRascunho(vazio(), 'OS-2', { texto: 'fica' });
+    expect(semRascunhoDe(e, 'OS-9')).toEqual(e);
   });
 });

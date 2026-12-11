@@ -4,6 +4,7 @@ import {
   AbrirForaIcon,
   AguaIcon,
   AlertaCirculoIcon,
+  AnexoIcon,
   AtualizarIcon,
   CarregandoIcon,
   CopiarIcon,
@@ -24,6 +25,7 @@ import { fetchDirectory, type DirectoryVendor } from '../../services/directoryAp
 import type { GuardaDeRascunhos } from '../../hooks/compositorDaOs';
 import type { Ticket } from '../../types';
 import { activeSuspension, resolvedAttentionOf } from '../../utils/agenda';
+import { anexosDaOs } from '../../utils/anexosDaOs';
 import type { LinhaDeOs } from '../../utils/linhaDaOs';
 import { contarAcontecidos, lerMarcos } from '../../utils/marcos';
 import { bloqueioParaAvancar } from '../../utils/statusChangeGuard';
@@ -32,6 +34,7 @@ import { terceirosDaOs } from '../terceiros/vinculo';
 import { comoFechou } from './comoFechou';
 import { CompositorDaOs, ID_DO_TEXTO_DO_COMPOSITOR } from './CompositorDaOs';
 import { LinhaDoTempo } from './LinhaDoTempo';
+import { MenuDaOs } from './MenuDaOs';
 
 /**
  * O PAINEL DA OS NA GESTÃO NOVA (F2.1b, 12/2026).
@@ -40,8 +43,10 @@ import { LinhaDoTempo } from './LinhaDoTempo';
  * e, desde a F2.1c, escreve nela pelo compositor do rodapé (nota interna ou resposta ao
  * solicitante). Desde a F2.1d tem as ações (modal, não a gaveta do protótipo: decisão do
  * dono, 07/12); desde a F2.1e os modais são os DELA (`ModalTrocarEtapa`, `ModalAtribuir`,
- * `ModalQuandoAnda`), e a OS encerrada diz "como fechou" no lugar do "quando anda". O que
- * ainda só a Caixa faz fica atrás do "Abrir na Caixa".
+ * `ModalQuandoAnda`), e a OS encerrada diz "como fechou" no lugar do "quando anda". Desde
+ * a F3.2 herda da Caixa os anexos da OS ("Anexos (N)", ao fim da linha de sede e local),
+ * o "Ver como o solicitante vê" e o "Excluir OS" (só Admin), esses dois no "⋯" do
+ * cabeçalho (`MenuDaOs`). O que ainda só a Caixa faz fica atrás do "Abrir na Caixa".
  *
  * ⚠️ OS QUE SUMIU DA LISTA NÃO TEM AÇÃO: foi apagada ou deixou o território, o servidor
  * recusaria, e os modais leem a OS viva do contexto, onde ela não está mais.
@@ -449,9 +454,11 @@ export interface PainelDaOsProps {
   onAcao: (acao: AcaoDoPainel) => void;
   agua: AguaDoPainel;
   assumir: AssumirDoPainel;
+  /** Admin: o "⋯" ganha o "Excluir OS". Esconder é conforto; quem nega é o servidor. */
+  podeExcluir: boolean;
 }
 
-export type AcaoDoPainel = 'etapa' | 'responsavel' | 'proxima';
+export type AcaoDoPainel = 'etapa' | 'responsavel' | 'proxima' | 'excluir';
 
 /** O seletor do "Trocar etapa" (ou do "Reabrir", na encerrada): a tecla E aperta este botão (`GestaoView`). */
 export const BOTAO_TROCAR_ETAPA = '[data-acao-da-os="etapa"]';
@@ -469,6 +476,7 @@ export function PainelDaOs({
   onAcao,
   agua,
   assumir,
+  podeExcluir,
 }: PainelDaOsProps) {
   const { ticket } = linha;
   /*
@@ -529,6 +537,22 @@ export function PainelDaOs({
   const historia = ticket.history || [];
   const requester = repairMojibake(ticket.requester || '');
   const meta = [linha.sede, linha.local, linha.classificacao || 'sem classificação', requester].filter(Boolean).join(' · ');
+  /*
+   * Os anexos da OS inteira, a mesma lista da Caixa (`anexosDaOs`). Sem anexo, o controle
+   * NÃO aparece (em vez do "Sem anexos" desligado da Caixa): a maioria das OS não tem, e um
+   * botão morto em todas elas é ruído; os anexos de cada mensagem seguem na linha do tempo.
+   */
+  const anexos = anexosDaOs(ticket);
+  const abrirAnexos = () => {
+    const [primeiro] = anexos;
+    openAttachment(`Anexos: ${repairMojibake(ticket.subject)}`, primeiro.type, {
+      url: primeiro.url,
+      ticketId: primeiro.ticketId,
+      path: primeiro.path,
+      driveFileId: primeiro.driveFileId,
+      items: anexos,
+    });
+  };
 
   return (
     <>
@@ -542,9 +566,28 @@ export function PainelDaOs({
               Abrir na Caixa
             </button>
           )}
+          {/* `key`: trocar de OS (J/K) com o menu aberto o fecha, em vez de mostrá-lo na OS seguinte.
+              Excluir não vale para a OS que sumiu (o servidor recusaria, ou ela já não existe). */}
+          <MenuDaOs
+            key={ticket.id}
+            trackingToken={ticket.trackingToken}
+            onExcluir={podeExcluir && !sumiu ? () => onAcao('excluir') : undefined}
+          />
         </CabecalhoDoPainel>
         <p className={`text-[16px] font-semibold leading-snug ${quebra}`}>{repairMojibake(ticket.subject)}</p>
-        <p className={`text-[13px] text-sv-tinta-2 ${quebra}`}>{meta}</p>
+        <p className={`text-[13px] text-sv-tinta-2 ${quebra}`}>
+          {meta}
+          {anexos.length > 0 && (
+            <>
+              {' · '}
+              <button type="button" aria-haspopup="dialog" className={`${linkBotao} gap-1 align-bottom`} onClick={abrirAnexos}>
+                <AnexoIcon size={14} className="shrink-0" />
+                {/* Um texto só: num botão flex, cada pedaço vira item, e o nome lido saía "Anexos ( 3 )". */}
+                <span className="tabular-nums">{`Anexos (${anexos.length})`}</span>
+              </button>
+            </>
+          )}
+        </p>
         <Sinais
           linha={linha}
           agua={sumiu ? undefined : agua}

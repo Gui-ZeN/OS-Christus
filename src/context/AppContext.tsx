@@ -225,6 +225,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [theme, setThemeState] = useState<AppThemeId>(getInitialTheme);
 
   const refreshCountRef = useRef(0);
+  // Quantas cargas NÃO silenciosas estão no ar (contador, não booleano: duas podem se sobrepor).
+  const cargasCompletasNoArRef = useRef(0);
+  const ultimaCargaCompletaDesdeRef = useRef(0);
   const pendingTicketUpdatesRef = useRef<
     Record<string, { ticket: Ticket; expiresAt: number; confirmedAt: number | null }>
   >({});
@@ -327,8 +330,28 @@ export function AppProvider({ children }: { children: ReactNode }) {
   };
 
   const refreshTickets = useCallback(async (options?: { silent?: boolean }) => {
-    const generation = ++refreshCountRef.current;
     const silent = options?.silent ?? false;
+    /*
+     * ⚠️ SILENCIOSO NÃO PASSA POR CIMA DE UMA CARGA COMPLETA NO AR (auditor, F3.2). A
+     * geração abaixo descarta a resposta de quem começou antes; o poll de 30 s ou o
+     * `focus` disparando no meio da completa (a que a Gestão pede depois de excluir uma
+     * OS) a jogava fora. O silencioso é DELTA e não traz exclusão: a OS apagada voltava
+     * à lista, e o `ticketsLoading` ficava preso em true (só a geração atual o desliga).
+     * A completa já traz tudo o que o delta traria: o silencioso só desiste.
+     *
+     * ⚠️ MAS SÓ POR 60 s (Chefe). O `fetch` da lista não tem prazo: uma completa pendurada
+     * numa rede morta calaria o poll para sempre, quando antes ele seguia atualizando.
+     * Passado o prazo, o silencioso volta a rodar (e a completa pendurada é descartada
+     * pela geração, como antes).
+     */
+    if (
+      silent &&
+      cargasCompletasNoArRef.current > 0 &&
+      Date.now() - ultimaCargaCompletaDesdeRef.current < 60_000
+    ) {
+      return;
+    }
+    const generation = ++refreshCountRef.current;
     if (authEnabled && !authResolved) {
       return;
     }
@@ -355,6 +378,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
     if (!silent) {
       setTicketsLoading(true);
+      cargasCompletasNoArRef.current += 1;
+      ultimaCargaCompletaDesdeRef.current = Date.now();
     }
     try {
       // Carga COMPLETA na primeira vez, sempre que o usuário abre uma tela
@@ -394,6 +419,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         setTicketsError(mensagemDeErro(error, 'Não foi possível atualizar os tickets.'));
       }
     } finally {
+      if (!silent) cargasCompletasNoArRef.current -= 1;
       if (!silent && generation === refreshCountRef.current) {
         setTicketsLoading(false);
       }

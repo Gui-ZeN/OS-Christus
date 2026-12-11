@@ -5,6 +5,8 @@ import type { Ticket } from '../types';
 
 /** O mesmo teto do servidor (F2.2a, M6). Acima dele a tela avisa e não manda — nada é cortado. */
 export const TETO_DO_TEXTO = 5000;
+/** A partir daqui o campo mostra a conta (Caixa e Gestão nova): longe do teto, nada. */
+export const AVISAR_DO_TETO_A_PARTIR_DE = Math.floor(TETO_DO_TEXTO * 0.9);
 
 export const AVISO_ESCRITA_ANTERIOR_GRAVADA =
   'Uma tentativa anterior desta mensagem já foi gravada. Confira o histórico da OS antes de enviar de novo.';

@@ -1,9 +1,9 @@
 import { useRef, type FormEvent } from 'react';
 import { AlertaCirculoIcon, AnexoIcon, CarregandoIcon, EnviarIcon, FecharIcon, OkIcon } from '../../components/icons/src';
 import { acao, acaoPrincipal, botaoIcone } from '../../components/sv/denso';
-import { AvisoDoTeto } from '../../components/ui/AvisoDoTeto';
 import type { GuardaDeRascunhos } from '../../hooks/compositorDaOs';
 import { useCompositorDaOs } from '../../hooks/useCompositorDaOs';
+import { AVISAR_DO_TETO_A_PARTIR_DE, TETO_DO_TEXTO } from '../../hooks/useEscrever';
 import { enderecoDoSolicitante } from '../../services/ticketEmail/destinatarios';
 import type { Ticket } from '../../types';
 import { repairMojibake } from '../../utils/text';
@@ -24,6 +24,22 @@ const TOM_DO_MODO = {
   interna: 'has-checked:bg-sv-amarelo has-checked:text-sv-sobre-amarelo',
   solicitante: 'has-checked:border-sv-azul has-checked:bg-sv-azul has-checked:text-sv-sobre-azul',
 } as const;
+
+/**
+ * O TETO DO TEXTO, perto dele: a mesma regra do `AvisoDoTeto` da Caixa (teto e limiar
+ * de `useEscrever`), na pele da Sinalização (F3.2). Some longe do limite; perto, conta;
+ * acima, diz o que fazer. Nunca corta: `maxLength` truncaria uma colagem em silêncio.
+ */
+function AvisoDoTeto({ tamanho }: { tamanho: number }) {
+  if (tamanho < AVISAR_DO_TETO_A_PARTIR_DE) return null;
+  const passou = tamanho > TETO_DO_TEXTO;
+  return (
+    <p className={`-mt-1 text-[12px] tabular-nums ${passou ? 'text-sv-vermelho' : 'text-sv-tinta-2'}`}>
+      {tamanho.toLocaleString('pt-BR')} de {TETO_DO_TEXTO.toLocaleString('pt-BR')} caracteres
+      {passou && <span role="alert"> — passou do limite. Encurte o texto para enviar.</span>}
+    </p>
+  );
+}
 
 /**
  * O COMPOSITOR NO RODAPÉ DO PAINEL DA OS (F2.1c, 12/2026). Desenho: o `form.compor` de
@@ -53,8 +69,7 @@ export function CompositorDaOs({ ticket, guarda }: { ticket: Ticket; guarda: Gua
       aria-label="Escrever na OS"
       onSubmit={enviar}
       // `mt-auto`: com pouca conversa, o compositor fica no pé do painel, e não no meio.
-      // O aviso do teto (componente da Caixa) pinta com `roman-*`: aqui, nas cores da Sinalização.
-      className="sticky bottom-0 z-[1] mt-auto grid gap-2 border-t-2 border-sv-regua-forte bg-sv-placa px-4 pb-3 pt-2.5 [--color-roman-danger:var(--sv-vermelho)] [--color-roman-text-sub:var(--sv-tinta-2)]"
+      className="sticky bottom-0 z-[1] mt-auto grid gap-2 border-t-2 border-sv-regua-forte bg-sv-placa px-4 pb-3 pt-2.5"
     >
       <fieldset className="flex flex-wrap items-center gap-1">
         <legend className="sr-only">Para quem</legend>
@@ -88,7 +103,7 @@ export function CompositorDaOs({ ticket, guarda }: { ticket: Ticket; guarda: Gua
           interna ? 'border-sv-regua-forte' : 'border-sv-azul'
         }`}
       />
-      <AvisoDoTeto tamanho={c.texto.trim().length} className="-mt-1" />
+      <AvisoDoTeto tamanho={c.texto.trim().length} />
 
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
         <button

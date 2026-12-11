@@ -31,7 +31,7 @@ import { useAgora } from '../../hooks/useAgora';
 import { useAlternarAgua } from '../../hooks/useAlternarAgua';
 import { useAtalhosDaLista } from '../../hooks/useAtalhosDaLista';
 import { useGravarResponsavel } from '../../hooks/useResponsavelDaOs';
-import { criarGuardaDeRascunhos } from '../../hooks/compositorDaOs';
+import { criarGuardaDeRascunhos, semRascunhoDe } from '../../hooks/compositorDaOs';
 import { gravarOsNaUrl, lerOsDaUrl } from '../../navegacao/url';
 import { fetchCatalog, type CatalogSite } from '../../services/catalogApi';
 import { baixarPdfDaLista } from '../../services/ticketsApi';
@@ -43,6 +43,7 @@ import { linhaDoPdf } from '../osboard/linhaDoPdf';
 import { ETAPAS_DA_FILA, PLACAS_DA_FILA, contarPlacas, filtrosDoPdf, recortarFila, type PlacaDaFila } from './fila';
 import { ID_DO_TEXTO_DO_COMPOSITOR } from './CompositorDaOs';
 import { ModalAtribuir } from './ModalAtribuir';
+import { ModalExcluirOs } from './ModalExcluirOs';
 import { ModalQuandoAnda } from './ModalQuandoAnda';
 import { ModalTrocarEtapa } from './ModalTrocarEtapa';
 import {
@@ -218,6 +219,8 @@ export function GestaoView() {
   const [gerandoPdf, setGerandoPdf] = useState(false);
   // O erro da água e o do PDF, sem `window.alert`: uma frase só, na faixa abaixo das placas.
   const [aviso, setAviso] = useState<string | null>(null);
+  // O que deu certo e não deixa rastro na tela (a OS excluída some): sem o vermelho do aviso.
+  const [feito, setFeito] = useState<string | null>(null);
 
   const termo = busca.trim();
   const meuEmail = currentUser?.email || '';
@@ -275,6 +278,8 @@ export function GestaoView() {
     setSelecionada(id);
     setFoco(id);
     gravarOsNaUrl(id);
+    // O "OS-x excluída." é da ação que acabou: abrir outra OS já é a próxima coisa.
+    setFeito(null);
   };
   const fechar = () => {
     const id = selecionada;
@@ -348,6 +353,32 @@ export function GestaoView() {
   };
   /** Quem abriu o modal pode ter sumido (o "Reabrir" de uma OS que reabriu): o foco cai na 1ª ação do painel. */
   const primeiraAcaoDoPainel = () => document.querySelector<HTMLElement>('[data-acao-da-os]');
+
+  /**
+   * A OS EXCLUÍDA (F3.2): o servidor já a apagou. O modal e o painel fecham, o `?os=` sai
+   * da URL, o rascunho dela sai da guarda e a lista recarrega. ⚠️ O foco vai para a
+   * primeira linha que NÃO é ela: a linha dela ainda está na tela até a lista voltar, e o
+   * foco que caísse ali iria para o `body` quando ela sumisse.
+   */
+  const excluida = (id: string) => {
+    setModal(null);
+    if (selecionada === id) {
+      setSelecionada(null);
+      gravarOsNaUrl(null);
+    }
+    if (foco === id) setFoco(null);
+    rascunhos.chaves.delete(id);
+    rascunhos.mudar(estado => semRascunhoDe(estado, id));
+    setAviso(null);
+    setFeito(`${id} excluída.`);
+    // ⚠️ CARGA COMPLETA, não a silenciosa: a silenciosa é por DELTA, que não traz exclusão,
+    // e a linha apagada ficaria na lista até a próxima reconciliação. Com a lista na tela,
+    // a completa não pisca: o "Carregando" só aparece com a lista vazia.
+    void refreshTickets();
+  };
+  const focoDepoisDeExcluir = () =>
+    document.querySelector<HTMLElement>(`table tbody tr[data-os]:not([data-os="${CSS.escape(modal?.id || '')}"]) button`) ||
+    buscaRef.current;
 
   /**
    * "Assumir" na placa "Sem responsável": a pessoa logada vira responsável, com a mesma
@@ -792,6 +823,17 @@ export function GestaoView() {
           </div>
         )}
       </div>
+      <div role="status">
+        {feito && (
+          <div className="flex items-start gap-2 border-b border-sv-regua bg-sv-placa px-[18px] py-1.5 text-[13px] text-sv-tinta">
+            <OkCirculoIcon size={14} className="mt-0.5 shrink-0 text-sv-verde" />
+            <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{feito}</span>
+            <button type="button" className={`${botaoIcone} -my-1`} aria-label="Fechar o aviso" onClick={() => setFeito(null)}>
+              <FecharIcon size={14} />
+            </button>
+          </div>
+        )}
+      </div>
 
       <div aria-live="polite">
         {termo && (
@@ -832,6 +874,7 @@ export function GestaoView() {
                 onAcao={abrirAcao}
                 agua={{ onAlternar: () => void trocarAgua(mostrada.ticket), salvando: salvandoAgua(mostrada.ticket.id) }}
                 assumir={{ onAssumir: () => void assumir(mostrada.ticket), assumindo: assumindo === mostrada.ticket.id }}
+                podeExcluir={currentUser?.role === 'Admin'}
               />
             ) : (
               <>
@@ -889,6 +932,9 @@ export function GestaoView() {
       )}
       {modal?.acao === 'proxima' && (
         <ModalQuandoAnda ticketId={modal.id} onFechar={() => setModal(null)} focoDeVolta={primeiraAcaoDoPainel} />
+      )}
+      {modal?.acao === 'excluir' && (
+        <ModalExcluirOs ticketId={modal.id} onFechar={() => setModal(null)} onExcluida={excluida} focoDeVolta={focoDepoisDeExcluir} />
       )}
     </div>
   );

@@ -46,6 +46,16 @@ export function comRetorno(estado: EstadoDosRascunhos, osId: string, retorno: Pa
 }
 
 /**
+ * A OS EXCLUÍDA (F3.2): o rascunho e o retorno dela saem da guarda. Sem isto o texto
+ * ficava na memória até o fim da sessão, preso a um id que não abre mais.
+ */
+export function semRascunhoDe(estado: EstadoDosRascunhos, osId: string): EstadoDosRascunhos {
+  const { [osId]: _rascunho, ...rascunhos } = estado.rascunhos;
+  const { [osId]: _retorno, ...retornos } = estado.retornos;
+  return { ...estado, rascunhos, retornos };
+}
+
+/**
  * Depois de gravar, limpa O QUE FOI ENVIADO, na OS de onde saiu — nunca a OS da tela.
  *
  * ⚠️ O texto só sai se continua igual ao enviado: com o envio no ar a pessoa pode ter

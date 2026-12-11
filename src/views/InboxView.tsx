@@ -1,7 +1,7 @@
 ﻿import React, { useState, useRef, useEffect, useMemo, useCallback } from 'react';
 import { CheckCircle, Loader2, FileText, List, CheckSquare, Paperclip, User, Image as ImageIcon, ChevronDown, Plus, MoreHorizontal, Lock, Bold, Italic, ExternalLink, Copy, X, RefreshCw, Trash2, ChevronUp, Maximize2, Minimize2 } from 'lucide-react';
 import { DroppedInboundQueue } from './inbox/DroppedInboundQueue';
-import { resolveAttachmentPreviewType } from '../context/AttachmentPreviewContext';
+import { anexosDaOs } from '../utils/anexosDaOs';
 import { TicketListItem } from '../components/ui/TicketListItem';
 import { PropertyField } from '../components/ui/PropertyField';
 import { StatusBadge } from '../components/ui/StatusBadge';
@@ -1542,16 +1542,8 @@ export function InboxView() {
         )
       );
   }, [canManageStatus, isSending, activeTicket, updateTicket, showToast]);
-  const ticketAttachmentItems = (activeTicket.attachments || [])
-    .filter(attachment => attachment?.path || attachment?.driveFileId || attachment?.url)
-    .map(attachment => ({
-      title: attachment.name,
-      type: resolveAttachmentPreviewType(attachment.contentType, attachment.name),
-      url: attachment.url,
-      ticketId: activeTicket.id,
-      path: attachment.path,
-      driveFileId: attachment.driveFileId,
-    }));
+  // A mesma lista que o painel da Gestão nova abre (`utils/anexosDaOs`).
+  const ticketAttachmentItems = anexosDaOs(activeTicket);
   const isMobileOverlayOpen = showMobileTicketList || showMobileContext;
   const shouldLockBodyScroll =
     isMobileOverlayOpen || showDeleteTicketModal || showCancelTicketModal || showReopenTicketModal;

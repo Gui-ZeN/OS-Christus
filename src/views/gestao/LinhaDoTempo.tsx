@@ -5,8 +5,8 @@ import type { useAttachmentPreview } from '../../context/AttachmentPreviewContex
 import type { HistoryItem } from '../../types';
 import { formatDateTimeSafe } from '../../utils/date';
 import { autorDoRegistro, cleanForwardedMessageText } from '../../utils/text';
-import { MessageBody } from '../inbox/MessageBody';
 import { lerEntrada } from '../inbox/TicketHistory';
+import { CorpoDaMensagem } from './CorpoDaMensagem';
 
 /**
  * A LINHA DO TEMPO DA OS NA GESTÃO NOVA (F2.1c, 12/2026), na Sinalização de Obra.
@@ -16,17 +16,14 @@ import { lerEntrada } from '../inbox/TicketHistory';
  * conversa da Gestão antiga continuam no `TicketHistory`, com a cara delas.
  *
  * ⚠️ SÓ A PELE É NOVA. O que a entrada é (nota interna, avaliação, anexos e a ordem
- * deles) vem do `lerEntrada` do `TicketHistory`, e o corpo é o mesmo `MessageBody`:
- * uma regra de visibilidade ou de anexo copiada aqui divergiria na primeira correção.
- *
- * O `MessageBody` pinta com as cores `roman-*`; a lista as troca pelas da Sinalização
- * (variáveis CSS no `ol`), em vez de ganhar uma segunda versão do corpo do e-mail.
+ * deles) vem do `lerEntrada` do `TicketHistory`, e o corte da conversa citada é o
+ * `splitMessageQuote` que o `MessageBody` da Caixa também usa: uma regra de visibilidade
+ * ou de anexo copiada aqui divergiria na primeira correção. Desde a F3.2 o corpo tem pele
+ * própria (`CorpoDaMensagem`), sem as variáveis `roman-*` trocadas por cima.
  */
 
 type AbrirAnexo = ReturnType<typeof useAttachmentPreview>['openAttachment'];
 
-const CORES_DO_CORPO =
-  '[--color-roman-text-main:var(--sv-tinta)] [--color-roman-text-sub:var(--sv-tinta-2)] [--color-roman-bg:var(--sv-chao)] [--color-roman-border:var(--sv-tinta-3)] [--color-roman-border-control:var(--sv-tinta-3)] [--color-roman-border-light:var(--sv-regua)]';
 const quem = 'flex flex-wrap items-center gap-x-1.5 text-[12px] font-semibold text-sv-tinta-2';
 
 interface LinhaDoTempoProps {
@@ -84,7 +81,7 @@ function Entrada({ item, ticketId, onAbrirAnexo }: { item: HistoryItem; ticketId
         · {data}
       </p>
       <div className="mt-0.5 max-w-[62ch] text-[14px] text-sv-tinta">
-        {avaliacao ? <div className="whitespace-pre-line">{item.text}</div> : <MessageBody text={item.text || ''} />}
+        {avaliacao ? <div className="whitespace-pre-line">{item.text}</div> : <CorpoDaMensagem texto={item.text || ''} />}
       </div>
       {anexos.length > 0 && (
         <div className="mt-1 flex flex-wrap gap-1">
@@ -127,7 +124,7 @@ function LinhaDoTempoComponent({
   // A mais antiga em cima, como na Caixa: a conversa termina junto do compositor.
   const emOrdem = history.map((item, i) => ({ item, i })).sort((a, b) => a.item.time.getTime() - b.item.time.getTime());
   return (
-    <div className={`grid gap-3.5 ${CORES_DO_CORPO}`}>
+    <div className="grid gap-3.5">
       {temAnteriores && (
         <button
           type="button"

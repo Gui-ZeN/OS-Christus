@@ -1,10 +1,8 @@
 import { useEffect, useState, type RefObject } from 'react';
-import { TETO_DO_TEXTO } from '../../hooks/useEscrever';
+import { AVISAR_DO_TETO_A_PARTIR_DE as AVISAR_A_PARTIR_DE, TETO_DO_TEXTO } from '../../hooks/useEscrever';
 
 /** A Caixa dispara este evento no campo quando troca o texto por código (limpar, @menção, foto). */
 export const EVENTO_TEXTO_TROCADO = 'texto-trocado';
-
-const AVISAR_A_PARTIR_DE = Math.floor(TETO_DO_TEXTO * 0.9);
 
 /**
  * O TETO DO TEXTO, perto dele. Some longe do limite; perto, conta; acima, diz o que fazer.

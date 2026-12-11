@@ -3,6 +3,37 @@
 Registro consolidado das mudanças. O histórico granular (com o "porquê") está
 nas mensagens de commit; este arquivo agrupa por tema para leitura rápida.
 
+## 2026-12-11 (F3.2: o painel da OS herda o que só a Caixa fazia)
+
+- **Anexos (N)** no painel da Gestão abre o visualizador com todos os anexos da OS. O
+  mapeamento virou função pura única (`src/utils/anexosDaOs.ts`), usada também pela Caixa.
+  OS sem anexo não mostra o controle.
+- **Menu "⋯"** no cabeçalho do painel (`gestao/MenuDaOs.tsx`): "Ver como o solicitante vê"
+  (abre `/?tracking=` em nova aba, `noopener,noreferrer`) e, **só para o Admin**, "Excluir OS"
+  (`gestao/ModalExcluirOs.tsx`: foco inicial no Cancelar, um DELETE só, erro mantém o
+  diálogo aberto). Ao excluir: painel fecha, `?os=` sai, o rascunho daquela OS é descartado,
+  a lista recarrega por completo e o aviso some ao abrir outra OS.
+- **Duplicar OS não foi portado** (cortado pelo dono por medição). O local recorrente (C4)
+  ficou para a F3.5, junto com ambiente e andar estruturados.
+- **Saem da Gestão os últimos componentes visuais antigos:** o corpo da mensagem
+  (`gestao/CorpoDaMensagem.tsx`, mesmo comportamento da conversa citada) e o aviso de teto
+  (o limiar agora vem de `AVISAR_DO_TETO_A_PARTIR_DE`, em `useEscrever.ts`).
+- **Corrida na lista (`AppContext.tsx`):** um refresh silencioso (poll de 30 s ou `focus`) que
+  começava durante uma carga completa a descartava; o delta não traz exclusões e a OS apagada
+  voltava à lista, com `ticketsLoading` preso. Agora o silencioso desiste enquanto houver
+  completa no ar, por até 60 s (o `fetch` da lista não tem prazo). Efeito lateral: o login faz
+  uma carga só, e não duas.
+- **Teste novo de autorização:** Gestor e Usuario recebem 403 no `DELETE /api/tickets` e a OS
+  continua existindo; o Admin exclui (controle). Mutante com a guarda alargada para Gestor pego.
+- `seguranca`: LIBERA COM RESSALVAS (faltava o 403 por papel, agora coberto; o `url` legado
+  do anexo não tem checagem de esquema — anterior, não explorável hoje). `auditor`: APROVADO
+  COM RESSALVAS, duas rodadas (corrida achada e corrigida; testes do rascunho e da borda
+  incorporados). Ressalvas abertas, baixas: se a carga completa depois de excluir FALHAR, a
+  OS apagada fica na lista até a reconciliação (já era assim); completa pendurada além de 60 s
+  pode deixar "Carregando…" num recorte vazio. Verificado: lint, build, vitest 2020/2020,
+  E2E completo 135 passed + 1 skipped + 4 flaky (rodada lenta; os quatro passaram de primeira
+  na re-rodada), `authz-negativa` 35/35.
+
 ## 2026-12-11 (F3.1: a navegação vai para uma barra no topo)
 
 - **Moldura nova** (`src/components/sv/Moldura.tsx`, ADR-037): marca, busca da tela, menu de
