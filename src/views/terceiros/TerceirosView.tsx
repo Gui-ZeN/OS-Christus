@@ -5,7 +5,6 @@ import {
   AlertaCirculoIcon,
   AtualizarIcon,
   AvisoIcon,
-  BuscarIcon,
   CarregandoIcon,
   FecharIcon,
   FerramentaIcon,
@@ -41,6 +40,7 @@ import {
   placaLeve,
   tag as classeTag,
 } from '../../components/sv/denso';
+import { BuscaDaMoldura } from '../../components/sv/Moldura';
 import { FaixaDeEspecialidades } from './FaixaDeEspecialidades';
 import { linhaDaOs } from '../../utils/linhaDaOs';
 import { FichaDoTerceiro, quandoDaVisita, type VisitaDaFicha } from './FichaDoTerceiro';
@@ -786,33 +786,25 @@ export function TerceirosView() {
 
   return (
     <div ref={raizRef} className="relative flex min-h-0 flex-1 flex-col overflow-hidden bg-sv-chao font-sv text-[14px] leading-[1.45] text-sv-tinta caret-sv-azul accent-sv-azul selection:bg-[var(--sv-selecao)] selection:text-sv-tinta [--color-roman-primary:var(--sv-azul)]">
-      {/* Topo da tela: o nome e a busca. A busca procura terceiro, não OS. */}
-      <div className={`flex min-h-[52px] items-center gap-4 border-b border-sv-regua px-[18px] py-2 max-md:flex-wrap max-md:gap-2 max-md:px-3 ${fichaAberta ? 'max-md:hidden' : ''}`}>
-        <h1 className="font-placa text-[26px] font-extrabold leading-none tracking-[0.02em]">Terceiros</h1>
-        <label className="flex h-[34px] max-w-[600px] flex-1 items-center gap-2.5 rounded-[3px] border-2 border-sv-regua-forte bg-sv-placa px-3 focus-within:outline-3 focus-within:outline-offset-2 focus-within:outline-sv-azul max-md:basis-full">
-          <BuscarIcon size={16} className="shrink-0 text-sv-tinta-2" />
-          <input
-            ref={buscaRef}
-            type="search"
-            value={busca}
-            onChange={event => {
-              setBusca(event.target.value);
-              setFoco(0);
-            }}
-            onKeyDown={event => {
-              if (event.key === 'Enter' && linhas[0]) {
-                setFoco(0);
-                abrir(linhas[0].id);
-              }
-            }}
-            placeholder="Buscar terceiro: nome, e-mail ou telefone"
-            autoComplete="off"
-            aria-label="Buscar terceiro por nome, e-mail ou telefone"
-            className="min-w-0 flex-1 self-stretch border-0 bg-transparent text-[15px] placeholder:text-sv-tinta-3 [&:focus-visible]:outline-none"
-          />
-          <kbd className="rounded-[2px] bg-sv-tinta px-1.5 py-0.5 font-placa text-[11px] font-bold tracking-[0.06em] text-sv-chao max-md:hidden">CTRL K</kbd>
-        </label>
-      </div>
+      {/* O nome da tela fica para o leitor de tela; quem vê lê o item aceso no menu do topo.
+          A busca, que procura terceiro e não OS, mora no topo (F3.1). */}
+      <h1 className="sr-only">Terceiros</h1>
+      <BuscaDaMoldura
+        inputRef={buscaRef}
+        value={busca}
+        onChange={event => {
+          setBusca(event.target.value);
+          setFoco(0);
+        }}
+        onKeyDown={event => {
+          if (event.key === 'Enter' && linhas[0]) {
+            setFoco(0);
+            abrir(linhas[0].id);
+          }
+        }}
+        placeholder="Buscar terceiro: nome, e-mail ou telefone"
+        aria-label="Buscar terceiro por nome, e-mail ou telefone"
+      />
 
       {/* Placas-filtro, ordem e ações da tela. */}
       <div

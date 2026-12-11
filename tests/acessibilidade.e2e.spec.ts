@@ -1,6 +1,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 import { loginWithPassword } from './e2e/login';
+import { botaoDaConta, descobrirTelas, irPara } from './e2e/navegar';
 
 /**
  * VARREDURA DE ACESSIBILIDADE — todas as telas, todas as regras WCAG 2.1 AA.
@@ -154,20 +155,27 @@ test('varredura WCAG em todas as telas do Admin', async ({ page }) => {
   test.setTimeout(180000);
   await loginWithPassword(page, loginEmail, loginPassword);
 
-  // As telas vêm da própria barra lateral: nada de lista digitada que envelhece.
-  const telas = await page.locator('nav button[title]').evaluateAll(botoes =>
-    botoes.map(b => b.getAttribute('title') || '').filter(Boolean)
-  );
-  expect(telas.length, 'a barra lateral precisa ter telas para varrer').toBeGreaterThan(3);
+  // As telas vêm dos próprios menus: nada de lista digitada que envelhece. Desde a F3.1
+  // são dois — a lateral das telas antigas e a barra do topo das remodeladas (com as
+  // "Telas antigas" do menu da conta) — e o percurso anda pelo que a tela atual oferece.
+  const telas = await descobrirTelas(page);
+  expect(telas.length, 'os menus precisam ter telas para varrer').toBeGreaterThan(3);
   console.log(`\ntelas descobertas: ${telas.join(', ')}`);
 
   const achados: Achado[] = [];
   for (const tela of telas) {
-    await page.getByTitle(tela, { exact: true }).click();
+    await irPara(page, tela);
     // Sem espera, o axe mede a tela ainda montando e acusa problema que não existe.
     await page.waitForLoadState('networkidle').catch(() => {});
     achados.push(...(await varrer(page, tela)));
   }
+
+  // O menu da conta da barra do topo só existe aberto: varre também assim.
+  await irPara(page, 'Gestão');
+  await page.waitForLoadState('networkidle').catch(() => {});
+  await botaoDaConta(page).click();
+  achados.push(...(await varrer(page, 'Gestão › menu da conta')));
+  await page.keyboard.press('Escape');
 
   relatar(achados);
 

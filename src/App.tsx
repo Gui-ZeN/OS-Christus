@@ -4,21 +4,30 @@ import {
   AlertTriangle,
   CalendarCheck,
   DollarSign,
-  FileText,
   Home,
-  Image as ImageIcon,
   Inbox,
-  Loader2,
   LogOut,
   Palette,
   RefreshCw,
   ScrollText,
   Settings,
   Table,
-  X,
 } from 'lucide-react';
 
-import { MaletaIcon, QuadroIcon } from './components/icons/src';
+import {
+  AbrirForaIcon,
+  AlertaCirculoIcon,
+  AtualizarIcon,
+  AvisoIcon,
+  CarregandoIcon,
+  DocumentoIcon,
+  FecharIcon,
+  ImagemIcon,
+  MaletaIcon,
+  QuadroIcon,
+} from './components/icons/src';
+import { acao, botaoIcone, linkBotao, tag } from './components/sv/denso';
+import { Moldura, type TelaDaMoldura } from './components/sv/Moldura';
 import { SidebarIcon } from './components/ui/SidebarIcon';
 import { NotificationsPopover } from './components/NotificationsPopover';
 import { WhatsNewModal } from './components/WhatsNewModal';
@@ -142,18 +151,18 @@ class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
   render() {
     if (this.state.hasError) {
       return (
-        <div className="flex-1 flex flex-col items-center justify-center gap-4 p-8 text-center">
-          <p className="text-roman-text-main font-serif text-lg">Algo deu errado ao carregar esta tela.</p>
-          <p className="text-roman-text-sub text-sm max-w-md">
-            Tente recarregar a página. Se o problema persistir, contate o suporte.
-          </p>
-          <button
-            type="button"
-            onClick={() => window.location.reload()}
-            className="px-4 py-2 rounded-sm bg-roman-primary hover:bg-roman-primary-hover text-roman-on-primary text-sm font-medium transition-colors"
-          >
-            Recarregar
-          </button>
+        <div role="alert" className="flex flex-1 flex-col bg-sv-chao font-sv text-sv-tinta [--color-roman-primary:var(--sv-azul)]">
+          <div className="grid max-w-[70ch] justify-items-start gap-1.5 px-[18px] py-11 text-[15px] text-sv-tinta-2">
+            <b className="inline-flex items-center gap-2 text-[18px] text-sv-vermelho">
+              <AlertaCirculoIcon size={20} />
+              Algo deu errado ao carregar esta tela.
+            </b>
+            <span>Tente recarregar a página. Se o problema persistir, contate o suporte.</span>
+            <button type="button" onClick={() => window.location.reload()} className={`${acao} mt-2`}>
+              <AtualizarIcon size={16} />
+              Recarregar
+            </button>
+          </div>
         </div>
       );
     }
@@ -163,17 +172,14 @@ class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
 }
 
 function ViewLoader({ fullScreen = false }: { fullScreen?: boolean }) {
-  if (fullScreen) {
-    return (
-      <div className="h-screen w-full bg-roman-bg flex items-center justify-center text-roman-text-sub font-serif italic">
-        Carregando...
-      </div>
-    );
-  }
-
+  // ⚠️ A palavra "Carregando" é a âncora do `largura-da-tela` (espera a tela montar).
   return (
-    <div className="flex-1 flex items-center justify-center text-roman-text-sub font-serif italic">
-      Carregando...
+    <div
+      role="status"
+      className={`${fullScreen ? 'h-screen w-full' : 'flex-1'} flex items-center justify-center gap-2 bg-sv-chao font-sv text-[15px] text-sv-tinta-2`}
+    >
+      <CarregandoIcon size={16} className="animate-spin motion-reduce:animate-none" />
+      Carregando…
     </div>
   );
 }
@@ -552,130 +558,198 @@ export default function App() {
     return <ViewLoader fullScreen />;
   }
 
+  const conteudo = (
+    <ErrorBoundary resetKey={currentView}>
+      <Suspense fallback={<ViewLoader />}>
+        {currentView === VIEWS.HOME && <HomeView />}
+        {currentView === VIEWS.TODAY && canAccessToday && <TodayView />}
+        {currentView === VIEWS.INBOX && canAccessInbox && <InboxView />}
+        {currentView === VIEWS.OS_BOARD && canAccessOsBoard && <OsBoardView />}
+        {currentView === VIEWS.GESTAO && canAccessOsBoard && <GestaoView />}
+        {currentView === VIEWS.FINANCE && canAccessFinance && <FinanceView />}
+        {currentView === VIEWS.EMAIL_HEALTH && canAccessEmailHealth && <EmailHealthView />}
+        {currentView === VIEWS.AUDIT_LOGS && canAccessAudit && <AuditLogsView />}
+        {currentView === VIEWS.KPI && canAccessKpi && <KpiView />}
+        {currentView === VIEWS.SETTINGS && canAccessSettings && <SettingsView />}
+        {currentView === VIEWS.TERCEIROS && canAccessTerceiros && <TerceirosView />}
+      </Suspense>
+    </ErrorBoundary>
+  );
+
+  /**
+   * A MOLDURA É ESCOLHIDA POR TELA (F3.1, ADR-037): as remodeladas usam a barra do topo;
+   * as antigas continuam na lateral até a virada (F3.12), quando a lateral sai inteira.
+   * Nada é publicado antes do fim do remodelamento: a mistura só existe em desenvolvimento.
+   */
+  const usaMoldura = currentView === VIEWS.GESTAO || currentView === VIEWS.TERCEIROS;
+  // O menu do topo responde às MESMAS flags da lateral, na ordem dos protótipos.
+  const telasDoTopo = ([
+    isRequesterRole && { view: VIEWS.HOME, rotulo: 'Minhas solicitações' },
+    canAccessOsBoard && { view: VIEWS.GESTAO, rotulo: 'Gestão' },
+    canAccessFinance && { view: VIEWS.FINANCE, rotulo: 'Financeiro' },
+    canAccessKpi && { view: VIEWS.KPI, rotulo: 'Indicadores' },
+    canAccessTerceiros && { view: VIEWS.TERCEIROS, rotulo: 'Terceiros' },
+    canAccessSettings && { view: VIEWS.SETTINGS, rotulo: 'Configurações' },
+  ] as Array<TelaDaMoldura | false>).filter((tela): tela is TelaDaMoldura => Boolean(tela));
+  // ⚠️ SAI NA F3.12 (a virada), junto com estas telas: até lá, quem está numa tela
+  // remodelada precisa de um caminho para elas (ADR-037, "cuidado de momento").
+  const telasAntigas = ([
+    canAccessInbox && { view: VIEWS.INBOX, rotulo: 'Caixa de Entrada' },
+    canAccessOsBoard && { view: VIEWS.OS_BOARD, rotulo: 'Gestão de OS' },
+    canAccessToday && { view: VIEWS.TODAY, rotulo: 'Hoje' },
+    canAccessAudit && { view: VIEWS.AUDIT_LOGS, rotulo: 'Auditoria' },
+  ] as Array<TelaDaMoldura | false>).filter((tela): tela is TelaDaMoldura => Boolean(tela));
+  const temaSeguinte = availableThemes.find(option => option.id !== theme) ?? availableThemes[0];
+
   return (
-    <div className="relative flex h-screen overflow-hidden bg-roman-bg text-roman-text-main font-sans text-sm">
-      <aside className="sticky top-0 flex h-screen w-14 shrink-0 overflow-visible bg-roman-sidebar flex-col py-3 z-[90] border-r border-roman-border">
-        <div className="flex items-center justify-center px-2 mb-6">
-          <img src="/serv3-placa.svg" alt="Serv3" className="h-8 w-8" />
-        </div>
-        <nav className="flex flex-col gap-1.5 w-full px-1.5">
-          {/* O Início virou o portal DO SOLICITANTE e sai da barra de quem opera.
-              Medido em 13/08: para Admin/Gestor/Diretor, 100% do que havia nele era
-              link para outra tela — quatro cartões e três atalhos que abriam a Gestão.
-              Saguão que só aponta para as duas telas onde o trabalho acontece é uma
-              parada a mais no caminho, não uma tela. */}
-          {isRequesterRole && (
-            <SidebarIcon icon={<Home size={20} />} active={currentView === VIEWS.HOME} onClick={() => navigateTo(VIEWS.HOME)} title="Minhas solicitações" />
+    <>
+      {usaMoldura ? (
+        <Moldura
+          telaAtual={currentView}
+          telas={telasDoTopo}
+          telasAntigas={telasAntigas}
+          onIr={view => navigateTo(view as ViewState)}
+          nome={currentUser?.name || currentUserEmail || 'Usuário'}
+          papel={currentRole === 'Usuario' ? 'Usuário' : currentRole}
+          temaSeguinte={{ rotulo: temaSeguinte.label, escuro: temaSeguinte.id === 'dark' }}
+          onAlternarTema={() => setTheme(temaSeguinte.id)}
+          onSair={() => {
+            void logout().finally(() => navigateTo(VIEWS.LANDING));
+          }}
+        >
+          {ticketsError && (
+            <div className="flex min-h-11 shrink-0 items-center justify-between gap-3 border-b border-sv-regua bg-sv-placa px-[18px] py-1.5 text-[13px] text-sv-tinta [--color-roman-primary:var(--sv-azul)] max-md:px-3">
+              <span className="flex min-w-0 items-center gap-2">
+                <AvisoIcon size={14} className="shrink-0" />
+                <span className="truncate">Não foi possível atualizar os tickets. Os dados já carregados foram mantidos.</span>
+              </span>
+              <button type="button" onClick={() => void refreshTickets()} className={acao}>
+                <AtualizarIcon size={16} />
+                Tentar novamente
+              </button>
+            </div>
           )}
-          {canAccessToday && <SidebarIcon icon={<CalendarCheck size={20} />} active={currentView === VIEWS.TODAY} onClick={() => navigateTo(VIEWS.TODAY)} title="Hoje" />}
-          {canAccessInbox && (
-            <SidebarIcon icon={<Inbox size={20} />} active={currentView === VIEWS.INBOX} onClick={() => navigateTo(VIEWS.INBOX)} title="Caixa de Entrada" />
-          )}
-          {canAccessOsBoard && <SidebarIcon icon={<Table size={20} />} active={currentView === VIEWS.OS_BOARD} onClick={() => navigateTo(VIEWS.OS_BOARD)} title="Gestão de OS" />}
-          {canAccessOsBoard && <SidebarIcon icon={<QuadroIcon size={20} />} active={currentView === VIEWS.GESTAO} onClick={() => navigateTo(VIEWS.GESTAO)} title="Gestão (nova)" />}
-          {canAccessFinance && <SidebarIcon icon={<DollarSign size={20} />} active={currentView === VIEWS.FINANCE} onClick={() => navigateTo(VIEWS.FINANCE)} title="Financeiro" />}
-          {canAccessAudit && <SidebarIcon icon={<ScrollText size={20} />} active={currentView === VIEWS.AUDIT_LOGS} onClick={() => navigateTo(VIEWS.AUDIT_LOGS)} title="Auditoria" />}
-          {canAccessKpi && <SidebarIcon icon={<BarChart2 size={20} />} active={currentView === VIEWS.KPI} onClick={() => navigateTo(VIEWS.KPI)} title="Indicadores" />}
-          {canAccessTerceiros && <SidebarIcon icon={<MaletaIcon size={20} />} active={currentView === VIEWS.TERCEIROS} onClick={() => navigateTo(VIEWS.TERCEIROS)} title="Terceiros" />}
-          {canAccessSettings && <SidebarIcon icon={<Settings size={20} />} active={currentView === VIEWS.SETTINGS} onClick={() => navigateTo(VIEWS.SETTINGS)} title="Configurações" />}
-        </nav>
-        <div className="mt-auto flex flex-col gap-3 px-2.5">
-          {currentUser?.id && <NotificationsPopover userKey={currentUser.id} />}
-          <div className="relative" ref={themeMenuRef}>
-            <button
-              onClick={event => {
-                event.stopPropagation();
-                setShowThemeMenu(previous => !previous);
-              }}
-              className={`w-full flex items-center justify-center py-2 transition-colors ${showThemeMenu ? 'text-roman-primary' : 'text-white/70 hover:text-white'}`}
-              title="Temas"
-              aria-label="Temas"
-              aria-expanded={showThemeMenu}
-            >
-              <Palette size={16} />
-            </button>
-            {showThemeMenu && (
-              <div className="fixed left-[4.25rem] bottom-24 z-[220] w-64 rounded-xl border border-roman-border bg-roman-surface p-2.5 shadow-2xl">
-                <p className="px-1 pb-2 text-[11px] font-semibold uppercase tracking-wide text-roman-text-sub">Temas</p>
-                <div className="space-y-1">
-                  {availableThemes.map(option => {
-                    const selected = theme === option.id;
-                    return (
-                      <button
-                        key={option.id}
-                        onClick={() => {
-                          setTheme(option.id);
-                          setShowThemeMenu(false);
-                        }}
-                        className={`flex w-full items-center justify-between rounded-sm px-2.5 py-2 text-left text-xs transition-colors ${selected ? 'bg-roman-primary/15 text-roman-primary' : 'text-roman-text-main hover:bg-roman-bg'}`}
-                      >
-                        <span>{option.label}</span>
-                        {selected && <span className="text-[11px] font-semibold uppercase tracking-wide">Ativo</span>}
-                      </button>
-                    );
-                  })}
+          {conteudo}
+        </Moldura>
+      ) : (
+        <div className="relative flex h-screen overflow-hidden bg-roman-bg text-roman-text-main font-sans text-sm">
+          <aside className="sticky top-0 flex h-screen w-14 shrink-0 overflow-visible bg-roman-sidebar flex-col py-3 z-[90] border-r border-roman-border">
+            <div className="flex items-center justify-center px-2 mb-6">
+              <img src="/serv3-placa.svg" alt="Serv3" className="h-8 w-8" />
+            </div>
+            <nav className="flex flex-col gap-1.5 w-full px-1.5">
+              {/* Gestão e Terceiros abrem na Moldura (F3.1): aqui elas nunca são a tela atual. */}
+              {/* O Início virou o portal DO SOLICITANTE e sai da barra de quem opera.
+                  Medido em 13/08: para Admin/Gestor/Diretor, 100% do que havia nele era
+                  link para outra tela — quatro cartões e três atalhos que abriam a Gestão.
+                  Saguão que só aponta para as duas telas onde o trabalho acontece é uma
+                  parada a mais no caminho, não uma tela. */}
+              {isRequesterRole && (
+                <SidebarIcon icon={<Home size={20} />} active={currentView === VIEWS.HOME} onClick={() => navigateTo(VIEWS.HOME)} title="Minhas solicitações" />
+              )}
+              {canAccessToday && <SidebarIcon icon={<CalendarCheck size={20} />} active={currentView === VIEWS.TODAY} onClick={() => navigateTo(VIEWS.TODAY)} title="Hoje" />}
+              {canAccessInbox && (
+                <SidebarIcon icon={<Inbox size={20} />} active={currentView === VIEWS.INBOX} onClick={() => navigateTo(VIEWS.INBOX)} title="Caixa de Entrada" />
+              )}
+              {canAccessOsBoard && <SidebarIcon icon={<Table size={20} />} active={currentView === VIEWS.OS_BOARD} onClick={() => navigateTo(VIEWS.OS_BOARD)} title="Gestão de OS" />}
+              {canAccessOsBoard && <SidebarIcon icon={<QuadroIcon size={20} />} active={false} onClick={() => navigateTo(VIEWS.GESTAO)} title="Gestão" />}
+              {canAccessFinance && <SidebarIcon icon={<DollarSign size={20} />} active={currentView === VIEWS.FINANCE} onClick={() => navigateTo(VIEWS.FINANCE)} title="Financeiro" />}
+              {canAccessAudit && <SidebarIcon icon={<ScrollText size={20} />} active={currentView === VIEWS.AUDIT_LOGS} onClick={() => navigateTo(VIEWS.AUDIT_LOGS)} title="Auditoria" />}
+              {canAccessKpi && <SidebarIcon icon={<BarChart2 size={20} />} active={currentView === VIEWS.KPI} onClick={() => navigateTo(VIEWS.KPI)} title="Indicadores" />}
+              {canAccessTerceiros && <SidebarIcon icon={<MaletaIcon size={20} />} active={false} onClick={() => navigateTo(VIEWS.TERCEIROS)} title="Terceiros" />}
+              {canAccessSettings && <SidebarIcon icon={<Settings size={20} />} active={currentView === VIEWS.SETTINGS} onClick={() => navigateTo(VIEWS.SETTINGS)} title="Configurações" />}
+            </nav>
+            <div className="mt-auto flex flex-col gap-3 px-2.5">
+              {currentUser?.id && <NotificationsPopover userKey={currentUser.id} />}
+              <div className="relative" ref={themeMenuRef}>
+                <button
+                  onClick={event => {
+                    event.stopPropagation();
+                    setShowThemeMenu(previous => !previous);
+                  }}
+                  className={`w-full flex items-center justify-center py-2 transition-colors ${showThemeMenu ? 'text-roman-primary' : 'text-white/70 hover:text-white'}`}
+                  title="Temas"
+                  aria-label="Temas"
+                  aria-expanded={showThemeMenu}
+                >
+                  <Palette size={16} />
+                </button>
+                {showThemeMenu && (
+                  <div className="fixed left-[4.25rem] bottom-24 z-[220] w-64 rounded-xl border border-roman-border bg-roman-surface p-2.5 shadow-2xl">
+                    <p className="px-1 pb-2 text-[11px] font-semibold uppercase tracking-wide text-roman-text-sub">Temas</p>
+                    <div className="space-y-1">
+                      {availableThemes.map(option => {
+                        const selected = theme === option.id;
+                        return (
+                          <button
+                            key={option.id}
+                            onClick={() => {
+                              setTheme(option.id);
+                              setShowThemeMenu(false);
+                            }}
+                            className={`flex w-full items-center justify-between rounded-sm px-2.5 py-2 text-left text-xs transition-colors ${selected ? 'bg-roman-primary/15 text-roman-primary' : 'text-roman-text-main hover:bg-roman-bg'}`}
+                          >
+                            <span>{option.label}</span>
+                            {selected && <span className="text-[11px] font-semibold uppercase tracking-wide">Ativo</span>}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
+              <button onClick={() => { void logout().finally(() => navigateTo(VIEWS.LANDING)); }} className="flex items-center justify-center text-white/70 hover:text-white transition-colors py-2" title="Sair" aria-label="Sair">
+                <LogOut size={16} />
+              </button>
+              <div className="flex items-center justify-center rounded-xl border border-white/10 bg-roman-sidebar-light px-1.5 py-1.5" title={`Logado como: ${currentUser?.name || currentUserEmail || 'Usuário'}`}>
+                <div className="w-8 h-8 rounded-full bg-roman-sidebar border border-roman-primary/30 flex items-center justify-center text-roman-primary font-serif font-medium text-xs">
+                  {initials}
                 </div>
               </div>
+            </div>
+          </aside>
+
+          <main className="flex-1 min-h-0 flex flex-col min-w-0 overflow-hidden">
+            {ticketsError && (
+              <div className="flex min-h-11 shrink-0 items-center justify-between gap-3 border-b border-roman-primary/35 bg-roman-primary/12 px-3 py-2 text-xs text-roman-text-main md:px-4">
+                <div className="flex min-w-0 items-center gap-2">
+                  <AlertTriangle size={14} className="shrink-0" />
+                  <span className="truncate">
+                    Não foi possível atualizar os tickets. Os dados já carregados foram mantidos.
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void refreshTickets()}
+                  className="inline-flex min-h-8 shrink-0 items-center gap-1.5 rounded-sm border border-roman-primary/35 bg-roman-surface px-2.5 font-medium hover:bg-roman-primary/12"
+                >
+                  <RefreshCw size={14} />
+                  Tentar novamente
+                </button>
+              </div>
             )}
-          </div>
-          <button onClick={() => { void logout().finally(() => navigateTo(VIEWS.LANDING)); }} className="flex items-center justify-center text-white/70 hover:text-white transition-colors py-2" title="Sair" aria-label="Sair">
-            <LogOut size={16} />
-          </button>
-          <div className="flex items-center justify-center rounded-xl border border-white/10 bg-roman-sidebar-light px-1.5 py-1.5" title={`Logado como: ${currentUser?.name || currentUserEmail || 'Usuário'}`}>
-            <div className="w-8 h-8 rounded-full bg-roman-sidebar border border-roman-primary/30 flex items-center justify-center text-roman-primary font-serif font-medium text-xs">
-              {initials}
-            </div>
-          </div>
+            {conteudo}
+          </main>
         </div>
-      </aside>
+      )}
 
-      <main className="flex-1 min-h-0 flex flex-col min-w-0 overflow-hidden">
-        {ticketsError && (
-          <div className="flex min-h-11 shrink-0 items-center justify-between gap-3 border-b border-roman-primary/35 bg-roman-primary/12 px-3 py-2 text-xs text-roman-text-main md:px-4">
-            <div className="flex min-w-0 items-center gap-2">
-              <AlertTriangle size={14} className="shrink-0" />
-              <span className="truncate">
-                Não foi possível atualizar os tickets. Os dados já carregados foram mantidos.
-              </span>
-            </div>
-            <button
-              type="button"
-              onClick={() => void refreshTickets()}
-              className="inline-flex min-h-8 shrink-0 items-center gap-1.5 rounded-sm border border-roman-primary/35 bg-roman-surface px-2.5 font-medium hover:bg-roman-primary/12"
-            >
-              <RefreshCw size={14} />
-              Tentar novamente
-            </button>
-          </div>
-        )}
-        <ErrorBoundary resetKey={currentView}>
-          <Suspense fallback={<ViewLoader />}>
-            {currentView === VIEWS.HOME && <HomeView />}
-            {currentView === VIEWS.TODAY && canAccessToday && <TodayView />}
-            {currentView === VIEWS.INBOX && canAccessInbox && <InboxView />}
-            {currentView === VIEWS.OS_BOARD && canAccessOsBoard && <OsBoardView />}
-            {currentView === VIEWS.GESTAO && canAccessOsBoard && <GestaoView />}
-            {currentView === VIEWS.FINANCE && canAccessFinance && <FinanceView />}
-            {currentView === VIEWS.EMAIL_HEALTH && canAccessEmailHealth && <EmailHealthView />}
-            {currentView === VIEWS.AUDIT_LOGS && canAccessAudit && <AuditLogsView />}
-            {currentView === VIEWS.KPI && canAccessKpi && <KpiView />}
-            {currentView === VIEWS.SETTINGS && canAccessSettings && <SettingsView />}
-            {currentView === VIEWS.TERCEIROS && canAccessTerceiros && <TerceirosView />}
-          </Suspense>
-        </ErrorBoundary>
-      </main>
-
-      <WhatsNewModal isOpen={showWhatsNew} onClose={closeWhatsNew} />
+      {/* O modal antigo herda a fonte e a cor da moldura antiga; fora dela, recebe as mesmas aqui. */}
+      <div className="font-sans text-sm text-roman-text-main">
+        <WhatsNewModal isOpen={showWhatsNew} onClose={closeWhatsNew} />
+      </div>
 
       {attachmentPreview && (() => {
         const attachmentItems = resolvedAttachmentItems;
         const previewUrl = attachmentItems[0]?.url || null;
         const visibleAttachmentNames = showAllAttachmentNames ? attachmentItems : attachmentItems.slice(0, 6);
         const hasMoreAttachmentNames = attachmentItems.length > 6;
+        const IconeDoAnexo = attachmentPreview.type === 'image' ? ImagemIcon : DocumentoIcon;
 
+        // O visualizador de anexo, na Sinalização de Obra desde a F3.1 (mesmo comportamento:
+        // Esc e clique fora fecham, abre no topo, avisa o anexo que não carregou).
         return (
           <div
-            className="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4 md:p-8 animate-in fade-in"
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 md:p-8"
             onClick={event => {
               if (event.target === event.currentTarget) closeAttachment();
             }}
@@ -683,30 +757,28 @@ export default function App() {
             aria-modal="true"
             aria-label="Visualizador de anexo"
           >
-            <div className="bg-roman-surface w-full max-w-5xl h-[88vh] md:h-[82vh] rounded-sm shadow-2xl flex flex-col overflow-hidden border border-roman-border">
-              <div className="flex justify-between items-center p-4 border-b border-roman-border bg-roman-sidebar text-white">
-                <div className="flex items-center gap-3">
-                  {attachmentPreview.type === 'image' ? <ImageIcon size={20} className="text-roman-primary" /> : <FileText size={20} className="text-roman-primary" />}
-                  <h3 className="font-serif text-lg font-medium">{attachmentPreview.title}</h3>
-                </div>
-                <button onClick={closeAttachment} className="text-white/70 hover:text-white transition-colors">
-                  <X size={20} />
+            <div className="flex h-[88vh] w-full max-w-5xl flex-col overflow-hidden rounded-[3px] border-2 border-sv-regua-forte bg-sv-placa font-sv text-[14px] leading-[1.45] text-sv-tinta shadow-[0_12px_32px_var(--sv-sombra)] [--color-roman-primary:var(--sv-azul)] md:h-[82vh]">
+              <div className="flex items-start gap-3 border-b border-sv-regua px-[18px] pb-3 pt-3.5">
+                <IconeDoAnexo size={20} className="mt-1 shrink-0 text-sv-tinta-2" />
+                <h2 className="min-w-0 flex-1 font-placa text-[22px] font-extrabold leading-tight [overflow-wrap:anywhere]">{attachmentPreview.title}</h2>
+                <button type="button" onClick={closeAttachment} className={`${botaoIcone} -mr-1.5`} aria-label="Fechar (Esc)" title="Fechar (Esc)">
+                  <FecharIcon size={16} />
                 </button>
               </div>
               {attachmentItems.length > 1 && (
-                <div className="px-4 py-3 border-b border-roman-border bg-roman-bg/60">
-                  <div className="flex flex-wrap gap-2">
+                <div className="border-b border-sv-regua bg-sv-chao px-[18px] py-2.5">
+                  <div className="flex flex-wrap gap-1.5">
                     {visibleAttachmentNames.map((item, index) => (
-                    <span key={`${item.title}-${index}`} className="px-3 py-1.5 rounded-sm border bg-roman-surface text-roman-text-main border-roman-border text-xs font-medium">
-                      {item.title}
-                    </span>
+                      <span key={`${item.title}-${index}`} className={`${tag} h-auto min-h-[22px] py-0.5 [overflow-wrap:anywhere]`}>
+                        {item.title}
+                      </span>
                     ))}
                   </div>
                   {hasMoreAttachmentNames && (
                     <button
                       type="button"
                       onClick={() => setShowAllAttachmentNames(current => !current)}
-                      className="mt-2 text-xs font-medium text-roman-primary hover:underline"
+                      className={`${linkBotao} mt-1.5 text-[13px]`}
                     >
                       {showAllAttachmentNames ? 'Mostrar menos' : `Ver todos (${attachmentItems.length})`}
                     </button>
@@ -714,29 +786,30 @@ export default function App() {
                 </div>
               )}
               {attachmentResolveError && (
-                <div className="border-b border-roman-danger/35 bg-roman-danger/12 px-4 py-2 text-xs text-roman-danger" role="alert">
-                  {attachmentResolveError}
+                <div className="flex items-start gap-2 border-b border-sv-regua px-[18px] py-1.5 text-[13px] text-sv-tinta" role="alert">
+                  <AlertaCirculoIcon size={14} className="mt-0.5 shrink-0 text-sv-vermelho" />
+                  <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{attachmentResolveError}</span>
                 </div>
               )}
-              <div ref={attachmentContentRef} className="flex-1 bg-roman-bg p-8 overflow-auto">
+              <div ref={attachmentContentRef} className="flex-1 overflow-auto bg-sv-chao p-6">
                 {attachmentResolveLoading ? (
-                  <div className="flex h-full items-center justify-center gap-2 text-sm text-roman-text-sub">
-                    <Loader2 size={16} className="animate-spin" />
-                    Carregando anexo...
+                  <div role="status" className="flex h-full items-center justify-center gap-2 text-[15px] text-sv-tinta-2">
+                    <CarregandoIcon size={16} className="animate-spin motion-reduce:animate-none" />
+                    Carregando anexo…
                   </div>
                 ) : attachmentPreview.type === 'image' && attachmentItems.some(item => item.url) ? (
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-6 w-full">
+                  <div className="grid w-full grid-cols-1 gap-4 md:grid-cols-2">
                     {attachmentItems.map((item, index) => (
-                      <div key={`${item.title}-${index}`} className="bg-roman-surface border border-roman-border shadow-lg rounded-sm overflow-hidden">
-                        <div className="px-4 py-2 border-b border-roman-border text-sm font-medium text-roman-text-main">{item.title}</div>
+                      <div key={`${item.title}-${index}`} className="overflow-hidden rounded-[3px] border-2 border-sv-regua-forte bg-sv-placa">
+                        <div className="border-b border-sv-regua px-3 py-2 text-[13px] font-semibold [overflow-wrap:anywhere]">{item.title}</div>
                         {item.url ? (
                           <img
                             src={item.url}
                             alt={item.title}
-                            className="w-full max-h-[60vh] object-contain bg-roman-bg"
+                            className="max-h-[60vh] w-full bg-sv-chao object-contain"
                           />
                         ) : (
-                          <div className="h-80 flex items-center justify-center text-roman-text-sub font-serif italic">Pré-visualização indisponível</div>
+                          <div className="flex h-80 items-center justify-center text-sv-tinta-2">Pré-visualização indisponível</div>
                         )}
                       </div>
                     ))}
@@ -745,26 +818,24 @@ export default function App() {
                   <iframe
                     title={attachmentPreview.title}
                     src={previewUrl}
-                    className="w-full h-full bg-roman-surface border border-roman-border shadow-lg"
+                    className="h-full w-full border-2 border-sv-regua-forte bg-sv-placa"
                   />
                 ) : attachmentPreview.type === 'image' ? (
-                  <div className="flex flex-col items-center justify-center gap-4 text-roman-text-sub">
-                    <ImageIcon size={64} strokeWidth={1} />
-                    <p className="font-serif italic text-sm">Pré-visualização indisponível</p>
-                    <p className="text-xs opacity-60">{attachmentPreview.title}</p>
+                  <div className="flex h-full flex-col items-center justify-center gap-1 text-center text-sv-tinta-2">
+                    <ImagemIcon size={20} />
+                    <p className="text-[15px] font-semibold text-sv-tinta">Pré-visualização indisponível</p>
+                    <p className="text-[13px] [overflow-wrap:anywhere]">{attachmentPreview.title}</p>
                   </div>
                 ) : (
-                  <div className="w-full max-w-2xl h-full bg-roman-surface shadow-lg border border-roman-border p-12 flex flex-col">
-                    <div className="border-b-2 border-roman-border pb-4 mb-8 flex justify-between items-end">
-                      <h1 className="text-3xl font-serif font-bold text-roman-text-main">Documento</h1>
-                      <span className="text-roman-text-sub font-mono">Prévia indisponível</span>
-                    </div>
-                    <div className="space-y-4 flex-1 text-roman-text-sub">
-                      <p>O arquivo não pôde ser renderizado no navegador.</p>
-                      {previewUrl && (
-                        <a href={previewUrl} target="_blank" rel="noreferrer" className="text-roman-primary underline">Abrir arquivo em nova aba</a>
-                      )}
-                    </div>
+                  <div className="grid max-w-[60ch] justify-items-start gap-1.5 text-[15px] text-sv-tinta-2">
+                    <b className="text-[18px] text-sv-tinta">Prévia indisponível</b>
+                    <p>O arquivo não pôde ser renderizado no navegador.</p>
+                    {previewUrl && (
+                      <a href={previewUrl} target="_blank" rel="noreferrer" className={`${linkBotao} gap-1.5`}>
+                        <AbrirForaIcon size={14} />
+                        Abrir arquivo em nova aba
+                      </a>
+                    )}
                   </div>
                 )}
               </div>
@@ -772,15 +843,6 @@ export default function App() {
           </div>
         );
       })()}
-    </div>
+    </>
   );
 }
-
-
-
-
-
-
-
-
-

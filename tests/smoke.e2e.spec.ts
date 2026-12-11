@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { loginWithPassword } from './e2e/login';
+import { irPara, menuDoTopo } from './e2e/navegar';
 
 const loginEmail = process.env.E2E_LOGIN_EMAIL || 'admin@test.local';
 const loginPassword = process.env.E2E_LOGIN_PASSWORD || 'Test@123456';
@@ -13,10 +14,14 @@ test('login e navegação principal do Admin', async ({ page }) => {
   await page.getByTitle('Configurações').click();
   await expect(page.getByRole('heading', { name: 'Estrutura e governança' })).toBeVisible();
 
+  // Terceiros já é remodelada (F3.1): abre na barra do topo, sem a lateral.
   await page.getByTitle('Terceiros', { exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Terceiros', exact: true })).toBeVisible();
+  await expect(menuDoTopo(page).getByRole('button', { name: 'Terceiros' })).toHaveAttribute('aria-current', 'page');
+  await expect(page.locator('aside')).toHaveCount(0);
 
-  await page.getByTitle('Indicadores').click();
+  // Daqui, pelo menu do topo.
+  await irPara(page, 'Indicadores');
   await expect(page.getByRole('heading', { name: 'Painel Executivo' })).toBeVisible();
 });
 

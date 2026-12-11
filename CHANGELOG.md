@@ -3,6 +3,35 @@
 Registro consolidado das mudanças. O histórico granular (com o "porquê") está
 nas mensagens de commit; este arquivo agrupa por tema para leitura rápida.
 
+## 2026-12-11 (F3.1: a navegação vai para uma barra no topo)
+
+- **Moldura nova** (`src/components/sv/Moldura.tsx`, ADR-037): marca, busca da tela, menu de
+  telas, botão de tema (Claro/Escuro num clique) e, à direita, o nome de quem está logado,
+  que abre papel, "Telas antigas" e Sair. **Sem sino** (cortado por medição: 1 clique em 60
+  dias).
+- **Escolhida por tela:** Gestão e Terceiros usam a barra do topo; as outras telas continuam
+  com a lateral até serem remodeladas. Nada é publicado antes da virada (F3.12), então a
+  mistura só existe em desenvolvimento. Na lateral, "Gestão (nova)" virou "Gestão".
+- **Menu por papel com as mesmas permissões da lateral**: Admin/Gestor veem Gestão ·
+  Financeiro · Indicadores · Terceiros · Configurações; Usuario, Minhas solicitações ·
+  Indicadores. As regras de acesso não mudaram.
+- **"Telas antigas"** (Caixa, Gestão de OS, Hoje, Auditoria, cada uma só para quem tem
+  acesso) no menu do nome: o caminho para elas até a virada. Sai na F3.12.
+- **A busca da Gestão e a do Terceiros sobem para o topo** com o mesmo comportamento (Ctrl K,
+  Enter abre a 1ª linha, Esc). Visualizador de anexos, carregando e tela de erro no visual novo.
+- **Testes:** `tests/moldura.e2e.spec.ts` (novo) e `tests/e2e/navegar.ts`, que acha cada tela
+  pela lateral, pelo topo ou pelas "Telas antigas"; `smoke`, `acessibilidade`,
+  `largura-da-tela` e `gestao-nova` ajustados sem perder o que provam.
+- `auditor`: APROVADO COM RESSALVAS. A1 (o `irPara` não esperava a barra e travava 3 min num
+  recarregamento) corrigido. Aceitas: o foco do teclado vai ao início da página ao trocar de
+  barra (some na F3.12); a busca do Terceiros a 390 px fica visível com a ficha aberta, como no
+  protótipo. `seguranca` não chamado: acesso e Sair não mudaram (o `auditor` concordou).
+  Verificado: lint, build, vitest 2015/2015, E2E completo (19 specs) 124 passed + 1 flaky
+  (`inbox-stage-change`, conhecido); depois da correção do A1, rodada a frio sem retry dos
+  specs afetados 59/60 (a falha, no compositor da Gestão, passou 6/6 repetida).
+  ⚠️ `loginWithPassword` espera o "Sair" da lateral: quando a Gestão virar a entrada (F3.12),
+  ele precisa achar o da moldura.
+
 ## 2026-12-10 (E-mail F2.2b-1: a resposta ao solicitante sai pelo servidor)
 
 - **O e-mail da resposta nasce no servidor.** A ação `escrever` (modo `solicitante`) grava a

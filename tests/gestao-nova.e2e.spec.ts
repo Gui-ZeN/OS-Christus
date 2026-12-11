@@ -2,6 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { getApps, initializeApp } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
 import { loginWithPassword } from './e2e/login';
+import { irPara } from './e2e/navegar';
 import { textoDoPdf } from './pdfTexto';
 
 /**
@@ -34,7 +35,8 @@ async function entrarPeloLink(page: Page, url: string, email: string) {
 }
 
 async function abrirGestaoNova(page: Page) {
-  await page.getByTitle('Gestão (nova)', { exact: true }).click();
+  // Da lateral (o login cai no Hoje); a Gestão abre na barra do topo (F3.1).
+  await page.getByTitle('Gestão', { exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Gestão', exact: true })).toBeVisible();
 }
 
@@ -72,8 +74,9 @@ test.describe('Gestão (nova)', () => {
     await expect(page.getByRole('region', { name: `OS ${id}` })).toBeVisible();
     await expect(page.locator(`tr[data-os="${id}"] button[aria-current="true"]`)).toBeVisible();
 
-    // Sair da tela leva o parâmetro embora: ele é da Gestão, não do app.
-    await page.getByTitle('Caixa de Entrada', { exact: true }).click();
+    // Sair da tela leva o parâmetro embora: ele é da Gestão, não do app. Da Gestão, a
+    // Caixa só se alcança pelas "Telas antigas" do menu da conta (até a F3.12).
+    await irPara(page, 'Caixa de Entrada');
     await expect(page).not.toHaveURL(/[?&]os=/);
   });
 
@@ -142,7 +145,8 @@ test.describe('Gestão (nova)', () => {
   test('o papel aposentado (Diretor) não entra, nem pela URL da Gestão', async ({ page }) => {
     await entrarPeloLink(page, '/?view=gestao&os=OS-0001', directorEmail);
     await expect(page.getByText(/não existe mais no sistema/i)).toBeVisible({ timeout: 20000 });
-    await expect(page.getByTitle('Gestão (nova)', { exact: true })).toHaveCount(0);
+    await expect(page.getByTitle('Gestão', { exact: true })).toHaveCount(0);
+    await expect(page.getByRole('navigation', { name: 'Telas' })).toHaveCount(0);
     await expect(page.getByRole('heading', { name: 'Gestão', exact: true })).toHaveCount(0);
     await expect(page.locator('table tbody tr[data-os]')).toHaveCount(0);
   });
@@ -184,7 +188,8 @@ test.describe('Gestão (nova)', () => {
 
   test('o Usuario não vê o item no menu e é mandado embora pela URL', async ({ page }) => {
     await loginWithPassword(page, usuarioEmail, password);
-    await expect(page.getByTitle('Gestão (nova)', { exact: true })).toHaveCount(0);
+    await expect(page.getByTitle('Gestão', { exact: true })).toHaveCount(0);
+    await expect(page.getByRole('navigation', { name: 'Telas' })).toHaveCount(0);
 
     await page.goto('/?view=gestao&os=OS-0007');
     await expect(page.getByRole('heading', { name: 'Painel de Tickets da Minha Estrutura' })).toBeVisible({ timeout: 20000 });
@@ -354,7 +359,7 @@ test.describe('Gestão (nova): o painel lê o histórico inteiro', () => {
       if (pedidoDaPrimeiraPagina(new URL(r.url()))) primeiras.push(r.url());
     });
     await loginWithPassword(page, adminEmail, password);
-    await page.getByTitle('Caixa de Entrada', { exact: true }).click();
+    await irPara(page, 'Caixa de Entrada');
     await page.getByText('E2E Gestão: histórico longo').first().click();
     await expect(page.getByText(COM_SUBCOLECAO).first()).toBeVisible();
 

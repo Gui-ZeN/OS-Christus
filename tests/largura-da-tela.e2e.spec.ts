@@ -2,6 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { getApps, initializeApp } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
 import { loginWithPassword } from './e2e/login';
+import { botaoDaConta, descobrirTelas, irPara } from './e2e/navegar';
 
 /**
  * NADA PODE FICAR INALCANÇÁVEL FORA DA BORDA — em nenhuma largura, em nenhuma tela.
@@ -25,7 +26,8 @@ import { loginWithPassword } from './e2e/login';
  * Por que agora: o comentário de `alvo-de-clique` registra que a tabela da Gestão
  * cabe com "folga zero" em 1280px. Folga zero é o estado anterior a estourar.
  *
- * As telas saem da barra lateral em tempo de execução, igual à varredura WCAG.
+ * As telas saem dos menus em tempo de execução (a lateral das telas antigas e, desde a
+ * F3.1, a barra do topo das remodeladas), igual à varredura WCAG.
  */
 
 const loginEmail = process.env.E2E_LOGIN_EMAIL || 'admin@test.local';
@@ -198,10 +200,8 @@ test('nada fica inalcançável fora da borda, em nenhuma largura', async ({ page
   test.setTimeout(240000);
   await loginWithPassword(page, loginEmail, loginPassword);
 
-  const telas = await page.locator('nav button[title]').evaluateAll(botoes =>
-    botoes.map(b => b.getAttribute('title') || '').filter(Boolean)
-  );
-  expect(telas.length, 'a barra lateral precisa ter telas para medir').toBeGreaterThan(3);
+  const telas = await descobrirTelas(page);
+  expect(telas.length, 'os menus precisam ter telas para medir').toBeGreaterThan(3);
 
   const estouros: Estouro[] = [];
   const medidas: Array<Record<string, string>> = [];
@@ -210,7 +210,7 @@ test('nada fica inalcançável fora da borda, em nenhuma largura', async ({ page
     const linha: Record<string, string> = { tela };
     for (const { nome, largura, altura } of LARGURAS) {
       await page.setViewportSize({ width: largura, height: altura });
-      await page.getByTitle(tela, { exact: true }).click();
+      await irPara(page, tela);
       await page.waitForLoadState('networkidle').catch(() => {});
       await aguardarTelaMontada(page);
       await aguardarAnimacoes(page);
@@ -221,6 +221,20 @@ test('nada fica inalcançável fora da borda, em nenhuma largura', async ({ page
     }
     medidas.push(linha);
   }
+
+  // A barra do topo com o menu da conta aberto: o painel pende do canto direito.
+  const comMenu: Record<string, string> = { tela: 'Gestão › menu da conta' };
+  for (const { nome, largura, altura } of LARGURAS) {
+    await page.setViewportSize({ width: largura, height: altura });
+    await irPara(page, 'Gestão');
+    await aguardarTelaMontada(page);
+    await botaoDaConta(page).click();
+    const { sobra, culpado } = await medirEstouro(page);
+    comMenu[nome] = sobra > 0 ? `+${sobra}px` : 'ok';
+    if (sobra > 0) estouros.push({ tela: comMenu.tela, largura: nome, sobra, culpado });
+    await page.keyboard.press('Escape');
+  }
+  medidas.push(comMenu);
 
   console.log('\n── conteúdo fora da borda, por tela e largura ──');
   console.table(medidas);
@@ -323,7 +337,7 @@ async function medirTextoNoPainel(page: Page, id: string) {
 test('a Gestão nova com o painel aberto cabe no notebook e no 1024', async ({ page }) => {
   test.setTimeout(180000);
   await loginWithPassword(page, loginEmail, loginPassword);
-  await page.getByTitle('Gestão (nova)', { exact: true }).click();
+  await page.getByTitle('Gestão', { exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Gestão', exact: true })).toBeVisible();
   const linhas = page.locator('table tbody tr[data-os]');
   await expect.poll(() => linhas.count()).toBeGreaterThan(0);

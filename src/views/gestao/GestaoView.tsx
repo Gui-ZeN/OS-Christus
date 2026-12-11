@@ -6,7 +6,6 @@ import {
   AtualizarIcon,
   AvisoIcon,
   BaixarDocumentoIcon,
-  BuscarIcon,
   CarregandoIcon,
   FecharIcon,
   LocalIcon,
@@ -26,6 +25,7 @@ import {
   placaFiltroVermelha,
   placaLeve,
 } from '../../components/sv/denso';
+import { BuscaDaMoldura } from '../../components/sv/Moldura';
 import { useApp } from '../../context/AppContext';
 import { useAgora } from '../../hooks/useAgora';
 import { useAlternarAgua } from '../../hooks/useAlternarAgua';
@@ -661,27 +661,19 @@ export function GestaoView() {
       ref={raizRef}
       className="relative flex min-h-0 flex-1 flex-col overflow-hidden bg-sv-chao font-sv text-[14px] leading-[1.45] text-sv-tinta caret-sv-azul accent-sv-azul selection:bg-[var(--sv-selecao)] selection:text-sv-tinta [--color-roman-primary:var(--sv-azul)]"
     >
-      {/* Topo da tela: o nome e a busca, que procura em TODAS as OS. */}
-      <div className="flex min-h-[52px] items-center gap-4 border-b border-sv-regua px-[18px] py-2">
-        <h1 className="font-placa text-[26px] font-extrabold leading-none tracking-[0.02em]">Gestão</h1>
-        <label className="flex h-[34px] max-w-[600px] flex-1 items-center gap-2.5 rounded-[3px] border-2 border-sv-regua-forte bg-sv-placa px-3 focus-within:outline-3 focus-within:outline-offset-2 focus-within:outline-sv-azul">
-          <BuscarIcon size={16} className="shrink-0 text-sv-tinta-2" />
-          <input
-            ref={buscaRef}
-            type="search"
-            value={busca}
-            onChange={event => setBusca(event.target.value)}
-            onKeyDown={event => {
-              if (event.key === 'Enter' && linhas[0]) selecionar(linhas[0].ticket.id);
-            }}
-            placeholder="Buscar em todas as OS: número, assunto, sede, solicitante, responsável…"
-            autoComplete="off"
-            aria-label="Buscar em todas as OS por número, assunto, sede, local, classificação, solicitante ou responsável"
-            className="min-w-0 flex-1 self-stretch border-0 bg-transparent text-[15px] placeholder:text-sv-tinta-3 [&:focus-visible]:outline-none"
-          />
-          <kbd className="rounded-[2px] bg-sv-tinta px-1.5 py-0.5 font-placa text-[11px] font-bold tracking-[0.06em] text-sv-chao max-md:hidden">CTRL K</kbd>
-        </label>
-      </div>
+      {/* O nome da tela fica para o leitor de tela; quem vê lê o item aceso no menu do topo.
+          A busca, que procura em TODAS as OS, mora no topo (F3.1). */}
+      <h1 className="sr-only">Gestão</h1>
+      <BuscaDaMoldura
+        inputRef={buscaRef}
+        value={busca}
+        onChange={event => setBusca(event.target.value)}
+        onKeyDown={event => {
+          if (event.key === 'Enter' && linhas[0]) selecionar(linhas[0].ticket.id);
+        }}
+        placeholder="Buscar em todas as OS: número, assunto, sede, solicitante, responsável…"
+        aria-label="Buscar em todas as OS por número, assunto, sede, local, classificação, solicitante ou responsável"
+      />
 
       {/* Placas-filtro: as etapas, os recortes de problema e, à direita, os de quem olha. */}
       <div role="toolbar" aria-label="Filtrar a lista de OS" className="flex flex-wrap items-center gap-1.5 border-b border-sv-regua px-[18px] py-3">
