@@ -28,7 +28,7 @@ const base = {
 describe('linhaDoPdf', () => {
   it('as nove colunas, com a etapa (não o status) e os dias na etapa', () => {
     expect(linhaDoPdf(base, 'PQL3', agora)).toEqual([
-      'OS-0001', 'Reparo na quadra', 'PQL3', 'Pintura', 'Construtora', 'Ricardo', 'Em orçamento', '0/6', '33 dias',
+      'OS-0001', 'PQL3 - Reparo na quadra', 'PQL3', 'Pintura', 'Construtora', 'Ricardo', 'Em orçamento', '0/6', '33 dias',
     ]);
   });
 
@@ -48,5 +48,19 @@ describe('linhaDoPdf', () => {
       agora
     );
     expect(suspensa[6]).toBe('Suspensa (estava em Em orçamento)');
+  });
+});
+
+/** O nome da OS (F3.5) no papel: o mesmo da tela, montado na leitura. */
+describe('linhaDoPdf: o nome da OS', () => {
+  it('triada: sede, ambientes, andar e assunto; o assunto gravado não muda', () => {
+    const triada = { ...base, ambientes: ['quadra', 'telhado'], andar: '2' } as unknown as Ticket;
+    expect(linhaDoPdf(triada, 'PQL3', agora)[1]).toBe('PQL3 - Quadra/Telhado - 2º andar - Reparo na quadra');
+    expect(triada.subject).toBe('Reparo na quadra');
+  });
+
+  it('andar "não informado" some do nome; a sede é a que a tela resolveu', () => {
+    const triada = { ...base, ambientes: ['banheiro'], andar: 'nao-informado' } as unknown as Ticket;
+    expect(linhaDoPdf(triada, 'PQL 3', agora)[1]).toBe('PQL 3 - Banheiro - Reparo na quadra');
   });
 });

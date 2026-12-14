@@ -82,14 +82,14 @@ export function descreverRecorte(filtros = {}, { total = 0, exibidas = 0 } = {})
 
 const COLUNAS = [
   { label: 'OS', w: 60 },
-  { label: 'Assunto' },
+  { label: 'Nome da OS' }, // F3.5: Sede - Ambiente - Andar - Assunto (nomeDaOs)
   { label: 'Sede', w: 46 },
   { label: 'Serviço', w: 88 },
   { label: 'Equipe', w: 78 },
   { label: 'Responsável', w: 88 },
   { label: 'Etapa', w: 92 },
   // 50 e não 42: medido, "MARCOS" pede 38pt de largura útil e a coluna dava 30 — o
-  // cabeçalho partia no meio da palavra ("MARC / OS"). Os 8pt saem do Assunto, que é
+  // cabeçalho partia no meio da palavra ("MARC / OS"). Os 8pt saem do Nome da OS, que é
   // a coluna elástica. "PARADA HÁ" também quebra, mas entre palavras, e lê bem.
   { label: 'Marcos', w: 50, align: 'center' },
   { label: 'Parada há', w: 58, align: 'right' },

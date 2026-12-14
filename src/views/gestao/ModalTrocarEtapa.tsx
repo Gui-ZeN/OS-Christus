@@ -350,6 +350,13 @@ function TrocaDeEtapa({
           )}
         </div>
 
+        {/* De Nova OS só se sai pelo Triar ou cancelando (F3.5): o servidor recusa o resto. */}
+        {atual === ETAPA.NOVA && (
+          <p className="text-[13px] text-sv-tinta-2">
+            <b className="font-semibold text-sv-tinta">Para aceitar, use o Triar (T).</b> Ele pede equipe, urgência e local de uma vez.
+          </p>
+        )}
+
         {/* O destaque: o caminho comum, com o foco. */}
         {destinos.reabrindo ? (
           destinos.reabrirEm && (
@@ -406,7 +413,7 @@ function TrocaDeEtapa({
         {/* O resto: voltar, pular para o meio, cancelar. Menor, de propósito. */}
         {(destinos.outras.length > 0 || destinos.cancelar) && (
           <div className="grid gap-1.5">
-            <p className={rotuloDoCampo}>{destinos.reabrindo ? 'Ou reabrir em' : 'Voltar ou pular para'}</p>
+            <p className={rotuloDoCampo}>{destinos.reabrindo ? 'Ou reabrir em' : atual === ETAPA.NOVA ? 'Ou' : 'Voltar ou pular para'}</p>
             <div className="flex flex-wrap gap-1.5">
               {destinos.outras.map(d => {
                 const volta = tipoDaMudanca(ticket.status, d) === 'volta';

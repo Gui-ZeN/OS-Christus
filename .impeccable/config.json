@@ -1,0 +1,17 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "broken-image",
+        "value": "*",
+        "files": [
+          "tests/gestao-triar.e2e.spec.ts"
+        ],
+        "createdAt": "2026-12-14T17:30:35.339Z",
+        "reason": "front F3.5: o <img src=x onerror> é o assunto hostil de propósito (caso de ataque do seguranca), fixture de teste, não UI"
+      }
+    ]
+  }
+}

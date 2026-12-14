@@ -1,4 +1,5 @@
 import type { Ticket } from '../types';
+import { AMBIENTES, palpiteDoLocal } from '../../api/_lib/localDaOs.js';
 
 /**
  * ONDE, extraído do texto do pedido.
@@ -17,87 +18,22 @@ import type { Ticket } from '../types';
  * 2. **Derivado na leitura, não gravado.** É função pura do assunto: gravar criaria
  *    uma segunda verdade que envelhece toda vez que o vocabulário melhorar. Com ~270
  *    OS em memória, calcular na hora não custa nada.
+ *    ⚠️ Desde a F3.5 (14/12/2026) a triagem GRAVA o local escolhido (`ambientes`), com o
+ *    palpite só pré-marcando: a escolha de uma pessoa não envelhece com o vocabulário. O
+ *    palpite derivado continua valendo para a OS antiga, que não tem `ambientes`.
  *
  * Cobertura medida em produção: 157 das 270 OS (58%). O resto não tem lugar
  * reconhecível no assunto — e aí a resposta certa é "não sei", não um palpite.
  */
 
-/** Vocabulário tirado das palavras que mais aparecem nos assuntos reais. */
-const LUGARES: Array<[string, RegExp]> = [
-  ['telhado', /telhado|telhas?\b|cobertura|coberta\b/],
-  ['laje', /\blaje/],
-  ['patio', /\bpatio/],
-  ['quadra', /\bquadra/],
-  ['refeitorio', /refeitorio|cantina|copa\b/],
-  ['banheiro', /banheiro|vestiario|sanitario/],
-  ['biblioteca', /biblioteca/],
-  ['recepcao', /recepcao|acolhida/],
-  ['portaria', /portaria/],
-  ['portao', /portao|portoes/],
-  ['elevador', /elevador/],
-  ['estacionamento', /estacionamento|garagem/],
-  ['teatro', /teatro|auditorio/],
-  ['laboratorio', /laboratorio|\blab\b/],
-  ['sala', /\bsalas?\b/],
-  ['corredor', /corredor|\bhall\b|passagem/],
-  ['escada', /escada/],
-  ['parquinho', /parquinho|playground/],
-  ['piscina', /piscina/],
-  ['almoxarifado', /almoxarifado|deposito/],
-  ['secretaria', /secretaria/],
-  ['bosque', /bosque|jardim|arvore/],
-  ['clinica', /clinica|odontologia|enfermaria/],
-  ['muro', /\bmuro/],
-  ['fachada', /fachada|letreiro/],
-  ['caixa-dagua', /caixa d.agua|reservatorio|cisterna|\bpoco\b/],
-];
+// ⚠️ O VOCABULÁRIO MUDOU-SE (F3.5, 14/12/2026) para `api/_lib/localDaOs.js`, que a triagem,
+// o servidor e o nome da OS também usam. Duas listas de lugares divergiriam no primeiro
+// sinônimo novo, e a recorrência contaria por uma enquanto a triagem grava pela outra.
 
-export const PLACE_LABEL: Record<string, string> = {
-  telhado: 'Telhado/cobertura',
-  laje: 'Laje',
-  patio: 'Pátio',
-  quadra: 'Quadra',
-  refeitorio: 'Refeitório/cantina',
-  banheiro: 'Banheiro/vestiário',
-  biblioteca: 'Biblioteca',
-  recepcao: 'Recepção',
-  portaria: 'Portaria',
-  portao: 'Portão',
-  elevador: 'Elevador',
-  estacionamento: 'Estacionamento',
-  teatro: 'Teatro/auditório',
-  laboratorio: 'Laboratório',
-  sala: 'Sala',
-  corredor: 'Corredor/hall',
-  escada: 'Escada',
-  parquinho: 'Parquinho',
-  piscina: 'Piscina',
-  almoxarifado: 'Almoxarifado',
-  secretaria: 'Secretaria',
-  bosque: 'Bosque/área verde',
-  clinica: 'Clínica',
-  muro: 'Muro',
-  fachada: 'Fachada',
-  'caixa-dagua': 'Caixa d’água',
-};
-
-/**
- * Andar, quando dito: "4º andar", "térreo", "subsolo".
- *
- * A classe de caracteres tem cinco variantes do indicador ordinal porque o dado real
- * traz "4⁰ andar" com ZERO SOBRESCRITO (U+2070) — quem digitou não usou o "º".
- */
-const ANDAR = /(\d{1,2})\s*[oa°ºª⁰]?\s*andar|\bterreo\b|\bsubsolo\b|\bmezanino\b/;
-
-function normalizar(texto: string): string {
-  return String(texto || '')
-    .normalize('NFD')
-    .replace(/[̀-ͯ]/g, '')
-    .toLowerCase()
-    // Tira só o colchete CURTO do código de sede ("[PQL 02]"). Muitos assuntos vêm
-    // inteiros dentro de colchetes — apagar todos apagaria o texto todo.
-    .replace(/\[[a-z0-9 ./-]{1,12}\]/g, ' ');
-}
+/** Os rótulos dos ambientes, pelo id (o vocabulário é o de `localDaOs.js`). */
+export const PLACE_LABEL: Record<string, string> = Object.fromEntries(
+  AMBIENTES.map(ambiente => [ambiente.id, ambiente.rotulo])
+);
 
 export interface PlaceHint {
   tags: string[];
@@ -105,13 +41,11 @@ export interface PlaceHint {
 }
 
 export function placeHintOf(subject: string | undefined | null): PlaceHint {
-  const texto = normalizar(subject || '');
-  if (!texto) return { tags: [], floor: null };
-
-  const tags = LUGARES.filter(([, rx]) => rx.test(texto)).map(([tag]) => tag);
-  const m = texto.match(ANDAR);
-  const floor = m ? (m[1] ? `${m[1]}º andar` : m[0].trim()) : null;
-  return { tags, floor };
+  // Fortes e fracos: para CONTAR repetição, "sala" e "passagem" valem (sempre valeram aqui).
+  const palpite = palpiteDoLocal(subject || '');
+  const andar = palpite.andar;
+  const floor = andar === null ? null : andar === 'terreo' ? 'terreo' : `${andar}º andar`;
+  return { tags: [...palpite.ambientes, ...palpite.sugeridos], floor };
 }
 
 export interface RecurrentPlace {
@@ -133,7 +67,9 @@ export function recurrentPlaces(tickets: Ticket[], minimo = 2): RecurrentPlace[]
   for (const ticket of tickets) {
     const sede = (ticket.sede || '').trim();
     if (!sede) continue;
-    for (const tag of placeHintOf(ticket.subject).tags) {
+    // Triada (F3.5): vale a escolha gravada. Antiga, sem `ambientes`: o palpite do assunto.
+    const tags = ticket.ambientes?.length ? ticket.ambientes : placeHintOf(ticket.subject).tags;
+    for (const tag of tags) {
       const chave = `${sede}::${tag}`;
       const atual = grupos.get(chave) || { sede, tag, ticketIds: [] };
       atual.ticketIds.push(ticket.id);

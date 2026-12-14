@@ -431,3 +431,18 @@ describe('mutantes vivos do auditor (F3.4)', () => {
     ]);
   });
 });
+
+/** F3.5 (A10): o detalhe torto é barrado com a frase do servidor, e não vira "verifique a conexão". */
+describe('planoDoPainel: o detalhe do local segue a regra do servidor', () => {
+  it('quebra de linha ou caractere de controle não vai ao PATCH', async () => {
+    const { planoDoPainel, montarPropriedades } = await import('../../src/hooks/propriedadesDaOs');
+    const ticket = { id: 'OS-1', time: new Date('2026-12-01T12:00:00-03:00'), status: 'Em andamento', location: '', sector: 'E-mail', history: [] } as unknown as import('../../src/types').Ticket;
+    const { rascunho, base } = montarPropriedades(ticket, []);
+    const diretorio = { carregado: true, equipes: [], ativos: [], todos: [] };
+    const catalogo = { macroServices: [], servicos: [] };
+    const torto = planoDoPainel({ rascunho: { ...rascunho, detalhe: 'sala 3\nbloco B' }, base, ticket, diretorio, catalogo });
+    expect(torto).toEqual({ ok: false, motivo: expect.stringContaining('uma linha') });
+    const bom = planoDoPainel({ rascunho: { ...rascunho, detalhe: 'sala 3, bloco B' }, base, ticket, diretorio, catalogo });
+    expect(bom.ok && bom.updates.location).toBe('sala 3, bloco B');
+  });
+});

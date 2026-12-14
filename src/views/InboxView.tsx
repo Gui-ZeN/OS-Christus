@@ -55,7 +55,7 @@ import {
 import { DateTimePicker } from './inbox/DateTimePicker';
 import { parseInputDateTime } from '../utils/date';
 import { NextActionStrip } from './inbox/NextActionStrip';
-import { responsavelAoAceitar } from './inbox/responsavelAoAceitar';
+import { pedirTriarNaUrl } from '../navegacao/url';
 import { CampoDataDaEtapa, hojeEmFortaleza, limitesDaData, problemaNaDataDaEtapa } from '../components/ui/CampoDataDaEtapa';
 import { ThirdPartyModal } from './inbox/ThirdPartyModal';
 import { TicketHistory } from './inbox/TicketHistory';
@@ -65,7 +65,7 @@ import { motivoQueImpedeEtapa } from '../utils/statusChangeGuard';
 
 
 
-import { opcoesComOAtual, resolverClassificacao } from './inbox/classificacao';
+import { opcoesComOAtual } from './inbox/classificacao';
 
 
 
@@ -138,8 +138,8 @@ export function InboxView() {
     addTicket,
     currentUser,
   } = useApp();
-  // Toda troca de etapa desta tela vai pela ação do servidor (F2.0b). O Aceitar OS ainda
-  // não: vira a ação `aceitar` na F2.3b.
+  // Toda troca de etapa desta tela vai pela ação do servidor (F2.0b). O Aceitar OS não
+  // grava mais aqui: leva ao Triar da Gestão (F3.5, `irParaOTriar`).
   const trocarEtapa = useTrocaDeEtapa();
   // Nota e resposta vão pela ação `escrever` (F2.2a), não pelo PATCH. A mensagem à
   // Diretoria saiu em 04/12/2026, junto com o papel Diretor.
@@ -797,20 +797,6 @@ export function InboxView() {
     await criarNoCatalogoRapido('serviceCatalog', name, () => setNewServiceName(''));
   };
 
-  /**
-   * ⚠️ A REGRA SAIU DAQUI PARA `inbox/classificacao.ts`, e o motivo é o que ela fazia
-   * antes: `catalogo.find(...)?.id || ''` APAGAVA a classificação quando o catálogo
-   * não conhecia mais o item. A armadilha só está adormecida porque nenhum item de
-   * produção está inativo — e desativar é o único caminho de limpeza que sobra, já
-   * que 16 dos 20 macroserviços não podem ser excluídos.
-   */
-  const resolveClassificationSelection = () =>
-    resolverClassificacao(
-      { macroServiceId: formDoPainel.macroServiceId, serviceCatalogId: formDoPainel.serviceCatalogId },
-      { macroServices: catalogMacroServices, servicos: serviceCatalog },
-      activeTicket
-    );
-
   const resolveReopenStatus = () => {
     if (activeTicket.status === TICKET_STATUS.CLOSED) return TICKET_STATUS.IN_PROGRESS;
     if (activeTicket.status === TICKET_STATUS.CANCELED) return TICKET_STATUS.NEW;
@@ -843,124 +829,17 @@ export function InboxView() {
     }
   };
 
-  const handleAcceptTicket = async () => {
+  /**
+   * "ACEITAR OS" LEVA AO TRIAR DA GESTÃO (F3.5, 12/2026). A Caixa não aceita mais: o aceite
+   * é a ação `aceitar` do servidor, que exige equipe, urgência e o LOCAL escolhido (ambiente
+   * e andar), e o servidor fechou o PATCH Nova OS → Em análise (409 `use-a-acao`). O botão
+   * abre a Gestão nesta OS com o Triar por cima (`?view=gestao&os=OS-x&triar=1`); nada é
+   * gravado daqui. Recusar continua aqui (é o cancelamento com motivo, pela ação).
+   */
+  const irParaOTriar = () => {
     if (isSending) return;
-    // Aceitar grava a equipe e o terceiro: sem o diretório, eles sairiam vazios.
-    if (!diretorioCarregado) {
-      showToast(AVISO_SEM_DIRETORIO, 6000);
-      return;
-    }
-
-    if (!techTeam) {
-      showToast('Defina a equipe responsável antes de aceitar a OS.', 3000);
-      return;
-    }
-
-    if (!ticketPriority) {
-      showToast('Defina o grau de urgência antes de aceitar a OS.', 3000);
-      return;
-    }
-
-    // O terceiro é opcional também aqui — ver o comentário em `handleSaveQuickPanel`.
-
-    /**
-     * Sem terceiro escolhido, o destino é a EQUIPE.
-     *
-     * O texto anterior caía em "Terceiro selecionado", que ia parar no histórico como
-     * "encaminhada para Terceiro selecionado" — uma frase que afirma o que não
-     * aconteceu. O nome da equipe é verdade e é útil: diz para onde a OS foi.
-     */
-    const target = isExternalTeam
-      ? (selectedThirdParties.map(vendor => vendor.name).join(', ') || techTeam)
-      : techTeam;
-    // Aceitar a OS no painel já é o ato de triagem — o motivo é opcional aqui.
-    const statusReason = statusTransitionReason.trim();
-    const nextClassification = resolveClassificationSelection();
-    const nextSector = formDoPainel.local.trim() || activeTicket.sector || 'Email';
-    const nextLocation = formDoPainel.detalhe.trim() || activeTicket.location || '';
-    if (!dataDaEtapaOk()) return;
-    // Quem aceita vira responsável, se a OS ainda não tem um — ver responsavelAoAceitar.
-    const responsavel = responsavelAoAceitar(activeTicket, currentUser);
-    setIsSending(true);
-    try {
-      const persisted = await updateTicket(activeTicket.id, {
-        status: TICKET_STATUS.WAITING_TECH_OPINION,
-        ...(responsavel ? { responsible: responsavel } : {}),
-        priority: ticketPriority,
-        assignedTeam: techTeam,
-        ...propriedades.camposDoTerceiro(),
-        sector: nextSector,
-        location: nextLocation,
-        macroServiceId: nextClassification.macroServiceId,
-        macroServiceName: nextClassification.macroServiceName,
-        serviceCatalogId: nextClassification.serviceCatalogId,
-        serviceCatalogName: nextClassification.serviceCatalogName,
-        history: [
-          ...activeTicket.history,
-          /**
-           * ⚠️ O AVISO E O MOTIVO SÃO DUAS ENTRADAS, DE PROPÓSITO.
-           *
-           * Eram uma frase só, e essa frase começava com "Triagem concluída" — um
-           * marcador que o filtro público reconhece. O motivo DIGITADO ia junto para
-           * a página do solicitante, e agora iria também para o PDF, que circula.
-           *
-           * Separar resolve os dois lados sem escolher entre eles: o solicitante
-           * continua sabendo que a OS foi aceita, e o que alguém escreveu à mão fica
-           * marcado como interno na origem, não dependendo de o filtro adivinhar.
-           */
-          {
-            id: crypto.randomUUID(),
-            type: 'system',
-            sender: displayActorLabel,
-            time: new Date(),
-            text: `Triagem concluída. OS aceita com prioridade ${ticketPriority}, local ${nextSector}${nextLocation ? `, detalhe do local ${nextLocation}` : ''} e encaminhada para ${target}.`,
-          },
-          ...(statusReason
-            ? [{
-                id: crypto.randomUUID(),
-                type: 'system' as const,
-                sender: displayActorLabel,
-                time: new Date(),
-                text: `Motivo da transição: ${statusReason}.`,
-                visibility: 'internal' as const,
-              }]
-            : []),
-          ...(responsavel
-            ? [{
-                id: crypto.randomUUID(),
-                type: 'system' as const,
-                sender: displayActorLabel,
-                time: new Date(),
-                text: `Responsável pela OS: ${responsavel.name} (${responsavel.email}), ao aceitar.`,
-                visibility: 'internal' as const,
-              }]
-            : []),
-        ],
-      }, { sendEmailUpdate: sendStatusEmailUpdate, statusDate: dataDaEtapa });
-
-      if (!persisted) {
-        showToast('A OS não foi aceita — verifique a conexão e tente de novo.', 5000);
-        return;
-      }
-      propriedades.marcarComoGravado();
-      setStatusDraft(TICKET_STATUS.WAITING_TECH_OPINION);
-      voltarDataParaHoje();
-      showToast('Triagem concluída e OS aceita.', 2500);
-    } finally {
-      window.setTimeout(() => setIsSending(false), 600);
-    }
-  };
-
-  // Aceitar a partir do resumo colapsado: se faltar equipe/urgência, expande o
-  // painel pra preencher (em vez de só dar erro); senão aceita direto.
-  const handleAcceptFromCollapsed = () => {
-    if (isSending) return;
-    if (!techTeam || !ticketPriority) {
-      setQuickPanelExpanded(true);
-      showToast('Defina a equipe responsável e a urgência para aceitar a OS.', 3000);
-      return;
-    }
-    handleAcceptTicket();
+    pedirTriarNaUrl(activeTicket.id);
+    navigateTo('gestao');
   };
 
   // Botão principal de ação: transição de status + registro no histórico
@@ -2693,12 +2572,13 @@ export function InboxView() {
                     </div>
                     {activeTicket.status === TICKET_STATUS.NEW ? (
                       <>
-                        {campoDataDaEtapa('Data da triagem')}
+                        {/* Sem "Data da triagem" (F3.5): o aceite é no Triar da Gestão, e o Recusar pede a data no modal dele. */}
                         <div className="grid grid-cols-2 gap-2">
                           <button
                             type="button"
-                            onClick={handleAcceptFromCollapsed}
+                            onClick={irParaOTriar}
                             disabled={isSending}
+                            title="Abre o Triar desta OS na Gestão: equipe, urgência e local de uma vez"
                             className="inline-flex items-center justify-center gap-2 rounded-sm bg-roman-sidebar px-3 py-2 text-xs font-medium text-white hover:text-roman-on-primary transition-colors hover:bg-roman-primary-hover disabled:opacity-60"
                           >
                             {isSending ? <Loader2 size={14} className="animate-spin" /> : <CheckCircle size={14} />}
@@ -2958,11 +2838,11 @@ export function InboxView() {
 
                   {activeTicket.status === TICKET_STATUS.NEW ? (
                     <div className="grid grid-cols-1 gap-2">
-                      {campoDataDaEtapa('Data da triagem')}
                       <div className="grid grid-cols-2 gap-2">
                       <button
-                        onClick={handleAcceptTicket}
+                        onClick={irParaOTriar}
                         disabled={isSending}
+                        title="Abre o Triar desta OS na Gestão: equipe, urgência e local de uma vez"
                         className="inline-flex items-center justify-center gap-2 rounded-sm bg-roman-sidebar px-3 py-2 text-xs font-medium text-white hover:text-roman-on-primary transition-colors hover:bg-roman-primary-hover disabled:opacity-60"
                       >
                         {isSending ? <Loader2 size={14} className="animate-spin" /> : <CheckCircle size={14} />}

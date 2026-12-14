@@ -46,6 +46,38 @@ export function queryComOs(query: string, id: string | null): string {
 export const lerOsDaUrl = () => osDaQuery(window.location.search);
 
 /**
+ * O TRIAR NA CHEGADA (F3.5): `?view=gestao&os=OS-0123&triar=1`. É como o "Aceitar OS" da
+ * Caixa leva à Gestão: a Caixa não aceita mais, e a Gestão abre a OS com o Triar por cima.
+ * A Gestão lê o pedido ao montar e o tira da URL (`tirarTriarDaUrl`): recarregar depois de
+ * fechar o modal não o reabre. Só abre se a OS ainda estiver em Nova OS (decisão da tela).
+ */
+export const PARAMETRO_DO_TRIAR = 'triar';
+
+export function queryDoTriar(query: string, id: string): string {
+  const params = new URLSearchParams(queryComOs(query, id));
+  if (!params.has(PARAMETRO_DA_OS)) return queryComOs(query, null);
+  params.set(PARAMETRO_DO_TRIAR, '1');
+  return `?${params.toString()}`;
+}
+
+export const triarNaQuery = (query: string) => new URLSearchParams(query).get(PARAMETRO_DO_TRIAR) === '1';
+export const lerTriarDaUrl = () => triarNaQuery(window.location.search);
+
+/** Grava `?os=…&triar=1` na URL; quem chama troca de tela em seguida (`navigateTo('gestao')`). */
+export function pedirTriarNaUrl(id: string) {
+  const query = queryDoTriar(window.location.search, id);
+  window.history.replaceState(window.history.state, '', `${window.location.pathname}${query}${window.location.hash}`);
+}
+
+export function tirarTriarDaUrl() {
+  const params = new URLSearchParams(window.location.search);
+  if (!params.has(PARAMETRO_DO_TRIAR)) return;
+  params.delete(PARAMETRO_DO_TRIAR);
+  const texto = params.toString();
+  window.history.replaceState(window.history.state, '', `${window.location.pathname}${texto ? `?${texto}` : ''}${window.location.hash}`);
+}
+
+/**
  * `replaceState`, e não `pushState`: andar pela lista com J/K não pode encher o
  * Voltar do navegador de uma entrada por OS.
  */

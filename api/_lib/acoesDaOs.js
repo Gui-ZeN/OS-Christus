@@ -20,6 +20,10 @@ export const ACOES_DA_OS = new Map([
   // F2.2a: o papel da AÇÃO é o mais largo dos modos; o do modo é conferido em
   // `MODOS_DE_ESCRITA`, também antes de ler a OS.
   ['escrever', Object.freeze({ papeis: Object.freeze(['Admin', 'Gestor']) })],
+  // F3.5: o aceite da triagem (a ÚNICA saída de Nova OS além do cancelamento) e a correção
+  // do local depois dele.
+  ['aceitar', Object.freeze({ papeis: Object.freeze(['Admin', 'Gestor']) })],
+  ['corrigir-local', Object.freeze({ papeis: Object.freeze(['Admin', 'Gestor']) })],
 ]);
 
 /** A ação pelo nome EXATO, ou `null`. Nada de normalizar: apelido é outra ação. */
@@ -82,6 +86,17 @@ export const CODIGOS_DE_RECUSA_DA_ACAO = Object.freeze({
   'anexos-demais': 400, // mais que MAX_ANEXOS_DA_NOTA
   // ── escrever ao solicitante pela fila (F2.2b-1) ──
   'limite-de-respostas': 429, // 21ª resposta ao solicitante da mesma pessoa em 10 min; nada gravado
+  // ── aceitar / corrigir-local (F3.5) ──
+  'use-aceitar': 409, // trocar-etapa saindo de Nova OS para outra que não Cancelada: use a ação aceitar
+  'equipe-ausente': 400,
+  'equipe-invalida': 400, // fora das equipes ativas de `teams`, igualdade exata
+  'urgencia-invalida': 400, // fora de Urgente | Alta | Trivial, sem normalizar
+  'ambiente-invalido': 400, // 1..5 ids de AMBIENTES, sem repetição (localDaOs.js)
+  'andar-invalido': 400, // id de ANDARES; nao-se-aplica ⇔ todos os ambientes sem andar
+  'detalhe-obrigatorio': 400, // "Outro" sem detalhe
+  'detalhe-invalido': 400, // não é texto, tem quebra/controle/bidi, ou passa de 200
+  'terceiro-invalido': 400, // forma, inexistente, inativo, ou com equipe interna
+  'avisar-invalido': 400, // avisar que não é booleano
 });
 
 // ── Formatos fechados ────────────────────────────────────────────────────────────
@@ -99,6 +114,27 @@ export function idDaOsValido(id) {
 const CHAVE_DA_ACAO = /^etapa-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 export function chaveDaAcaoValida(chave) {
   return typeof chave === 'string' && CHAVE_DA_ACAO.test(chave);
+}
+
+/**
+ * As chaves das ações da F3.5: `aceite-<uuid>` e `local-<uuid>`, minúsculas. Prefixos
+ * PRÓPRIOS pelo mesmo motivo do `nota-`: a chave vira o id da entrada de histórico, e com
+ * prefixos distintos uma ação nunca alcança a entrada da outra.
+ */
+const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
+const CHAVE_DO_ACEITE = new RegExp(`^aceite-${UUID}$`);
+const CHAVE_DO_LOCAL = new RegExp(`^local-${UUID}$`);
+export function chaveDoAceiteValida(chave) {
+  return typeof chave === 'string' && CHAVE_DO_ACEITE.test(chave);
+}
+export function chaveDoLocalValida(chave) {
+  return typeof chave === 'string' && CHAVE_DO_LOCAL.test(chave);
+}
+
+/** As urgências da OS, por igualdade exata (`'alta'` e `' Alta'` são recusadas). */
+const URGENCIAS = new Set(['Urgente', 'Alta', 'Trivial']);
+export function urgenciaValida(valor) {
+  return typeof valor === 'string' && URGENCIAS.has(valor);
 }
 
 const ETAPAS_DE_DESTINO = Object.freeze(Object.values(ETAPA));

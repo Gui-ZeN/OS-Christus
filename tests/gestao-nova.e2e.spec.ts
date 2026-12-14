@@ -168,7 +168,9 @@ test.describe('Gestão (nova)', () => {
     await expect(painel.getByRole('heading', { name: 'Linha do tempo' })).toBeVisible();
     // O painel escreve (F2.1c) e, desde a F2.1d, tem as três ações, ligadas.
     await expect(painel.getByRole('form', { name: 'Escrever na OS' })).toBeVisible();
-    for (const acao of ['Trocar etapa', 'Escrever', 'Atribuir']) {
+    // Na Nova OS, desde a F3.5, a ação principal é o Triar, no lugar do Trocar etapa.
+    const principal = (await primeira.innerText()).includes('Nova OS') ? 'Triar' : 'Trocar etapa';
+    for (const acao of [principal, 'Escrever', 'Atribuir']) {
       await expect(painel.getByRole('button', { name: acao, exact: true })).toBeEnabled();
     }
   });

@@ -113,6 +113,9 @@ export function textoDaBusca(linha: LinhaDeOs): string {
     linha.sede,
     t.sede || '',
     linha.local,
+    // O nome da OS (F3.5) traz o ambiente e o andar escolhidos no Triar: "telhado" acha a OS
+    // triada como Telhado mesmo que o assunto não diga.
+    linha.nome,
     linha.classificacao,
     linha.responsavel || '',
     linha.responsavelEmail || '',

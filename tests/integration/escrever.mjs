@@ -584,9 +584,8 @@ const entradaDaTela = (text, visibility) => ({ id: `x-${randomUUID()}`, type: 's
 await semear(P, { status: 'Nova OS' });
 for (const [tela, updates] of [
   ['painel (InboxView)', { priority: 'Alta', history: [entradaDaTela('Painel da OS atualizado: Urgência.', 'internal')] }],
-  ['aceite (InboxView, 3 entradas)', { status: 'Aguardando Parecer Técnico', priority: 'Alta', history: [
-    entradaDaTela('Triagem concluída. OS aceita com prioridade Alta, local Email e encaminhada para Construtora.'),
-    entradaDaTela('Motivo da transição: teste.', 'internal'), entradaDaTela('Responsável pela OS: Gestor (g@x), ao aceitar.', 'internal')] }],
+  // ⚠️ F3.5 (14/12/2026): o "aceite (InboxView, 3 entradas)" saiu daqui — o aceite é a ação
+  // `aceitar` e o PATCH com status responde 409 use-a-acao (acao-aceitar.mjs #60).
   ['água (OsBoardView)', { waterIssue: true, history: [entradaDaTela('Marcado risco de goteira/infiltração.', 'internal')] }],
   ['aguardando retorno (ConversaModal)', { followUpRequestedAt: new Date(), history: [entradaDaTela('Registrado: aguardando retorno.', 'internal')] }],
   ['responsável (ResponsavelModal)', { responsible: { email: 'g@x.example', name: 'G', setAt: new Date() }, history: [entradaDaTela('Responsável pela OS: G (g@x.example).', 'internal')] }],

@@ -1,5 +1,6 @@
 import { suspensaVigente } from '../../api/_lib/estadoDaOs.js';
 import { etapaDe } from '../../api/_lib/etapas.js';
+import { nomeDaOs } from '../../api/_lib/localDaOs.js';
 import { ATTENTION_KIND } from '../constants/attentionKind';
 import { isTicketOpen } from '../constants/ticketLifecycle';
 import type { CatalogSite } from '../services/catalogApi';
@@ -23,6 +24,12 @@ export const diaMes = (data: Date) => data.toLocaleDateString('pt-BR', { day: '2
 export interface LinhaDeOs {
   ticket: Ticket;
   sede: string;
+  /**
+   * O NOME DA OS (F3.5, decisão do dono): "Sede - Ambiente - Andar - Assunto", montado na
+   * leitura por `nomeDaOs` com a sede que a tela mostra (a sigla do catálogo). Só exibição:
+   * o `subject` gravado e o assunto dos e-mails não mudam.
+   */
+  nome: string;
   local: string;
   etapa: string;
   /** Dias NESTA etapa (`stageEnteredAt`), não a idade da OS. É o número da placa. */
@@ -52,9 +59,11 @@ export function linhaDaOs(ticket: Ticket, sites: CatalogSite[], agora: Date): Li
     : null;
   const suspensa = suspensaVigente(ticket, agora);
   const email = String(ticket.responsible?.email || '').trim().toLowerCase();
+  const sede = getTicketSiteLabel(ticket, sites);
   return {
     ticket,
-    sede: getTicketSiteLabel(ticket, sites),
+    sede,
+    nome: nomeDaOs({ ...ticket, sede, subject: repairMojibake(ticket.subject || '') }),
     local: [ticket.sector, ticket.location].map(parte => String(parte || '').trim()).filter(Boolean).join(', '),
     etapa,
     dias,

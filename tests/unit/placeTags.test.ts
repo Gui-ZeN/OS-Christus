@@ -78,6 +78,12 @@ describe('recurrentPlaces', () => {
     expect(r).toEqual([]);
   });
 
+  it('F3.5: a OS triada conta pelo local escolhido; a antiga, pelo assunto', () => {
+    const triada = { ...os('OS-1', 'ALD', 'Goteira no telhado'), ambientes: ['banheiro'] } as Ticket;
+    const lista = [triada, os('OS-2', 'ALD', 'Vazamento no banheiro'), os('OS-3', 'ALD', 'Goteira no telhado')];
+    expect(recurrentPlaces(lista).map(g => `${g.sede}:${g.tag}:${g.ticketIds.join('+')}`)).toEqual(['ALD:banheiro:OS-1+OS-2']);
+  });
+
   it('ordena do que mais repete para o que menos repete', () => {
     const lista = [
       os('OS-1', 'ALD', 'Goteira telhado'),

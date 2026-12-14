@@ -55,6 +55,14 @@ describe('destinosDaEtapa', () => {
     expect(d.outras).not.toContain('Concluída');
   });
 
+  it('Nova OS: só Cancelar (F3.5); o aceite é o Triar, e o servidor recusa o resto com use-aceitar', () => {
+    for (const papel of ['Gestor', 'Admin'] as const) {
+      expect(destinosDaEtapa('Nova OS', papel)).toEqual({
+        avancar: null, concluir: false, reabrirEm: null, outras: [], cancelar: true, reabrindo: false,
+      });
+    }
+  });
+
   it('encerrada reabre só nas etapas abertas, com a sugestão da Caixa', () => {
     const concluida = destinosDaEtapa('Encerrada', 'Gestor');
     expect(concluida).toMatchObject({ reabrindo: true, avancar: null, concluir: false, cancelar: false, reabrirEm: 'Em execução' });

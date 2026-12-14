@@ -55,6 +55,16 @@ export function destinosDaEtapa(status: string, papel: AppActorRole): DestinosDa
     };
   }
 
+  /*
+   * ⚠️ DE NOVA OS SE SAI PELO TRIAR OU CANCELANDO (F3.5, guarda G do servidor): a ação
+   * `trocar-etapa` recusa qualquer outro destino com `use-aceitar`, porque aceitar exige
+   * equipe, urgência e local. Oferecer "Avançar · Em análise" aqui seria um botão que
+   * sempre falha; o aceite é o modal Triar (`ModalTriar`).
+   */
+  if (atual === ETAPA.NOVA) {
+    return { avancar: null, concluir: false, reabrirEm: null, outras: [], cancelar: opcoes.includes(ETAPA.CANCELADA), reabrindo: false };
+  }
+
   const seguinte = etapaSeguinte(status);
   const avancar = seguinte && opcoes.includes(seguinte) ? seguinte : null;
   return {

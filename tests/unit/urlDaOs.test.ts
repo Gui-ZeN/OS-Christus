@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { osDaQuery, queryComOs } from '../../src/navegacao/url';
+import { osDaQuery, queryComOs, queryDoTriar, triarNaQuery } from '../../src/navegacao/url';
 
 /** `?os=` da Gestão nova: o que entra da URL e o que sai para ela (navegacao/url.ts). */
 describe('a OS na URL', () => {
@@ -35,5 +35,27 @@ describe('a OS na URL', () => {
 
   it('id inválido não chega à URL', () => {
     expect(queryComOs('?os=OS-0001', '<script>')).toBe('');
+  });
+});
+
+/** `?triar=1` (F3.5): o "Aceitar OS" da Caixa leva à Gestão nesta OS, com o Triar aberto. */
+describe('o Triar na URL', () => {
+  it('grava a OS, a tela e o pedido do Triar', () => {
+    const q = queryDoTriar('?status=Nova', 'os-0042');
+    expect(osDaQuery(q)).toBe('OS-0042');
+    expect(new URLSearchParams(q).get('view')).toBe('gestao');
+    expect(triarNaQuery(q)).toBe(true);
+    expect(new URLSearchParams(q).get('status')).toBe('Nova');
+  });
+
+  it('id sem formato de OS não pede Triar nenhum', () => {
+    expect(triarNaQuery(queryDoTriar('', '<img src=x>'))).toBe(false);
+    expect(osDaQuery(queryDoTriar('', '<img src=x>'))).toBeNull();
+  });
+
+  it('só "1" vale como pedido', () => {
+    expect(triarNaQuery('?os=OS-1&triar=1')).toBe(true);
+    expect(triarNaQuery('?os=OS-1&triar=true')).toBe(false);
+    expect(triarNaQuery('?os=OS-1')).toBe(false);
   });
 });

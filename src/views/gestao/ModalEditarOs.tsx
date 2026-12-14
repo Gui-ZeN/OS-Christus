@@ -1,9 +1,13 @@
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { ETAPA, etapaDe } from '../../../api/_lib/etapas.js';
+import { AMBIENTE_OUTRO, palpiteDoLocal } from '../../../api/_lib/localDaOs.js';
 import { AdicionarIcon, AlertaCirculoIcon, AtualizarIcon, CarregandoIcon, FecharIcon, OkIcon } from '../../components/icons/src';
 import { Dialogo } from '../../components/sv/Dialogo';
 import { acao, acaoPrincipal, botaoIcone, campo, escolha, linkBotao, rotuloDoCampo } from '../../components/sv/denso';
 import { useApp } from '../../context/AppContext';
+import { useAcaoComChave } from '../../hooks/useAcaoComChave';
 import {
+  AVISO_NADA_MEXIDO,
   avisoDoExistente,
   emailsDoTerceiro,
   equipeExterna,
@@ -18,6 +22,8 @@ import { repairMojibake } from '../../utils/text';
 import { opcoesComOAtual } from '../inbox/classificacao';
 import { chaveDaEspecialidade } from '../terceiros/especialidades';
 import { FormularioDoTerceiro, type RascunhoDoTerceiro } from '../terceiros/FormularioDoTerceiro';
+import { CamposDoLocal } from './CamposDoLocal';
+import { andarEfetivo, fraseDaRecusa } from './triagem';
 
 /**
  * "EDITAR OS" NA GESTÃO NOVA (F3.4, 12/2026): o painel de propriedades da Caixa, como modal
@@ -36,7 +42,7 @@ import { FormularioDoTerceiro, type RascunhoDoTerceiro } from '../terceiros/Form
  */
 const URGENCIAS = ['Urgente', 'Alta', 'Trivial'] as const;
 
-/** O título de cada bloco. ⚠️ A F3.5 acrescenta Ambiente e Andar ao bloco "Onde". */
+/** O título de cada bloco. O "Onde" tem Ambiente e Andar desde a F3.5. */
 const tituloDoBloco = 'mb-1.5 text-[14px] font-semibold text-sv-tinta';
 
 function Campo({ rotulo, dica, children }: { rotulo: string; dica?: ReactNode; children: (id: string) => ReactNode }) {
@@ -106,20 +112,83 @@ function EditarOs({
   const externa = diretorio.carregado && equipeExterna(rascunho.equipe, diretorio.equipes);
   const escolhidos = terceirosEscolhidos(rascunho, diretorio.ativos);
 
+  // ── Ambiente e andar (F3.5, A10) ────────────────────────────────────────────────
+  // Só na OS aceita e aberta, e pela ação `corrigir-local` (fora do PATCH): em Nova OS o local é
+  // do Triar. A OS antiga, sem a escolha, mostra o palpite do assunto só como sugestão.
+  const corrigirLocal = useAcaoComChave('corrigir-local', 'local');
+  const localEditavel = ![ETAPA.NOVA, ETAPA.CONCLUIDA, ETAPA.CANCELADA].includes(etapaDe(ticket.status));
+  const [localBase] = useState(() => ({ ambientes: ticket.ambientes || [], andar: ticket.andar || '' }));
+  const [ambientes, setAmbientes] = useState<string[]>(localBase.ambientes);
+  const [andar, setAndar] = useState(localBase.andar);
+  const [palpite] = useState(() => {
+    if (localBase.ambientes.length > 0) return { ambientes: [], sugeridos: [] };
+    const doAssunto = palpiteDoLocal(repairMojibake(ticket.subject || ''));
+    return { ambientes: [], sugeridos: [...doAssunto.ambientes, ...doAssunto.sugeridos] };
+  });
+  // "Não se aplica" é automático: com um ambiente que tem andar, ele deixa de valer e falta escolher.
+  const andarFinal = andarEfetivo(ambientes, andar === 'nao-se-aplica' ? '' : andar);
+  const mexeuNoLocal =
+    localEditavel &&
+    (ambientes.length !== localBase.ambientes.length ||
+      ambientes.some(id => !localBase.ambientes.includes(id)) ||
+      andarFinal !== localBase.andar);
+  const [salvandoLocal, setSalvandoLocal] = useState(false);
+  const localEmCurso = useRef(false);
+
   // ── Salvar ──────────────────────────────────────────────────────────────────────
   const salvar = async () => {
-    if (propriedades.salvando) return;
+    if (propriedades.salvando || localEmCurso.current) return;
     if (carregandoDiretorio) {
       setErro('Espere as equipes e os terceiros carregarem para salvar.');
       return;
     }
     setErro('');
     setFeito('');
+    if (mexeuNoLocal) {
+      await salvarComLocal();
+      return;
+    }
     const resultado = await propriedades.salvar();
     if (resultado.ok === false) {
       // Vazio = já havia um salvamento no ar (duplo clique): a frase é a dele.
       if (resultado.motivo) setErro(resultado.motivo);
       return;
+    }
+    onSalvo(ticket.id);
+    onFechar();
+  };
+
+  /**
+   * Com ambiente/andar mexidos: confere, grava o local pela ação `corrigir-local` e, se a
+   * pessoa mexeu em mais coisa, o resto pelo PATCH de sempre. ⚠️ O local VAI PRIMEIRO: se ele
+   * for recusado, nada foi gravado; se o PATCH falhar depois, a frase diz o que já ficou.
+   */
+  const salvarComLocal = async () => {
+    if (ambientes.length === 0) return setErro('Escolha ao menos um ambiente.');
+    if (!andarFinal) return setErro('Escolha o andar (ou “Não informado”).');
+    const comOutro = ambientes.includes(AMBIENTE_OUTRO);
+    if (comOutro && !rascunho.detalhe.trim()) return setErro('Com “Outro”, diga no detalhe do local onde é.');
+    const plano = propriedades.planejar();
+    if (plano.ok === false && plano.motivo !== AVISO_NADA_MEXIDO) return setErro(plano.motivo);
+    localEmCurso.current = true;
+    setSalvandoLocal(true);
+    try {
+      // O detalhe só vai junto quando o servidor o exige ("Outro"); fora disso ele segue pelo PATCH.
+      const r = await corrigirLocal(ticket.id, { ambientes, andar: andarFinal, ...(comOutro ? { detalhe: rascunho.detalhe.trim() } : {}) });
+      if (r.ok === false) {
+        setErro(r.incerto ? fraseDaRecusa(r) : `O local não mudou: ${fraseDaRecusa(r)}`);
+        return;
+      }
+    } finally {
+      localEmCurso.current = false;
+      setSalvandoLocal(false);
+    }
+    if (plano.ok) {
+      const resultado = await propriedades.salvar();
+      if (resultado.ok === false) {
+        if (resultado.motivo) setErro(`Ambiente e andar foram gravados; o resto não: ${resultado.motivo}`);
+        return;
+      }
     }
     onSalvo(ticket.id);
     onFechar();
@@ -207,7 +276,7 @@ function EditarOs({
     rascunho.macroServiceId === (ticket.macroServiceId || '') ? { id: ticket.serviceCatalogId, name: ticket.serviceCatalogName } : {}
   );
 
-  const ocupado = propriedades.salvando || cadastrando;
+  const ocupado = propriedades.salvando || cadastrando || salvandoLocal;
   const subtitulo = `${ticket.id} · ${repairMojibake(ticket.subject || 'sem assunto')}`;
 
   if (vista === 'terceiro') {
@@ -323,8 +392,9 @@ function EditarOs({
       )}
 
       <div className="grid gap-x-6 gap-y-4 md:grid-cols-2">
-        {/* ⚠️ F3.5: Ambiente e Andar estruturados entram neste bloco, antes do Detalhe. */}
-        <fieldset className="grid content-start gap-2.5">
+        {/* F3.5: Ambiente e Andar (a escolha do Triar) entram aqui, e o bloco ocupa a largura
+            toda para os chips caberem numa linha no notebook. Local e Detalhe seguem pelo PATCH. */}
+        <fieldset className="grid content-start gap-2.5 md:col-span-2 md:grid-cols-2 md:gap-x-6">
           <legend className={tituloDoBloco}>Onde</legend>
           <Campo rotulo="Local">
             {id => (
@@ -339,7 +409,11 @@ function EditarOs({
               />
             )}
           </Campo>
-          <Campo rotulo="Detalhe do local">
+          <Campo
+            rotulo="Detalhe do local"
+            // Vai para `location`, que sai no acompanhamento público (seguranca R2, F3.5).
+            dica={<span className="text-[12.5px] text-sv-tinta-2">Público: o solicitante e quem acompanha a sede veem.</span>}
+          >
             {id => (
               <input
                 id={id}
@@ -351,6 +425,17 @@ function EditarOs({
               />
             )}
           </Campo>
+          <div className="grid gap-2.5 md:col-span-2">
+            {localEditavel ? (
+              <CamposDoLocal ambientes={ambientes} onAmbientes={setAmbientes} andar={andar} onAndar={setAndar} palpite={palpite} />
+            ) : (
+              <p className="text-[13px] text-sv-tinta-2">
+                {etapaDe(ticket.status) === ETAPA.NOVA
+                  ? 'Ambiente e andar se escolhem no Triar, ao aceitar a OS.'
+                  : 'Ambiente e andar não mudam com a OS encerrada: reabra antes.'}
+              </p>
+            )}
+          </div>
         </fieldset>
 
         <fieldset className="grid content-start gap-2.5">
@@ -607,8 +692,8 @@ function EditarOs({
             aria-disabled={ocupado || carregandoDiretorio || undefined}
             onClick={() => void salvar()}
           >
-            {propriedades.salvando ? <CarregandoIcon size={16} className="animate-spin motion-reduce:animate-none" /> : <OkIcon size={16} />}
-            {propriedades.salvando ? 'Salvando…' : 'Salvar'}
+            {propriedades.salvando || salvandoLocal ? <CarregandoIcon size={16} className="animate-spin motion-reduce:animate-none" /> : <OkIcon size={16} />}
+            {propriedades.salvando || salvandoLocal ? 'Salvando…' : 'Salvar'}
           </button>
           <button type="button" className={acao} aria-disabled={ocupado || undefined} onClick={() => !ocupado && onFechar()}>
             Cancelar

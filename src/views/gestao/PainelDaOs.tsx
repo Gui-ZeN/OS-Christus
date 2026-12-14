@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { ETAPA } from '../../../api/_lib/etapas.js';
+import { rotuloDoAmbiente, rotuloDoAndar } from '../../../api/_lib/localDaOs.js';
 import {
   AbrirForaIcon,
   AguaIcon,
@@ -15,6 +16,7 @@ import {
   ResponderIcon,
   SetaDireitaIcon,
   TrocarEtapaIcon,
+  TriarIcon,
 } from '../../components/icons/src';
 import { acao, acaoPrincipal, botaoIcone, linkBotao } from '../../components/sv/denso';
 import { Placa } from '../../components/sv/Placa';
@@ -396,6 +398,37 @@ function Marcos({ ticket }: { ticket: Ticket }) {
   );
 }
 
+/**
+ * C4, "N ABERTAS NESTE LOCAL · VER" (F3.5): constatação, não alerta. O "ver" abre a lista
+ * ali mesmo, e cada OS dela abre no painel. Sem nenhuma outra, a linha não aparece.
+ */
+function MesmoLocal({ outras, onAbrirOs }: { outras: LinhaDeOs[]; onAbrirOs: (id: string) => void }) {
+  const [aberto, setAberto] = useState(false);
+  if (outras.length === 0) return null;
+  return (
+    <div className="grid gap-1 text-[13px] text-sv-tinta-2">
+      <p>
+        <span className="tabular-nums">{plural(outras.length, 'outra aberta', 'outras abertas')}</span> neste local ·{' '}
+        <button type="button" className={linkBotao} aria-expanded={aberto} onClick={() => setAberto(a => !a)}>
+          {aberto ? 'esconder' : 'ver'}
+        </button>
+      </p>
+      {aberto && (
+        <ul aria-label="OS abertas neste local" className="grid gap-0.5 border-l-2 border-sv-regua pl-2">
+          {outras.map(outra => (
+            <li key={outra.ticket.id} className={quebra}>
+              <button type="button" className={`${linkBotao} tabular-nums`} onClick={() => onAbrirOs(outra.ticket.id)}>
+                {outra.ticket.id}
+              </button>{' '}
+              · {outra.nome} · <span className="text-sv-tinta-2">{outra.etapa}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 function AcoesDaEncerrada({
   naoResolveu,
   onEscrever,
@@ -459,12 +492,20 @@ export interface PainelDaOsProps {
   assumir: AssumirDoPainel;
   /** Admin: o "⋯" ganha o "Excluir OS". Esconder é conforto; quem nega é o servidor. */
   podeExcluir: boolean;
+  /** C4 (F3.5): as outras OS abertas no mesmo local, contadas na lista da tela (`mesmoLocal`). */
+  noMesmoLocal: LinhaDeOs[];
 }
 
-export type AcaoDoPainel = 'etapa' | 'responsavel' | 'proxima' | 'excluir' | 'editar';
+export type AcaoDoPainel = 'etapa' | 'responsavel' | 'proxima' | 'excluir' | 'editar' | 'triar';
 
 /** O seletor do "Trocar etapa" (ou do "Reabrir", na encerrada): a tecla E aperta este botão (`GestaoView`). */
 export const BOTAO_TROCAR_ETAPA = '[data-acao-da-os="etapa"]';
+/**
+ * O seletor do "Triar" (F3.5): a ação principal da OS em Nova OS, no lugar do "Trocar
+ * etapa" (de Nova OS só se sai aceitando ou recusando). Tecla T, e o E também: na Nova OS,
+ * "a etapa" é o Triar.
+ */
+export const BOTAO_TRIAR = '[data-acao-da-os="triar"]';
 /** O seletor do "Atribuir": a tecla A. Encerrada não tem. */
 export const BOTAO_ATRIBUIR = '[data-acao-da-os="responsavel"]';
 /** O seletor do "Editar" (F3.4): a tecla P, de "painel da OS". Encerrada não tem, como na Caixa. */
@@ -483,6 +524,7 @@ export function PainelDaOs({
   agua,
   assumir,
   podeExcluir,
+  noMesmoLocal,
 }: PainelDaOsProps) {
   const { ticket } = linha;
   /*
@@ -580,7 +622,8 @@ export function PainelDaOs({
             onExcluir={podeExcluir && !sumiu ? () => onAcao('excluir') : undefined}
           />
         </CabecalhoDoPainel>
-        <p className={`text-[16px] font-semibold leading-snug ${quebra}`}>{repairMojibake(ticket.subject)}</p>
+        {/* O NOME DA OS (F3.5): "Sede - Ambiente - Andar - Assunto"; o assunto gravado não muda. */}
+        <p className={`text-[16px] font-semibold leading-snug ${quebra}`}>{linha.nome}</p>
         <p className={`text-[13px] text-sv-tinta-2 ${quebra}`}>
           {meta}
           {anexos.length > 0 && (
@@ -594,6 +637,7 @@ export function PainelDaOs({
             </>
           )}
         </p>
+        <MesmoLocal key={ticket.id} outras={noMesmoLocal} onAbrirOs={onAbrirOs} />
         <Sinais
           linha={linha}
           agua={sumiu ? undefined : agua}
@@ -626,18 +670,33 @@ export function PainelDaOs({
       )}
       {!sumiu && !linha.encerrada && (
         <div className="flex flex-wrap gap-1.5 border-b border-sv-regua px-4 py-2.5">
-          <button
-            type="button"
-            data-acao-da-os="etapa"
-            aria-haspopup="dialog"
-            aria-keyshortcuts="E"
-            title="Trocar etapa (E)"
-            className={`${acaoPrincipal} grow-[1.25]`}
-            onClick={() => onAcao('etapa')}
-          >
-            <TrocarEtapaIcon size={16} />
-            Trocar etapa
-          </button>
+          {linha.etapa === ETAPA.NOVA ? (
+            <button
+              type="button"
+              data-acao-da-os="triar"
+              aria-haspopup="dialog"
+              aria-keyshortcuts="T"
+              title="Triar: aceitar ou recusar a OS (T)"
+              className={`${acaoPrincipal} grow-[1.25]`}
+              onClick={() => onAcao('triar')}
+            >
+              <TriarIcon size={16} />
+              Triar
+            </button>
+          ) : (
+            <button
+              type="button"
+              data-acao-da-os="etapa"
+              aria-haspopup="dialog"
+              aria-keyshortcuts="E"
+              title="Trocar etapa (E)"
+              className={`${acaoPrincipal} grow-[1.25]`}
+              onClick={() => onAcao('etapa')}
+            >
+              <TrocarEtapaIcon size={16} />
+              Trocar etapa
+            </button>
+          )}
           <button
             type="button"
             aria-keyshortcuts="R"
@@ -705,6 +764,10 @@ export function PainelDaOs({
           <dd>{ticket.requesterEmail || 'não informado'}</dd>
           <dt className="text-sv-tinta-2">Em cópia (CC)</dt>
           <dd>{Array.isArray(ticket.requesterCcEmails) && ticket.requesterCcEmails.length > 0 ? ticket.requesterCcEmails.join(', ') : 'ninguém'}</dd>
+          <dt className="text-sv-tinta-2">Ambiente</dt>
+          <dd>{(ticket.ambientes || []).map(rotuloDoAmbiente).filter(Boolean).join(', ') || 'não triado por ambiente'}</dd>
+          <dt className="text-sv-tinta-2">Andar</dt>
+          <dd>{rotuloDoAndar(ticket.andar) || '—'}</dd>
           <dt className="text-sv-tinta-2">Local</dt>
           <dd>{linha.local || '—'}</dd>
           <dt className="text-sv-tinta-2">Classificação</dt>

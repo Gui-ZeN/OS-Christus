@@ -211,10 +211,12 @@ for (const [desc, dados] of [
   r = await trocar(gestor, E, dados);
   check(`${desc} → 400, OS intacta`, r.status === 400 && await intacta(E, antes), `HTTP ${r.status}`);
 }
-await semear(E, { status: 'Nova OS' });
-r = await trocar(gestor, E, { etapa: 'Em orçamento' });
+// ⚠️ F3.5 (14/12/2026): era "Nova → Orçamento". De Nova OS só se sai pela ação `aceitar` ou
+// cancelando (guarda G, coberta em acao-aceitar.mjs #55); o pulo adiante é o de Em análise.
+await semear(E, { status: 'Aguardando Parecer Técnico' });
+r = await trocar(gestor, E, { etapa: 'Em execução' });
 // Pular ADIANTE não pede motivo desde 08/12 (decisão do dono); voltar continua pedindo (acima).
-check('pular etapa adiante (Nova → Orçamento) sem motivo → 200', r.status === 200 && (await ler(E)).status !== 'Nova OS', `HTTP ${r.status}`);
+check('pular etapa adiante (Em análise → Em execução) sem motivo → 200', r.status === 200 && (await ler(E)).status === 'Em andamento', `HTTP ${r.status}`);
 await semear(E, { status: 'Status Legado X' });
 r = await trocar(gestor, E, { etapa: 'Nova OS' });
 check('status fora do mapa: nenhum destino é "a seguinte" → motivo exigido', r.status === 400, `HTTP ${r.status}`);
@@ -267,9 +269,10 @@ for (const ruim of [Array.from({ length: 11 }, (_, i) => `p${i}@x.example`), [`a
   r = await trocar(gestor, G, { etapa: 'Concluída', destinatarios: ruim });
   check(`destinatarios malformado → 400: ${JSON.stringify(ruim).slice(0, 30)}`, r.status === 400 && await intacta(G, antes), `HTTP ${r.status}`);
 }
-await semear(G, { status: 'Nova OS' });
-r = await trocar(gestor, G, { etapa: 'Em análise', destinatarios: ['fora@evil.example'] });
-check('lista fora do encerramento é ignorada', r.status === 200 && (await outbox(G)).every(i => i.destinatarios == null));
+// F3.5: era Nova OS → Em análise (agora só pela `aceitar`). Em execução também avisa.
+await semear(G, { status: 'Aguardando Orçamento' });
+r = await trocar(gestor, G, { etapa: 'Em execução', destinatarios: ['fora@evil.example'] });
+check('lista fora do encerramento é ignorada', r.status === 200 && (await outbox(G)).length === 1 && (await outbox(G)).every(i => i.destinatarios == null));
 await semear(G, { status: 'Em andamento' });
 r = await trocar(gestor, G, { etapa: 'Concluída', avisar: 'false' });
 check('avisar "false" (texto) não cala', (await outbox(G)).length === 1);
@@ -418,22 +421,26 @@ check('cancelar: entrada interna, com o motivo em campo próprio', entradaDoCanc
 
 // ── 13. Classificação pelo DESTINO (decisão do dono, seguranca item 2)
 // De Orçamento em diante todo destino exige classificação válida, venha de onde vier.
+// ⚠️ F3.5 (14/12/2026): os casos que saíam de Nova OS passaram a sair de Em análise e de
+// Cancelada (reabrir): de Nova OS para Orçamento agora é `use-aceitar` (guarda G), que
+// também é 409 — o código abaixo garante que o 409 é o da classificação.
 for (const [desc, origem, destino, extra] of [
-  ['Nova OS → Em orçamento', 'Nova OS', 'Em orçamento', {}],
+  ['Em análise → Em orçamento', 'Aguardando Parecer Técnico', 'Em orçamento', {}],
   ['reabrir Encerrada → Em orçamento', 'Encerrada', 'Em orçamento', { closedAt: dias(-1) }],
+  ['reabrir Cancelada → Em orçamento', 'Cancelada', 'Em orçamento', { closedAt: dias(-1) }],
   ['Em análise (classificação lixo) → Em execução', 'Aguardando Parecer Técnico', 'Em execução', { macroServiceId: 'lixo', serviceCatalogId: 'lixo' }],
 ]) {
   await semear(M, { status: origem, macroServiceId: null, serviceCatalogId: null, ...extra });
   antes = await foto(M);
   r = await trocar(gestor, M, { etapa: destino, motivo: 'teste' });
-  check(`ação ${desc} sem classificação → 409, OS intacta`, r.status === 409 && await intacta(M, antes), `HTTP ${r.status}`);
+  check(`ação ${desc} sem classificação → 409 sem-classificacao, OS intacta`, r.status === 409 && r.json?.codigo === 'sem-classificacao' && await intacta(M, antes), `HTTP ${r.status} ${r.json?.codigo}`);
 }
 await semear(M, { status: 'Nova OS', macroServiceId: null, serviceCatalogId: null });
 r = await trocar(gestor, M, { etapa: 'Cancelada', motivo: 'duplicada' });
 check('ação Nova OS → Cancelada sem classificação → 200 (cancelar é livre)', r.status === 200 && (await ler(M)).status === 'Cancelada', `HTTP ${r.status}`);
-await semear(M, { status: 'Nova OS', macroServiceId: null, serviceCatalogId: null });
+await semear(M, { status: 'Aguardando Parecer Técnico', macroServiceId: null, serviceCatalogId: null });
 r = await trocar(gestor, M, { etapa: 'Em orçamento', motivo: 'já orçado', classificacao: { macroServiceId: 'coberta-fachada', serviceCatalogId: 'pintura-fachada' } });
-check('ação Nova OS → Em orçamento classificando junto → 200', r.status === 200 && (await ler(M)).status === 'Aguardando Orçamento', `HTTP ${r.status}`);
+check('ação Em análise → Em orçamento classificando junto → 200', r.status === 200 && (await ler(M)).status === 'Aguardando Orçamento', `HTTP ${r.status}`);
 for (const [desc, origem, destino, extra] of [
   ['Nova OS → Aguardando Orçamento', 'Nova OS', 'Aguardando Orçamento', {}],
   ['reabrir Encerrada → Aguardando Orçamento', 'Encerrada', 'Aguardando Orçamento', { closedAt: dias(-1) }],
@@ -456,31 +463,30 @@ for (const origem of ['Nova OS', 'Em andamento']) {
 check('a recusa use-a-acao fica auditada, com de/para', (await auditoria(M)).some(a => a.action === 'tickets.update.rejected'
   && a.before?.motivo === 'use-a-acao' && a.before?.detalhe === 'Em andamento -> Cancelada'));
 
-// ── 14. O efeito do caminho feliz, comparado ao PATCH (sonda P1 do auditor)
-// ⚠️ F2.0b: a comparação com o PATCH é no ACEITAR (Nova OS → Em análise), a única troca que
-// ele ainda faz; era no encerramento. O encerramento segue conferido só pela ação (M).
+// ── 14. O efeito do caminho feliz (sonda P1 do auditor)
+// ⚠️ F3.5 (14/12/2026): era "ação × PATCH no Aceitar". O aceite saiu do PATCH e da
+// trocar-etapa (guarda G) para a ação `aceitar`; a comparação passou a ser entre as duas
+// ações, que usam a MESMA `aplicarTransicaoDeEtapa`. O resto do aceite: acao-aceitar.mjs.
 await semear(M, { status: 'Em andamento' });
 await semear(Q, { status: 'Nova OS' });
-await semear(N, { status: 'Nova OS' });
 const kFeliz = chave();
 const rAcao = await trocar(gestor, M, { etapa: 'Concluída' }, kFeliz);
-const rAceiteAcao = await trocar(gestor, Q, { etapa: 'Em análise' });
-const rPatch = await patch(gestor, { id: N, updates: { status: 'Aguardando Parecer Técnico' } });
-const dAcao = await ler(M), dAceiteAcao = await ler(Q), dPatch = await ler(N);
-const CAMPOS_DA_TRANSICAO = ['status', 'stageEnteredAt', 'closedAt', 'closedRegisteredAt', 'etapaRegistradaEm', 'marcos', 'marcosSemData', 'avisoDeEtapaAgendadoAte', 'fechamentoAvisadoEm', 'operationalAttention'];
-const presentes = d => CAMPOS_DA_TRANSICAO.filter(c => d[c] !== undefined).join(',');
-check('caminho feliz (Aceitar): ação e PATCH gravam os mesmos campos', rAcao.status === 200 && rAceiteAcao.status === 200 && rPatch.status === 200
-  && dPatch.status === 'Aguardando Parecer Técnico' && presentes(dAceiteAcao) === presentes(dPatch), `ação=${presentes(dAceiteAcao)} | patch=${presentes(dPatch)}`);
+const rAceiteAcao = await acao(gestor, { id: Q, acao: 'aceitar', chave: `aceite-${randomUUID()}`,
+  dados: { de: 'Nova OS', equipe: 'Construtora', urgencia: 'Alta', ambientes: ['banheiro'], andar: '2', avisar: true } });
+const dAcao = await ler(M), dAceiteAcao = await ler(Q);
+check('caminho feliz (aceitar): status, relógio, registro, marco e aviso agendado gravados', rAcao.status === 200 && rAceiteAcao.status === 200
+  && dAceiteAcao.status === 'Aguardando Parecer Técnico' && dAceiteAcao.stageEnteredAt?.toMillis() > Date.now() - 60_000
+  && dAceiteAcao.etapaRegistradaEm?.toMillis() === dAceiteAcao.stageEnteredAt?.toMillis()
+  && dAceiteAcao.marcos?.['Aguardando Parecer Técnico']?.toMillis() === dAceiteAcao.stageEnteredAt?.toMillis() && Boolean(dAceiteAcao.avisoDeEtapaAgendadoAte),
+  `HTTP ${rAceiteAcao.status} ${rAceiteAcao.json?.codigo || ''}`);
 check('caminho feliz: marcos.Encerrada = closedAt = stageEnteredAt', dAcao.marcos?.Encerrada?.toMillis() === dAcao.closedAt?.toMillis() && dAcao.closedAt?.toMillis() === dAcao.stageEnteredAt?.toMillis());
-check('caminho feliz (Aceitar): marcosSemData igual ao do PATCH', JSON.stringify(dAceiteAcao.marcosSemData) === JSON.stringify(dPatch.marcosSemData), `${JSON.stringify(dAceiteAcao.marcosSemData)} | ${JSON.stringify(dPatch.marcosSemData)}`);
 const itensAcao = (await db.collection('emailOutbox').where('ticketId', '==', M).get()).docs;
 const itensAceiteAcao = (await db.collection('emailOutbox').where('ticketId', '==', Q).get()).docs;
-const itensPatch = (await db.collection('emailOutbox').where('ticketId', '==', N).get()).docs;
 const formaDoItem = docs => Object.keys(docs[0]?.data() || {}).sort().join(',');
 check('caminho feliz: um item na outbox, id OS__chave, ator do token', itensAcao.length === 1 && itensAcao[0].id === `${M}__${kFeliz}`
   && itensAcao[0].data().commandKey === kFeliz && itensAcao[0].data().ator?.role === 'Gestor' && itensAcao[0].data().etapa === 'Encerrada' && itensAcao[0].data().previousStatus === 'Em andamento', itensAcao.map(d => d.id).join());
-check('caminho feliz (Aceitar): o item tem a mesma forma do item do PATCH', itensAceiteAcao.length === 1 && itensPatch.length === 1
-  && formaDoItem(itensAceiteAcao) === formaDoItem(itensPatch), `${formaDoItem(itensAceiteAcao)} | ${formaDoItem(itensPatch)}`);
+check('caminho feliz (aceitar): o item tem a mesma forma do item da trocar-etapa', itensAceiteAcao.length === 1
+  && formaDoItem(itensAceiteAcao) === formaDoItem(itensAcao), `${formaDoItem(itensAceiteAcao)} | ${formaDoItem(itensAcao)}`);
 const entradasDaAcao = (await historico(M)).filter(h => h.acao);
 check('caminho feliz: uma entrada, id = chave, pública "OS encerrada.", também no embutido', entradasDaAcao.length === 1 && entradasDaAcao[0].id === kFeliz
   && entradasDaAcao[0].text === 'OS encerrada.' && entradasDaAcao[0].visibility === 'public' && (dAcao.history || []).some(h => h.id === kFeliz));
@@ -491,8 +497,9 @@ let pagina = await paginaPublica(M);
 check('caminho feliz: a página pública não mostra a impressão do pedido', pagina.status === 200 && !JSON.stringify(pagina.json).includes('impressao'), `HTTP ${pagina.status}`);
 
 // ── 15. Corridas (sondas P2 e P3 do auditor)
-await semear(O, { status: 'Nova OS' });
-const cinco = await Promise.all(Array.from({ length: 5 }, () => trocar(gestor, O, { etapa: 'Em análise' })));
+// F3.5: era Nova OS → Em análise (agora só pela `aceitar`; a corrida dela: acao-aceitar.mjs #20).
+await semear(O, { status: 'Aguardando Orçamento' });
+const cinco = await Promise.all(Array.from({ length: 5 }, () => trocar(gestor, O, { etapa: 'Em execução' })));
 const statusDasCinco = cinco.map(x => x.status).sort().join(',');
 check('5 ações simultâneas com chaves diferentes: uma vale, 4 × 409, uma entrada, no máximo um aviso',
   statusDasCinco === '200,409,409,409,409' && (await historico(O)).filter(h => h.acao).length === 1 && (await outbox(O)).length <= 1, `${statusDasCinco}`);
@@ -619,12 +626,11 @@ r = await trocar(gestor, Q, { etapa: 'Em orçamento', motivo: 'refazer o orçame
 check('voltar para Em orçamento com motivo: nenhuma linha pública (a etapa não tem texto público)',
   r.status === 200 && (await historico(Q)).filter(x => x.visibility === 'public').length === 0, `HTTP ${r.status}`);
 
-// 16f. F2.0b (ressalva A do seguranca): o PATCH só troca a etapa no Aceitar, até a F2.3b.
-await semear(Q, { status: 'Nova OS' });
-r = await patch(gestor, { id: Q, updates: { status: 'Aguardando Parecer Técnico', priority: 'Alta' } });
-check('PATCH Aceitar (Nova OS → Aguardando Parecer Técnico) continua 200', r.status === 200
-  && (await ler(Q)).status === 'Aguardando Parecer Técnico' && (await ler(Q)).priority === 'Alta', `HTTP ${r.status}`);
+// 16f. F2.0b (ressalva A do seguranca): o PATCH não troca a etapa.
+// ⚠️ F3.5 (14/12/2026): o Aceitar era a única exceção e também fechou (A9b) — agora é a ação
+// `aceitar`. Era "PATCH Aceitar continua 200"; virou o primeiro caso da lista.
 for (const [origem, destino] of [
+  ['Nova OS', 'Aguardando Parecer Técnico'], // o Aceitar antigo da Caixa
   ['Aguardando Orçamento', 'Aguardando Parecer Técnico'], // o destino do Aceitar, vindo de outra etapa
   ['Nova OS', 'Aguardando Orçamento'], // saindo de Nova OS, mas não para Em análise
   ['Nova OS', 'Aguardando Aprovação da Solução'], // outra etapa do grupo Em análise

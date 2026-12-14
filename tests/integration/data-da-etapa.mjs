@@ -8,6 +8,8 @@
  *
  * ⚠️ F2.0b (03/12/2026): o PATCH só troca a etapa no Aceitar (caso 1). As outras trocas
  * passaram para a ação `?route=acao`, que resolve a data pela MESMA `aplicarTransicaoDeEtapa`.
+ * ⚠️ F3.5 (14/12/2026): o caso 1 (Aceitar) saiu do PATCH para a ação `aceitar`, com a data
+ * em `dados.data`. O PATCH não troca etapa nenhuma (acao-aceitar.mjs #60).
  * Voltar, cancelar e reabrir pedem motivo na ação (pular adiante não, desde 08/12); nos casos de data recusada o `codigo` prova
  * que a recusa é da data, não do motivo.
  *
@@ -47,7 +49,10 @@ async function login(email = 'admin@test.local') {
   return j.idToken;
 }
 
-const patch = (token, body) => chamar(token, 'PATCH', {}, body);
+// O aceite da triagem (F3.5), com a data informada em `dados.data`.
+const aceitar = (token, dados) =>
+  chamar(token, 'POST', { route: 'acao' }, { id: OS, acao: 'aceitar', chave: `aceite-${randomUUID()}`,
+    dados: { de: 'Nova OS', equipe: 'Construtora', urgencia: 'Alta', ambientes: ['banheiro'], andar: '2', ...dados } });
 // A troca de etapa que não é o Aceitar (F2.0b): pela ação.
 const trocar = (token, dados) =>
   chamar(token, 'POST', { route: 'acao' }, { id: OS, acao: 'trocar-etapa', chave: `etapa-${randomUUID()}`, dados });
@@ -107,7 +112,7 @@ await db.collection('tickets').doc(OS).set({
 const token = await login();
 
 // 1. Triagem registrada atrasada: entrou em análise há 7 dias.
-let r = await patch(token, { id: OS, updates: { status: 'Aguardando Parecer Técnico' }, statusDate: dia(-7) });
+let r = await aceitar(token, { data: dia(-7) });
 let t = await ler();
 check('aceita a mudança com data passada', r.status === 200, `HTTP ${r.status} ${JSON.stringify(r.json).slice(0, 120)}`);
 check('stageEnteredAt é o dia informado', emFortaleza(diaDe(t.stageEnteredAt)) === dia(-7), emFortaleza(diaDe(t.stageEnteredAt)));

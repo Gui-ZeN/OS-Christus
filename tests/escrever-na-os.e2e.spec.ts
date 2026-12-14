@@ -265,23 +265,32 @@ test.describe('escrever na OS pela ação do servidor', () => {
   /**
    * ⚠️ O "Aceitar OS" mandava `directorIds`/`directorEmails` SEMPRE, mesmo vazios. Com o
    * servidor recusando a chave (409 `campo-aposentado`), aceitar qualquer OS falharia.
+   *
+   * Desde a F3.5 o aceite é o Triar da Gestão (ação `aceitar`): o "Aceitar OS" da Caixa só
+   * leva até ele. A guarda continua: nem o PATCH nem a ação levam chave da Diretoria.
    */
   test('aceitar uma OS antiga com campos da Diretoria não manda as chaves', async ({ page }) => {
     await db().collection('tickets').doc(OS_ID).update({ status: 'Nova OS', priority: '', assignedTeam: 'Terceiro' });
-    const { patches } = gravarPedidos(page);
+    const { patches, acoes } = gravarPedidos(page);
     await abrirOs(page, adminEmail);
 
-    const aceitar = page.getByRole('button', { name: 'Aceitar OS' });
-    // Painel recolhido: o Aceitar fica à vista, mas a urgência só aparece depois de expandir.
-    const definir = page.getByRole('button', { name: 'Definir equipe, urgência e classificação' });
-    if (await definir.isVisible()) await definir.click();
-    await page.locator('select:has(option:text("Selecione a urgência..."))').selectOption('Urgente');
-    await aceitar.click();
+    await page.getByRole('button', { name: 'Aceitar OS' }).first().click();
+    const triar = page.getByRole('dialog', { name: `Triar ${OS_ID}` });
+    await expect(triar).toBeVisible({ timeout: 20000 });
+    await expect(triar.getByText('Carregando as equipes…')).toHaveCount(0, { timeout: 15000 });
+    await triar.getByRole('button', { name: /^Banheiro/ }).click();
+    await triar.locator('label', { hasText: /^Não informado$/ }).click();
+    await triar.locator('label', { hasText: /^Urgente$/ }).click();
+    await triar.getByRole('button', { name: 'Aceitar · Em análise' }).click();
 
     await expect.poll(async () => (await lerOs()).status, { timeout: 15000 }).toBe('Aguardando Parecer Técnico');
-    expect(patches.length).toBeGreaterThan(0);
-    for (const pedido of patches) {
-      for (const chave of CHAVES_DA_DIRETORIA) expect(pedido.updates || {}).not.toHaveProperty(chave);
+    // A equipe que a OS já tinha (Terceiro) veio escolhida no Triar.
+    expect((await lerOs()).assignedTeam).toBe('Terceiro');
+    expect(patches.filter(p => 'status' in (p.updates || {}))).toEqual([]);
+    const aceites = acoes.filter(a => a.acao === 'aceitar');
+    expect(aceites).toHaveLength(1);
+    for (const pedido of [...patches.map(p => p.updates || {}), ...aceites.map(a => a.dados || {})]) {
+      for (const chave of CHAVES_DA_DIRETORIA) expect(pedido).not.toHaveProperty(chave);
     }
   });
 

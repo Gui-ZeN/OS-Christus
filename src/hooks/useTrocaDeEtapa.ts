@@ -7,6 +7,12 @@ import { etapaConhecida, etapaDe } from '../../api/_lib/etapas.js';
 export const AVISO_ETAPA_MUDOU = 'Outra pessoa mudou a etapa. Confira e tente de novo.';
 export const AVISO_TENTATIVA_ANTERIOR_GRAVADA =
   'Uma tentativa anterior já foi gravada. Confira a etapa e o histórico da OS antes de tentar de novo.';
+/**
+ * De Nova OS só se sai pelo Triar ou cancelando (F3.5, guarda G): a `trocar-etapa` recusa o
+ * resto com `use-aceitar`. A Caixa e a Gestão antiga ainda oferecem o seletor de etapa.
+ */
+export const AVISO_USE_O_TRIAR =
+  'Para tirar a OS de Nova OS, aceite pelo Triar da Gestão (ele pede equipe, urgência e local) ou cancele.';
 export const AVISO_SEM_RESPOSTA =
   'O servidor não respondeu, e a troca pode ter sido gravada. Confira a etapa da OS e, se ela continuar a mesma, tente de novo.';
 
@@ -49,7 +55,7 @@ export function useTrocaDeEtapa() {
       tentativa.current = null;
       aplicarOsDaAcao(r.ticket);
       // Pede a entrega já, sem esperar o cron; se se perder, o worker entrega.
-      if (r.avisoDeEtapa?.agora) void entregarAvisoAgora(os.id, r.avisoDeEtapa.outboxKey);
+      if (r.avisoDeEtapa && 'agora' in r.avisoDeEtapa && r.avisoDeEtapa.agora) void entregarAvisoAgora(os.id, r.avisoDeEtapa.outboxKey);
       return { ok: true };
     }
     // ⚠️ A CHAVE JÁ GRAVOU OUTRO PEDIDO: a 1ª tentativa PASSOU e só a resposta se perdeu
@@ -67,6 +73,10 @@ export function useTrocaDeEtapa() {
       void refreshTickets({ silent: true });
       return { ok: false, incerto: true, mensagem: AVISO_SEM_RESPOSTA };
     }
-    return { ok: false, incerto: false, mensagem: r.codigo === 'etapa-mudou' ? AVISO_ETAPA_MUDOU : r.error };
+    return {
+      ok: false,
+      incerto: false,
+      mensagem: r.codigo === 'etapa-mudou' ? AVISO_ETAPA_MUDOU : r.codigo === 'use-aceitar' ? AVISO_USE_O_TRIAR : r.error,
+    };
   };
 }

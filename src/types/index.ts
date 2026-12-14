@@ -428,7 +428,19 @@ export interface Ticket {
    */
   followUpRequestedAt?: string | Date | null;
   sector: string;
+  /** O detalhe do local (texto livre, ≤ 200, uma linha). Sai no acompanhamento público. */
   location?: string;
+  /**
+   * O LOCAL ESCOLHIDO NA TRIAGEM (F3.5, 12/2026): ids de `AMBIENTES` (1..5, na ordem
+   * canônica) e o id de `ANDARES` — o vocabulário mora em `api/_lib/localDaOs.js`.
+   * Gravados SÓ pelas ações `aceitar` e `corrigir-local` (fora do PATCH). Ausentes = OS
+   * antiga, ainda não triada por aqui: o lugar sai do palpite do assunto.
+   * Só a equipe recebe (fora da projeção do Usuario e do acompanhamento público).
+   */
+  ambientes?: string[];
+  andar?: string;
+  /** O servidor calcula: a escolha é exatamente o palpite forte do assunto. */
+  ambienteDoPalpite?: boolean;
   priority: string;
   waterIssue?: boolean;
   history: HistoryItem[];

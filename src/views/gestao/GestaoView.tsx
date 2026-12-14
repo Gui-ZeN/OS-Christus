@@ -32,13 +32,12 @@ import { useAlternarAgua } from '../../hooks/useAlternarAgua';
 import { useAtalhosDaLista } from '../../hooks/useAtalhosDaLista';
 import { useGravarResponsavel } from '../../hooks/useResponsavelDaOs';
 import { criarGuardaDeRascunhos, semRascunhoDe } from '../../hooks/compositorDaOs';
-import { gravarOsNaUrl, lerOsDaUrl } from '../../navegacao/url';
+import { gravarOsNaUrl, lerOsDaUrl, lerTriarDaUrl, tirarTriarDaUrl } from '../../navegacao/url';
 import { fetchCatalog, type CatalogSite } from '../../services/catalogApi';
 import { baixarPdfDaLista } from '../../services/ticketsApi';
 import type { Ticket } from '../../types';
 import { mensagemDeErro } from '../../utils/errorMessage';
 import { linhaDaOs, type LinhaDeOs } from '../../utils/linhaDaOs';
-import { repairMojibake } from '../../utils/text';
 import { linhaDoPdf } from '../osboard/linhaDoPdf';
 import { ETAPAS_DA_FILA, PLACAS_DA_FILA, contarPlacas, filtrosDoPdf, recortarFila, type PlacaDaFila } from './fila';
 import { ID_DO_TEXTO_DO_COMPOSITOR } from './CompositorDaOs';
@@ -47,10 +46,13 @@ import { ModalEditarOs } from './ModalEditarOs';
 import { ModalExcluirOs } from './ModalExcluirOs';
 import { ModalQuandoAnda } from './ModalQuandoAnda';
 import { ModalTrocarEtapa } from './ModalTrocarEtapa';
+import { ModalTriar } from './ModalTriar';
+import { abertasNoMesmoLocal } from './mesmoLocal';
 import {
   BOTAO_ATRIBUIR,
   BOTAO_EDITAR,
   BOTAO_TROCAR_ETAPA,
+  BOTAO_TRIAR,
   CabecalhoDoPainel,
   PainelDaOs,
   tituloDaAgua,
@@ -90,7 +92,7 @@ const cabecalho =
  * painel aberto que estreita a lista. A tabela é `table-fixed` e as células cortam
  * com reticências, então ela nunca rola de lado. Contas a 1366px (lista 1310, ou
  * ~873 com o painel): abaixo de 1180 sai a Classificação (a zebra continua dizendo
- * "travada"); abaixo de 960 saem o local e a faixa, e o nome da etapa fica; abaixo
+ * "travada"); abaixo de 960 sai a faixa, e o nome da etapa fica; abaixo
  * de 700 (1024px com o painel) saem a coluna da água e a próxima ação.
  */
 const ESCONDE_CLASSIFICACAO = '@max-[1180px]:hidden';
@@ -262,6 +264,8 @@ export function GestaoView() {
   if (aberta && aberta !== ultimaVista) setUltimaVista(aberta);
   // Com a lista carregando ou falhando, sumir não quer dizer nada: valem os avisos da lista.
   const mostrada = aberta || (!bloqueado && ultimaVista?.ticket.id === selecionada ? ultimaVista : null);
+  // C4 (F3.5): contado na lista que a tela já tem, no território que o servidor mandou (A14).
+  const noMesmoLocal = useMemo(() => (mostrada ? abertasNoMesmoLocal(mostrada, todas) : []), [mostrada, todas]);
 
   // ── Ações ────────────────────────────────────────────────────────────────────
   const rolarAte = (id: string) =>
@@ -411,6 +415,24 @@ export function GestaoView() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  /*
+   * O TRIAR NA CHEGADA (F3.5): o "Aceitar OS" da Caixa leva para cá com `?os=…&triar=1`. O
+   * pedido sai da URL na montagem (recarregar não reabre) e vale UMA vez, quando a lista
+   * chega: com a OS ainda em Nova OS, o Triar abre por cima; se outra pessoa já triou, a
+   * faixa diz e o painel mostra como ela está.
+   */
+  const [triarNaChegada, setTriarNaChegada] = useState(() => Boolean(selecionada) && lerTriarDaUrl());
+  useEffect(() => {
+    tirarTriarDaUrl();
+  }, []);
+  useEffect(() => {
+    if (!triarNaChegada || !selecionada || osCarregando) return;
+    setTriarNaChegada(false);
+    if (!aberta) return;
+    if (aberta.etapa === ETAPA.NOVA) setModal({ acao: 'triar', id: selecionada });
+    else setAviso(`A ${selecionada} já saiu de Nova OS (agora em ${aberta.etapa}): outra pessoa triou.`);
+  }, [triarNaChegada, selecionada, osCarregando, aberta]);
+
   // Quem chega pelo link (ou recarrega) com `?os=` vê a linha, mesmo no fim da lista.
   const rolouParaAUrl = useRef(false);
   useEffect(() => {
@@ -453,7 +475,8 @@ export function GestaoView() {
     // com o foco nele antes, para o modal devolver o foco ao botão quando fechar (a
     // moldura `Dialogo` guarda quem tinha o foco).
     onTecla: tecla => {
-      const botaoDaTecla = { e: BOTAO_TROCAR_ETAPA, a: BOTAO_ATRIBUIR, p: BOTAO_EDITAR }[tecla.toLowerCase()];
+      // T tria a Nova OS (F3.5); na Nova OS não há "Trocar etapa", e o E também tria.
+      const botaoDaTecla = { e: `${BOTAO_TROCAR_ETAPA}, ${BOTAO_TRIAR}`, t: BOTAO_TRIAR, a: BOTAO_ATRIBUIR, p: BOTAO_EDITAR }[tecla.toLowerCase()];
       if (botaoDaTecla) {
         const botao = document.querySelector<HTMLButtonElement>(botaoDaTecla);
         if (!botao) return false;
@@ -551,11 +574,11 @@ export function GestaoView() {
             <th scope="col" className={`${cabecalho} w-[30px] px-0 text-center ${MUITO_ESTREITA}`}>
               <span className="sr-only">Goteira</span>
             </th>
+            {/* O NOME DA OS (F3.5) junta sede, ambiente, andar e assunto: a coluna "Sede · local"
+                saiu. A sede continua no começo do nome (e no filtro Sedes), e o "local" antigo
+                era o "E-mail" de nascença em 98% das OS (medido em 10/12). */}
             <th scope="col" className={cabecalho}>
-              Assunto
-            </th>
-            <th scope="col" className={`${cabecalho} w-[14%] @max-[960px]:w-[76px]`}>
-              Sede<span className={ESTREITA}> · local</span>
+              Nome da OS
             </th>
             <th scope="col" className={`${cabecalho} w-[13%] ${ESCONDE_CLASSIFICACAO}`}>
               Classificação
@@ -641,14 +664,8 @@ export function GestaoView() {
                   </button>
                   )}
                 </td>
-                <td className={c} title={repairMojibake(ticket.subject)}>
-                  <div className={umaLinha}>{repairMojibake(ticket.subject)}</div>
-                </td>
-                <td className={c} title={[linha.sede, linha.local].filter(Boolean).join(' · ')}>
-                  <div className={umaLinha}>
-                    <b className="font-semibold">{linha.sede || '—'}</b>
-                    {linha.local && <span className={`text-sv-tinta-2 ${ESTREITA}`}> · {linha.local}</span>}
-                  </div>
+                <td className={c} title={linha.nome}>
+                  <div className={umaLinha}>{linha.nome}</div>
                 </td>
                 <td className={`${c} ${ESCONDE_CLASSIFICACAO}`} title={linha.classificacao || undefined}>
                   {linha.classificacao ? (
@@ -878,6 +895,7 @@ export function GestaoView() {
                 agua={{ onAlternar: () => void trocarAgua(mostrada.ticket), salvando: salvandoAgua(mostrada.ticket.id) }}
                 assumir={{ onAssumir: () => void assumir(mostrada.ticket), assumindo: assumindo === mostrada.ticket.id }}
                 podeExcluir={currentUser?.role === 'Admin'}
+                noMesmoLocal={noMesmoLocal}
               />
             ) : (
               <>
@@ -907,6 +925,7 @@ export function GestaoView() {
           [['CTRL K'], 'busca em tudo'],
           [['J', 'K'], 'anda'],
           [['ENTER'], 'abre'],
+          // Sem um T à parte: na Nova OS o E também tria, e a barra não cabe no tablet com mais um (largura-da-tela, +42 px).
           [['E'], 'etapa'],
           [['A'], 'atribui'],
           [['P'], 'edita'],
@@ -930,6 +949,22 @@ export function GestaoView() {
           (`Dialogo`, `showModal`) é. O Esc é do modal, e o foco volta ao botão que o abriu. */}
       {modal?.acao === 'etapa' && (
         <ModalTrocarEtapa ticketId={modal.id} onFechar={() => setModal(null)} focoDeVolta={primeiraAcaoDoPainel} />
+      )}
+      {modal?.acao === 'triar' && (
+        <ModalTriar
+          ticketId={modal.id}
+          sede={todas.find(l => l.ticket.id === modal.id)?.sede || ''}
+          onFechar={() => setModal(null)}
+          onAceita={frase => {
+            setAviso(null);
+            setFeito(frase);
+          }}
+          onRecusada={frase => {
+            setAviso(null);
+            setFeito(frase);
+          }}
+          focoDeVolta={primeiraAcaoDoPainel}
+        />
       )}
       {modal?.acao === 'responsavel' && (
         <ModalAtribuir ticketId={modal.id} onFechar={() => setModal(null)} focoDeVolta={primeiraAcaoDoPainel} />

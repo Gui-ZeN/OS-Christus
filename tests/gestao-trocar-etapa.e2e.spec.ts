@@ -102,8 +102,11 @@ test.describe('Trocar etapa na Gestão', () => {
     await db().collection('serviceCatalog').doc(SERVICO.id).delete();
   });
 
-  test('Nova OS sem classificação → Em orçamento: classifica no modal e grava as duas numa ação só', async ({ page }) => {
-    await semearOs(SEM_CLASSIFICACAO, { status: 'Nova OS' });
+  // ⚠️ Era de Nova OS até a F3.5: desde a guarda G, de Nova OS só se sai pelo Triar (ação
+  // `aceitar`) ou cancelando, e a `trocar-etapa` recusa com `use-aceitar`. O que o teste guarda
+  // (classificar e trocar numa ação só) vale igual saindo de Em análise.
+  test('Em análise sem classificação → Em orçamento: classifica no modal e grava as duas numa ação só', async ({ page }) => {
+    await semearOs(SEM_CLASSIFICACAO, { status: 'Aguardando Parecer Técnico' });
     const patches: unknown[] = [];
     const acoes: Array<Record<string, unknown>> = [];
     page.on('request', r => {
@@ -117,7 +120,8 @@ test.describe('Trocar etapa na Gestão', () => {
     await page.getByRole('dialog').getByRole('combobox').first().selectOption('Em orçamento');
 
     // O campo aparece PORQUE o destino exige — e sem ele o botão não salva.
-    await expect(page.getByText('Esta etapa exige o serviço classificado.')).toBeVisible();
+    // Em análise sem classificação a OS está travada, e a frase é a da trava.
+    await expect(page.getByText('Falta classificar o serviço.')).toBeVisible();
     await page.getByRole('dialog').getByLabel('Por quê').fill('Orçamento direto: escopo já conhecido.');
     const salvar = page.getByRole('dialog').getByRole('button', { name: 'Trocar etapa', exact: true });
     await expect(salvar).toBeDisabled();
@@ -142,7 +146,7 @@ test.describe('Trocar etapa na Gestão', () => {
     expect(acoes).toHaveLength(1);
     expect(acoes[0].dados).toMatchObject({
       etapa: 'Em orçamento',
-      de: 'Nova OS',
+      de: 'Em análise',
       classificacao: { macroServiceId: MACRO.id, serviceCatalogId: SERVICO.id },
     });
   });

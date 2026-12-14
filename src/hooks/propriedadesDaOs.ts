@@ -1,3 +1,4 @@
+import { lerDetalhe } from '../../api/_lib/localDaOs.js';
 import { TICKET_STATUS } from '../constants/ticketStatus';
 import { ApiError } from '../services/apiClient';
 import type { DirectoryTeam, DirectoryVendor } from '../services/directoryApi';
@@ -263,6 +264,13 @@ export function planoDoPainel({
     mudancas.push(`local: ${ticket.sector || 'Não informado'} -> ${local}`);
   }
   const detalhe = rascunho.detalhe.trim();
+  // ⚠️ O servidor recusa o detalhe torto com 400 `detalhe-invalido` (F3.5, A10), e o
+  // `updateTicket` só devolve true/false: a recusa chegaria como "verifique a conexão". A MESMA
+  // regra (`lerDetalhe`, de `localDaOs.js`) barra aqui, com a frase dela.
+  if (mexeuNoTexto('detalhe')) {
+    const lido = lerDetalhe(detalhe);
+    if ('erro' in lido) return { ok: false, motivo: lido.erro };
+  }
   if (mexeuNoTexto('detalhe') && detalhe !== (ticket.location || '')) {
     updates.location = detalhe;
     mudancas.push(`detalhe do local: ${ticket.location || 'Não informado'} -> ${detalhe || 'Não informado'}`);

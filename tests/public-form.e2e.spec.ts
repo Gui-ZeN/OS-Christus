@@ -91,3 +91,42 @@ test('recusa entrada torta sem criar OS, e diz exatamente o que faltou', async (
   await expect(page.getByRole('heading', { name: 'OS Registrada com Sucesso!' })).toBeHidden();
   expect(await lerContadorDeOs(), 'o contador de OS andou numa submissão recusada').toBe(antes);
 });
+
+/**
+ * O DETALHE DO LOCAL TEM TETO DE 200 (F3.5, auditor): o do servidor para o `location`
+ * (`lerDetalhe`). Com 240, a OS do formulário chegava ao Triar com um detalhe que o próprio
+ * servidor recusava ao gravar. A tela limita a digitação, e o servidor corta o que vier além,
+ * mesmo de quem chama a API direto.
+ */
+test('o detalhe do local para em 200 caracteres, na tela e no servidor', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: /abrir chamado/i }).click();
+  const detalhe = page.getByLabel('Detalhe do local');
+  await detalhe.fill('d'.repeat(230));
+  await expect(detalhe).toHaveValue('d'.repeat(200));
+
+  await page.getByLabel('Seu Nome').fill('Solicitante E2E');
+  await page.getByLabel('Seu E-mail (Para receber o link)').fill('solicitante.e2e@test.local');
+  await page.getByLabel('Assunto (Apenas 1 problema por formulário)').fill(ASSUNTO);
+  await page.getByLabel('Descrição Curta').fill('Teto do detalhe do local.');
+  await page.getByLabel('Local', { exact: true }).fill('Recepção');
+  await page.getByLabel('Região').selectOption({ label: 'Universidade' });
+  await page.getByLabel('Sede').selectOption({ label: 'Parque Ecológico (PE)' });
+
+  // Quem chama a API direto pula o maxLength: o pedido sai com 230, e o servidor corta.
+  await page.route(
+    url => url.pathname === '/api/tickets',
+    async route => {
+      const req = route.request();
+      if (req.method() !== 'POST') return route.fallback();
+      const corpo = JSON.parse(req.postData() || '{}');
+      corpo.ticket.location = 'e'.repeat(230);
+      await route.continue({ postData: JSON.stringify(corpo) });
+    }
+  );
+  const resposta = page.waitForResponse(r => new URL(r.url()).pathname === '/api/tickets' && r.request().method() === 'POST');
+  await page.getByRole('button', { name: 'Registrar Ordem de Serviço' }).click();
+  const criada = (await (await resposta).json()) as { ticket?: { location?: string } };
+  expect(criada.ticket?.location).toBe('e'.repeat(200));
+  await expect(page.getByRole('heading', { name: 'OS Registrada com Sucesso!' })).toBeVisible();
+});

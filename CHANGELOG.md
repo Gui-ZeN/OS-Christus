@@ -3,6 +3,41 @@
 Registro consolidado das mudanças. O histórico granular (com o "porquê") está
 nas mensagens de commit; este arquivo agrupa por tema para leitura rápida.
 
+## 2026-12-14 (F3.5: o Triar — aceitar a OS com ambiente e andar estruturados)
+
+- **Ação `aceitar`** (`POST /api/tickets?route=acao`, Admin/Gestor): equipe (lida de `teams`),
+  urgência, ambientes e andar OBRIGATÓRIOS; detalhe opcional (obrigatório com "Outro");
+  terceiros só com equipe externa (ids de `vendors`, e-mail só do cadastro); classificação,
+  data e motivo opcionais; aviso ao solicitante só com `avisar: true`. Uma transação: status
+  Em análise, responsável = quem aceita (do cadastro), campos novos `ambientes`, `andar` e
+  `ambienteDoPalpite` (calculado no servidor). A linha pública "Triagem concluída…" sai como
+  "Sistema" e só com vocabulário do servidor — sem o detalhe nem o motivo.
+- **Ação `corrigir-local`** para corrigir ambiente/andar depois do aceite (entrada interna
+  "Local corrigido"); o "Editar OS" usa.
+- **Guarda G:** sair de Nova OS só pelo aceite ou pelo cancelamento — a `trocar-etapa` responde
+  409 `use-aceitar` e o PATCH perdeu a exceção que o aceite da Caixa usava (`use-a-acao`).
+  Exceção aceita: a revisão semanal ainda encerra uma Nova OS (é encerramento, não aceite).
+- **Vocabulário compartilhado** `api/_lib/localDaOs.js` (tela e servidor): 31 ambientes na
+  ordem da frequência medida (com Coordenação, Área técnica, Calçada, Sede inteira e Outro),
+  andares Térreo…20º + Vários + Não informado ("Não se aplica" automático), o palpite do
+  assunto (forte pré-marca, fraco só sugere; "sala" é fraco) e `nomeDaOs`.
+- **Tela:** modal Triar (tecla T; o assunto com o trecho do palpite destacado como texto),
+  Andar sem padrão pré-marcado de propósito; lista da Gestão com a coluna "Nome da OS"
+  (Sede - Ambiente - Andar - Assunto, só exibição — o `subject` e os e-mails não mudam);
+  "N abertas neste local" no painel; Ambiente/Andar no Editar OS; o "Aceitar OS" da Caixa
+  leva ao Triar na Gestão. PDF da lista com a coluna "Nome da OS".
+- **Detalhe do local** de uma linha, até 200 (o mesmo leitor na ação e no PATCH); o formulário
+  público corta em 200. O rótulo avisa que o detalhe é público.
+- **Removidos por ficarem órfãos:** `src/views/inbox/responsavelAoAceitar.ts` e seu teste.
+- `seguranca`: casos de ataque ANTES (65, viraram `tests/integration/acao-aceitar.mjs`) e
+  LIBERA COM RESSALVAS depois (duas rodadas). `auditor`: APROVADO COM RESSALVAS (duas
+  rodadas). Abertas, baixas: o formulário público ainda aceita quebra de linha no local (só
+  corta o tamanho); esvaziar o detalhe no Triar não apaga o gravado; `ambienteDoPalpite` usa o
+  assunto cru (mojibake distorce a métrica). Verificado: tsc, build, vitest 2165, integração
+  `acao-aceitar` 233 + `acao-trocar-etapa` 164 + `escrever` 176 + aviso 41 + data 16 + matriz
+  20; E2E completo da versão integrada 165 + 4 flaky de carga; depois das correções, os specs
+  tocados (Triar, Editar OS, formulário público, Caixa, Gestão) 88/88.
+
 ## 2026-12-14 (F3.4: "Editar OS" na Gestão, com a mesma lógica da Caixa)
 
 - **Lógica comum:** o painel de propriedades saiu da Caixa para `src/hooks/propriedadesDaOs.ts`

@@ -72,6 +72,8 @@ import {
   acaoDaOs,
   chaveDaAcaoValida,
   chaveDaNotaValida,
+  chaveDoAceiteValida,
+  chaveDoLocalValida,
   etapaDeDestinoValida,
   idDaOsValido,
   lerAnexosDaNota,
@@ -81,8 +83,10 @@ import {
   motivoExigido,
   podeEscreverNoModo,
   podeExecutarAcao,
+  urgenciaValida,
 } from './_lib/acoesDaOs.js';
-import { etapaDe, statusCanonicoDaEtapa } from './_lib/etapas.js';
+import { ETAPA, etapaConhecida, etapaDe, statusCanonicoDaEtapa } from './_lib/etapas.js';
+import { escolhaEhOPalpite, lerDetalhe, lerLocalDaOs, localPorExtenso } from './_lib/localDaOs.js';
 // A rota /api/report-pdf vive AQUI (relatório gerencial DAS OS). Limite de 12
 // Serverless Functions no plano Hobby: o vercel.json reescreve /api/report-pdf ->
 // /api/tickets?route=report-pdf, então o front continua igual.
@@ -387,7 +391,9 @@ const PUBLIC_TEXT_LIMITS = {
   region: 160,
   sede: 60,
   sector: 160,
-  location: 240,
+  // 200, o teto do detalhe do local (F3.5, `lerDetalhe`): com 240, o Triar de uma OS do
+  // formulário recebia um detalhe que o servidor recusa ao gravar (auditor).
+  location: 200,
   description: 5000,
 };
 
@@ -2030,6 +2036,12 @@ async function aplicarTrocaDeEtapa(tx, { db, id, chave, user, actor, rotuloDoAto
   }
   // R4: a mesma etapa reescreveria o status canônico e zeraria o relógio da etapa.
   if (etapaAtual === etapa) return { recusa: [409, 'mesma-etapa', 'A OS já está nesta etapa.'] };
+  // ⚠️ GUARDA G (F3.5, 14/12/2026): de Nova OS só se sai pelo ACEITE (ação `aceitar`, que
+  // grava equipe, urgência e local) ou cancelando. Depois do escopo e da chave, e também
+  // para o Admin: pular a triagem deixava a OS andar sem local nem equipe.
+  if (etapaAtual === ETAPA.NOVA && etapa !== ETAPA.CANCELADA) {
+    return { recusa: [409, 'use-aceitar', 'Para tirar a OS de Nova OS, aceite pela triagem (ou cancele).'] };
+  }
   // R5 / R10: voltar, cancelar e reabrir pedem motivo (pular adiante deixou de pedir em 08/12).
   if (!motivo && motivoExigido(data.status, etapa)) {
     return { recusa: [400, 'motivo-ausente', 'Informe o motivo: voltar, cancelar ou reabrir pede explicação.'] };
@@ -2380,11 +2392,370 @@ async function aplicarEscrita(tx, { db, id, chave, user, actor, rotuloDoAtor, pe
   return { anexos, ...(email ? { email } : {}) };
 }
 
+// ── aceitar (F3.5, 14/12/2026) ───────────────────────────────────────────────────
+
+/**
+ * ACEITAR A OS: a saída de Nova OS pela triagem. A outra saída é cancelar (`trocar-etapa`
+ * para Cancelada); qualquer outro destino a partir de Nova OS é `use-aceitar` (guarda G).
+ *
+ * Até aqui o aceite era um PATCH montado pela Caixa: status, urgência, equipe, terceiros,
+ * e-mail do terceiro, local e três entradas de histórico, tudo do cliente. A ação recebe
+ * só a ESCOLHA (equipe, urgência, local, terceiros, classificação) e o servidor monta o
+ * resto sobre o que ele lê na transação.
+ *
+ * Parecer do `seguranca` (F3.5, A1–A13): `de` obrigatório e exatamente Nova OS; equipe e
+ * terceiros lidos do cadastro NA transação (nenhum e-mail do corpo); a linha pública só com
+ * vocabulário do servidor — SEM o detalhe e sem o motivo, remetente "Sistema"; o motivo e o
+ * responsável em entradas INTERNAS próprias; o aviso só com `avisar === true`;
+ * `ambienteDoPalpite` calculado aqui.
+ */
+const STATUS_DO_ACEITE = statusCanonicoDaEtapa(ETAPA.ANALISE);
+const MAX_TERCEIROS_DO_ACEITE = 10;
+// Id de documento do Firestore que não vira caminho (o mesmo de `lerClassificacao`).
+const ID_DE_DOCUMENTO = /^(?!\.\.?$)(?!__.*__$)[^/]{1,150}$/;
+
+const ACEITAR = Object.freeze({
+  nome: 'aceitar',
+  chaveValida: chaveDoAceiteValida,
+  mensagemDaChaveInvalida: 'chave inválida: use aceite-<uuid>.',
+  // A entrada da CHAVE é a linha pública; motivo e responsável são as derivadas (A8).
+  idsDerivados: chave => [`${chave}-motivo`, `${chave}-responsavel`],
+  validar: lerPedidoDeAceite,
+  impressao: impressaoDoAceite,
+  aplicar: aplicarAceite,
+  auditoria: (r, { chave, user, pedido }) => ({
+    action: 'tickets.status.change',
+    before: r.before,
+    after: {
+      ...r.before,
+      ...r.payload,
+      acao: { tipo: 'aceitar', chave, motivo: pedido.motivo, uid: user.uid || null, papel: user.role },
+      avisoDeEtapa: { avisarSolicitante: pedido.avisar, outboxKey: r.aviso?.outboxKey || null },
+    },
+  }),
+  // Contrato com a tela: `avisoDeEtapa` só quando pediu para avisar — `{ outboxKey, agora }`
+  // (item na fila; `agora` = pedir a entrega já) ou `{ semDestinatario: true }` (OS sem
+  // e-mail do solicitante: o aceite valeu, nada foi para a fila). Na repetição, nada.
+  extrasDaResposta: r => (r.aviso ? { avisoDeEtapa: r.aviso } : {}),
+});
+
+/** A4: lista de ids de `vendors`, na FORMA, antes de ler o banco. */
+function lerTerceirosDoAceite(valor) {
+  if (valor === undefined || valor === null) return { ids: [] };
+  if (!Array.isArray(valor) || valor.length > MAX_TERCEIROS_DO_ACEITE) {
+    return { erro: `Terceiros: informe até ${MAX_TERCEIROS_DO_ACEITE} cadastros.` };
+  }
+  const vistos = new Set();
+  for (const id of valor) {
+    if (typeof id !== 'string' || !ID_DE_DOCUMENTO.test(id) || vistos.has(id)) return { erro: 'Terceiro inválido.' };
+    vistos.add(id);
+  }
+  return { ids: [...vistos] };
+}
+
+function lerPedidoDeAceite(dados) {
+  // A5: o aceite só sai de Nova OS, e a tela diz que viu a OS lá. Antes de ler a OS.
+  if (dados.de !== ETAPA.NOVA) return { recusa: [400, 'de-invalido', 'O aceite sai de Nova OS: informe de "Nova OS".'] };
+  if (typeof dados.equipe !== 'string' || !dados.equipe.trim()) {
+    return { recusa: [400, 'equipe-ausente', 'Escolha a equipe.'] };
+  }
+  if (!urgenciaValida(dados.urgencia)) {
+    return { recusa: [400, 'urgencia-invalida', 'Urgência inválida: use Urgente, Alta ou Trivial.'] };
+  }
+  // A7: ambientes, andar e detalhe pelo vocabulário compartilhado (localDaOs.js).
+  const lidoLocal = lerLocalDaOs({ ambientes: dados.ambientes, andar: dados.andar, detalhe: dados.detalhe });
+  if (lidoLocal.codigo) return { recusa: [400, lidoLocal.codigo, lidoLocal.erro] };
+  const lidosTerceiros = lerTerceirosDoAceite(dados.terceiros);
+  if (lidosTerceiros.erro) return { recusa: [400, 'terceiro-invalido', lidosTerceiros.erro] };
+  const lidaClassificacao = lerClassificacao(dados.classificacao);
+  if (lidaClassificacao.erro) return { recusa: [400, 'classificacao-invalida', lidaClassificacao.erro] };
+  if (dados.data !== undefined && dados.data !== null && typeof dados.data !== 'string') {
+    return { recusa: [400, 'data-invalida', 'Data da etapa inválida: use AAAA-MM-DD.'] };
+  }
+  const lidoMotivo = lerMotivo(dados.motivo);
+  if (lidoMotivo.erro) return { recusa: [400, 'motivo-invalido', lidoMotivo.erro] };
+  // A3: só o booleano. `'true'` e `1` são recusados; ausente = não avisar (Q20).
+  if (dados.avisar !== undefined && typeof dados.avisar !== 'boolean') {
+    return { recusa: [400, 'avisar-invalido', 'avisar precisa ser true ou false.'] };
+  }
+  return {
+    pedido: {
+      equipe: dados.equipe,
+      urgencia: dados.urgencia,
+      ...lidoLocal.local,
+      terceiros: lidosTerceiros.ids,
+      classificacao: lidaClassificacao.classificacao,
+      dataInformada: typeof dados.data === 'string' ? dados.data.trim() : '',
+      motivo: lidoMotivo.motivo,
+      avisar: dados.avisar === true,
+    },
+  };
+}
+
+/** A8: TODOS os campos do pedido, canônicos (ambientes já na ordem da tabela). */
+function impressaoDoAceite(pedido) {
+  const canonico = JSON.stringify([
+    pedido.equipe,
+    pedido.urgencia,
+    pedido.ambientes,
+    pedido.andar,
+    pedido.detalhe,
+    [...pedido.terceiros].sort(),
+    pedido.classificacao ? [pedido.classificacao.macroServiceId, pedido.classificacao.serviceCatalogId] : null,
+    pedido.dataInformada || null,
+    pedido.motivo,
+    pedido.avisar,
+  ]);
+  return createHash('sha256').update(canonico).digest('hex').slice(0, 32);
+}
+
+const emailDoVinculo = valor => String(valor || '').trim().toLowerCase();
+
+/**
+ * A4: os terceiros escolhidos, conferidos no cadastro, e o `vendorIds` que a OS passa a ter
+ * — a MESMA regra de `resolverVendorIds` (`src/views/terceiros/vinculo.ts`): os escolhidos
+ * mais os já ligados que a escolha não mostra (inativos ou apagados), para desativar um
+ * terceiro não desligar as OS dele. OS antiga sem `vendorIds` é ligada pelo e-mail.
+ * Lê pela TRANSAÇÃO — chame antes de qualquer escrita nela.
+ */
+async function terceirosDoAceite(tx, db, data, escolhidos) {
+  const gravados = Array.isArray(data.vendorIds)
+    ? data.vendorIds.filter(id => typeof id === 'string' && ID_DE_DOCUMENTO.test(id))
+    : null;
+  const porId = new Map();
+  const ids = [...new Set([...escolhidos, ...(gravados || [])])];
+  if (ids.length > 0) {
+    for (const snap of await tx.getAll(...ids.map(id => db.collection('vendors').doc(id)))) {
+      porId.set(snap.id, snap.exists ? snap.data() || {} : null);
+    }
+  }
+  if (escolhidos.some(id => !porId.get(id) || porId.get(id).active === false)) return { invalido: true };
+
+  let ligados = gravados;
+  if (!ligados) {
+    const emails = String(data.assignedEmail || '').split(',').map(emailDoVinculo).filter(Boolean);
+    ligados = [];
+    if (emails.length > 0) {
+      for (const doc of (await tx.get(db.collection('vendors'))).docs) {
+        const vendor = doc.data() || {};
+        const email = emailDoVinculo(vendor.email);
+        if (email && emails.includes(email)) {
+          ligados.push(doc.id);
+          porId.set(doc.id, vendor);
+        }
+      }
+    }
+  }
+  const foraDaEscolha = ligados.filter(id => !porId.get(id) || porId.get(id).active === false);
+  const escolhidosLidos = escolhidos.map(id => porId.get(id));
+  return {
+    vendorIds: [...new Set([...escolhidos, ...foraDaEscolha])],
+    // Só dos cadastros (A4): nenhum e-mail do corpo.
+    assignedEmail: [...new Set(escolhidosLidos.map(v => String(v.email || '').trim()).filter(Boolean))].join(', '),
+    nomes: escolhidosLidos.map(v => String(v.name || '').trim()).filter(Boolean),
+  };
+}
+
+async function aplicarAceite(tx, { db, id, chave, user, actor, rotuloDoAtor, pedido, impressao, data, docRef }) {
+  // A5: na transação. Status variante ("nova os") é Nova OS; vazio ou desconhecido, não.
+  if (etapaDe(data.status) !== ETAPA.NOVA) {
+    return { recusa: [409, 'etapa-mudou', 'A OS não está mais em Nova OS. Recarregue antes de decidir.'] };
+  }
+
+  // A4: a equipe pelo CADASTRO, lido nesta transação; igualdade exata com uma ativa.
+  const equipes = await tx.get(db.collection('teams').where('name', '==', pedido.equipe));
+  const equipe = equipes.docs.map(doc => doc.data() || {}).find(team => team.active !== false);
+  if (!equipe) return { recusa: [400, 'equipe-invalida', 'Equipe fora do cadastro de equipes ativas.'] };
+  const externa = equipe.type === 'external';
+  if (!externa && pedido.terceiros.length > 0) {
+    return { recusa: [400, 'terceiro-invalido', 'Terceiro só com equipe terceirizada.'] };
+  }
+  let terceiros = { vendorIds: [], assignedEmail: '', nomes: [] };
+  if (externa) {
+    terceiros = await terceirosDoAceite(tx, db, data, pedido.terceiros);
+    if (terceiros.invalido) return { recusa: [400, 'terceiro-invalido', 'Terceiro inexistente ou inativo.'] };
+  }
+
+  // Classificação: opcional em Em análise; se veio, contra o catálogo (nomes do catálogo).
+  let classificacaoGravada = null;
+  if (pedido.classificacao) {
+    const conferida = await conferirClassificacao(tx, db, pedido.classificacao);
+    if (!conferida.ok) {
+      return { recusa: [400, 'classificacao-fora-do-catalogo', 'Classificação fora do catálogo de serviços.'] };
+    }
+    classificacaoGravada = {
+      macroServiceId: pedido.classificacao.macroServiceId,
+      macroServiceName: conferida.nomes.macroServiceName,
+      serviceCatalogId: pedido.classificacao.serviceCatalogId,
+      serviceCatalogName: conferida.nomes.serviceCatalogName,
+    };
+  }
+
+  if (pedido.dataInformada && !(toDateOrNull(data.time) || toDateOrNull(data.createdAt))) {
+    return { recusa: [400, 'data-sem-abertura', 'A OS não tem data de abertura: aceite sem data.'] };
+  }
+
+  // A3: avisar só com `true` E com alguém para receber. Sem e-mail do solicitante, o aceite
+  // vale e nada vai para a fila (a resposta diz).
+  const temSolicitante = parseEmailList(String(data.requesterEmail ?? '').trim()).length > 0;
+  const transicao = aplicarTransicaoDeEtapa({
+    db,
+    ticketId: id,
+    // O status gravado pode ser variante ("nova os"): a transição e o aviso o leem como
+    // Nova OS — é o que `etapaDe` acabou de confirmar —, senão o aviso do aceite (que só
+    // sai "vindo de Nova OS") calaria por grafia.
+    data: { ...data, status: TICKET_STATUS.NEW },
+    status: STATUS_DO_ACEITE,
+    user,
+    rotuloDoAtor,
+    statusDate: pedido.dataInformada || undefined,
+    avisarSolicitante: pedido.avisar && temSolicitante,
+    destinatariosDoAviso: null,
+    ticketDepois: { ...data, ...(classificacaoGravada || {}), status: STATUS_DO_ACEITE },
+    outboxKey: chave,
+  });
+  if (transicao.recusa) {
+    if (transicao.recusa.invalidStatusDate) return { recusa: [400, 'data-da-etapa-invalida', transicao.recusa.invalidStatusDate] };
+    return { recusa: [409, 'transicao-nao-permitida', 'Transição não permitida.'] };
+  }
+
+  const agora = new Date();
+  // A6: quem aceita responde pela OS, se ela ainda não tem responsável — do CADASTRO.
+  const emailDoResponsavel = String(user.emailDoCadastro || '').trim();
+  const responsavel = !data.responsible?.email && emailDoResponsavel
+    ? { email: emailDoResponsavel, name: String(user.name || '').trim() || emailDoResponsavel, setAt: agora }
+    : null;
+
+  const payload = {
+    status: STATUS_DO_ACEITE,
+    ...transicao.mudancas,
+    ...(classificacaoGravada || {}),
+    priority: pedido.urgencia,
+    assignedTeam: equipe.name,
+    vendorIds: terceiros.vendorIds,
+    assignedEmail: terceiros.assignedEmail,
+    ambientes: pedido.ambientes,
+    andar: pedido.andar,
+    ambienteDoPalpite: escolhaEhOPalpite(data.subject, pedido.ambientes),
+    ...(pedido.detalhe ? { location: pedido.detalhe } : {}),
+    ...(responsavel ? { responsible: responsavel } : {}),
+    updatedAt: agora,
+  };
+
+  // A2: a linha PÚBLICA só com vocabulário do servidor — sem o detalhe e sem o motivo.
+  const sender = actorHistoryLabel(user, actor);
+  const destino = terceiros.nomes.length > 0 ? terceiros.nomes.join(', ') : equipe.name;
+  const novas = [
+    {
+      id: chave,
+      type: 'system',
+      sender: 'Sistema',
+      time: agora,
+      visibility: 'public',
+      text: `Triagem concluída. OS aceita com prioridade ${pedido.urgencia}, local ${localPorExtenso(pedido.ambientes, pedido.andar)} e encaminhada para ${destino}.`,
+      acao: { tipo: 'aceitar', chave, impressao },
+    },
+    // ⚠️ O MOTIVO E O RESPONSÁVEL SÃO ENTRADAS INTERNAS PRÓPRIAS (o desenho da Caixa): numa
+    // frase só com a linha pública, o que alguém digitou iria para o solicitante.
+    ...(pedido.motivo
+      ? [{ id: `${chave}-motivo`, type: 'system', sender, time: agora, visibility: 'internal', text: `Motivo do aceite: ${pedido.motivo}`, motivo: pedido.motivo }]
+      : []),
+    ...(responsavel
+      ? [{ id: `${chave}-responsavel`, type: 'system', sender, time: agora, visibility: 'internal', text: `Responsável pela OS: ${responsavel.name} (${responsavel.email}), ao aceitar.` }]
+      : []),
+  ];
+  const freshHistory = Array.isArray(data.history) ? data.history : [];
+  payload.history = boundEmbeddedHistory([...freshHistory, ...novas], data.historySubcollectionReady === true);
+
+  writeTicketHistoryEntries(tx, docRef, novas);
+  tx.set(docRef, payload, { merge: true });
+  if (transicao.itemDoAviso) tx.set(transicao.itemDoAviso.ref, transicao.itemDoAviso.dados);
+  let aviso = null;
+  if (transicao.itemDoAviso) aviso = { outboxKey: transicao.itemDoAviso.outboxKey, agora: transicao.itemDoAviso.agora };
+  else if (pedido.avisar && !temSolicitante) aviso = { semDestinatario: true };
+  return { before: data, payload, aviso };
+}
+
+// ── corrigir-local (F3.5, A10) ───────────────────────────────────────────────────
+
+/**
+ * CORRIGIR O LOCAL DEPOIS DO ACEITE: ambientes, andar e (se vier) o detalhe. Os dois
+ * primeiros não entram pelo PATCH (fora da allow-list): o mesmo validador do aceite, a
+ * entrada INTERNA com o antes e o depois, e `ambienteDoPalpite` recalculado.
+ *
+ * Só com a OS aceita e aberta: em Nova OS o local é escolhido pelo aceite; Concluída e
+ * Cancelada estão fechadas (reabrir primeiro). Fora disso, `etapa-mudou` — a tela mostrava
+ * uma etapa que não é mais a da OS.
+ */
+const CORRIGIR_LOCAL = Object.freeze({
+  nome: 'corrigir-local',
+  chaveValida: chaveDoLocalValida,
+  mensagemDaChaveInvalida: 'chave inválida: use local-<uuid>.',
+  idsDerivados: () => [],
+  validar: dados => {
+    const lido = lerLocalDaOs({ ambientes: dados.ambientes, andar: dados.andar, detalhe: dados.detalhe });
+    return lido.codigo ? { recusa: [400, lido.codigo, lido.erro] } : { pedido: lido.local };
+  },
+  impressao: pedido =>
+    createHash('sha256').update(JSON.stringify([pedido.ambientes, pedido.andar, pedido.detalhe])).digest('hex').slice(0, 32),
+  aplicar: aplicarCorrecaoDoLocal,
+  auditoria: (r, { chave, user }) => ({
+    action: 'tickets.update',
+    before: r.antes,
+    after: { ...r.depois, acao: { tipo: 'corrigir-local', chave, uid: user.uid || null, papel: user.role } },
+  }),
+});
+
+const ETAPAS_SEM_CORRECAO_DE_LOCAL = new Set([ETAPA.NOVA, ETAPA.CONCLUIDA, ETAPA.CANCELADA]);
+
+async function aplicarCorrecaoDoLocal(tx, { chave, user, actor, pedido, impressao, data, docRef }) {
+  if (!etapaConhecida(data.status) || ETAPAS_SEM_CORRECAO_DE_LOCAL.has(etapaDe(data.status))) {
+    return { recusa: [409, 'etapa-mudou', 'O local só se corrige com a OS aceita e aberta. Recarregue antes de decidir.'] };
+  }
+  const descrever = (ambientes, andar, location) => {
+    const local = localPorExtenso(ambientes, andar) || 'sem local';
+    return location ? `${local} (detalhe: ${location})` : local;
+  };
+  const agora = new Date();
+  const location = pedido.detalhe || data.location || '';
+  const antes = {
+    ambientes: Array.isArray(data.ambientes) ? data.ambientes : null,
+    andar: data.andar ?? null,
+    location: data.location ?? null,
+  };
+  const depois = {
+    ambientes: pedido.ambientes,
+    andar: pedido.andar,
+    ambienteDoPalpite: escolhaEhOPalpite(data.subject, pedido.ambientes),
+    ...(pedido.detalhe ? { location: pedido.detalhe } : {}),
+  };
+  const entrada = {
+    id: chave,
+    type: 'system',
+    sender: actorHistoryLabel(user, actor),
+    time: agora,
+    visibility: 'internal',
+    text: `Local corrigido: ${descrever(antes.ambientes, antes.andar, antes.location)} → ${descrever(pedido.ambientes, pedido.andar, location)}.`,
+    acao: { tipo: 'corrigir-local', chave, impressao },
+  };
+  const freshHistory = Array.isArray(data.history) ? data.history : [];
+  const payload = {
+    ...depois,
+    updatedAt: agora,
+    history: boundEmbeddedHistory([...freshHistory, entrada], data.historySubcollectionReady === true),
+  };
+  writeTicketHistoryEntries(tx, docRef, [entrada]);
+  tx.set(docRef, payload, { merge: true });
+  return { antes, depois };
+}
+
 // Nome → descrição. Ação na tabela de `acoesDaOs.js` sem descrição aqui responde
 // `acao-desconhecida`, em vez de cair na troca de etapa.
 const DESCRICOES_DAS_ACOES = new Map([
   ['trocar-etapa', () => TROCAR_ETAPA],
   ['escrever', descreverEscrita],
+  ['aceitar', () => ACEITAR],
+  ['corrigir-local', () => CORRIGIR_LOCAL],
 ]);
 
 export default async function handler(req, res) {
@@ -3181,6 +3552,16 @@ export default async function handler(req, res) {
             ? { de: String(data.status || ''), para: isValidStatus(normalizedUpdates.status) ? normalizedUpdates.status : 'status-invalido' }
             : null;
 
+        // ⚠️ O DETALHE DO LOCAL PELO LEITOR DA AÇÃO (F3.5, seguranca A10): uma linha, sem
+        // controle nem bidi, até 200. Só quando MUDA: o formulário público aceitava 240 e
+        // quebra de linha, e a OS antiga não pode deixar de salvar por um texto que ninguém
+        // mexeu. Recusa a requisição inteira, antes de qualquer escrita.
+        if (Object.prototype.hasOwnProperty.call(updates, 'location') && String(updates.location ?? '') !== String(data.location ?? '')) {
+          const lido = lerDetalhe(updates.location);
+          if (lido.erro) return { detalheInvalido: lido.erro };
+          updates.location = lido.detalhe ?? '';
+        }
+
         // ⚠️ `driveFileId`/`archived`/`archivedAt` de anexo são do SERVIDOR: o download
         // entrega o arquivo do Drive pelo `driveFileId` gravado na OS. Vindos do cliente,
         // um Gestor apontaria um anexo da OS dele para o arquivo de outra OS. Descarta o
@@ -3197,18 +3578,16 @@ export default async function handler(req, res) {
         let itemDoAviso = null;
         const statusChanged = updates.status && updates.status !== data.status;
 
-        // ⚠️ O PATCH SÓ TROCA A ETAPA NO ACEITAR (F2.0b, ressalva A do seguranca; vale até a
-        // F2.3b). Pelo devtools, Admin/Gestor cancelavam e reabriam sem motivo, sem `de` e sem
-        // idempotência — e reabrir descarta a avaliação. Toda outra troca vai pela ação
-        // `?route=acao`. Status igual ao gravado não é troca (a nota da Caixa o manda sempre);
-        // status inexistente segue para a recusa de sempre (400).
+        // ⚠️ O PATCH NÃO TROCA A ETAPA (F2.0b, ressalva A do seguranca). Pelo devtools,
+        // Admin/Gestor cancelavam e reabriam sem motivo, sem `de` e sem idempotência — e
+        // reabrir descarta a avaliação. Toda troca vai pela ação `?route=acao`.
+        // ⚠️ O ACEITE TAMBÉM (F3.5, 14/12/2026, seguranca A9b): era a única exceção (Nova OS →
+        // Em análise, o "Aceitar OS" da Caixa), e virou a ação `aceitar`, que grava o local.
+        // Status igual ao gravado não é troca (a nota da Caixa o manda sempre); status
+        // inexistente segue para a recusa de sempre (400).
         // Recusa a requisição INTEIRA, antes de qualquer escrita: aceitar o resto e descartar
         // o status diria "salvo" para uma troca que não aconteceu.
-        if (
-          statusChanged &&
-          isValidStatus(updates.status) &&
-          !(data.status === TICKET_STATUS.NEW && updates.status === TICKET_STATUS.WAITING_TECH_OPINION)
-        ) {
+        if (statusChanged && isValidStatus(updates.status)) {
           return { useAAcao: { from: String(data.status || ''), to: updates.status } };
         }
 
@@ -3366,6 +3745,7 @@ export default async function handler(req, res) {
        */
       const recusa =
         (txResult.campoAposentado && { motivo: 'campo-aposentado', detalhe: txResult.campoAposentado }) ||
+        (txResult.detalheInvalido && { motivo: 'detalhe-invalido', detalhe: 'location' }) ||
         (txResult.useAAcao && { motivo: 'use-a-acao', detalhe: `${txResult.useAAcao.from} -> ${txResult.useAAcao.to}` }) ||
         (txResult.retiredStatus && { motivo: 'etapa-aposentada', detalhe: txResult.retiredStatus }) ||
         (txResult.invalidStatus && { motivo: 'status-invalido', detalhe: String(txResult.invalidStatus).slice(0, 40) }) ||
@@ -3402,6 +3782,9 @@ export default async function handler(req, res) {
       }
       if (txResult.useAAcao) {
         return sendJson(res, 409, { ok: false, codigo: 'use-a-acao', error: 'Troque a etapa pela ação da OS.' });
+      }
+      if (txResult.detalheInvalido) {
+        return sendJson(res, 400, { ok: false, codigo: 'detalhe-invalido', error: txResult.detalheInvalido });
       }
       if (txResult.retiredStatus) {
         return sendJson(res, 409, {

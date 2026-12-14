@@ -12,8 +12,10 @@
  *
  * ⚠️ F2.0b (03/12/2026): o PATCH só troca a etapa no Aceitar (Nova OS → Aguardando Parecer
  * Técnico). As outras trocas daqui passaram para a ação `?route=acao`, que enfileira o MESMO
- * aviso pela mesma `aplicarTransicaoDeEtapa`; as asserções não mudaram. O Aceitar (seções 6
- * e 7) e o Diretor (seção 8) continuam pelo PATCH.
+ * aviso pela mesma `aplicarTransicaoDeEtapa`; as asserções não mudaram. O Diretor (seção 8)
+ * continua pelo PATCH.
+ * ⚠️ F3.5 (14/12/2026): o Aceitar também saiu do PATCH (seguranca A9b) — seções 6 e 7 pela
+ * ação `aceitar`, com `avisar: true` (o padrão dela é não avisar). As asserções não mudaram.
  *
  * Pré-requisitos: emulador (auth 9099 + firestore 8080) e `npm run dev:seed`.
  */
@@ -78,6 +80,12 @@ const patch = (token, body) => chamar(tickets, { method: 'PATCH', token, body })
 const trocar = (token, id, dados, extra = {}) => chamar(tickets, {
   method: 'POST', query: { route: 'acao' }, token,
   body: { id, acao: 'trocar-etapa', chave: `etapa-${randomUUID()}`, dados, ...extra },
+});
+// O aceite da triagem (F3.5): a única saída de Nova OS além do cancelamento.
+const aceitar = (token, id, dados = {}) => chamar(tickets, {
+  method: 'POST', query: { route: 'acao' }, token,
+  body: { id, acao: 'aceitar', chave: `aceite-${randomUUID()}`,
+    dados: { de: 'Nova OS', equipe: 'Construtora', urgencia: 'Alta', ambientes: ['banheiro'], andar: '2', avisar: true, ...dados } },
 });
 const enviar = (token, body) => chamar(mail, { method: 'POST', query: { route: 'send' }, token, body });
 const peloCron = (id, outboxKey) => enviar(process.env.CRON_SECRET, { ticketId: id, outboxKey });
@@ -266,7 +274,7 @@ check('a Saúde do E-mail não conta o aviso obsoleto como intervenção',
 // ── 6. No máximo um aviso por OS a cada 30 min; o que espera não sai antes (R7)
 await semear(B, { status: 'Nova OS', avisoDeEtapaAgendadoAte: Timestamp.fromDate(new Date(Date.now() - 5 * 60_000)) });
 for (const d of (await db.collection('emailOutbox').where('ticketId', '==', B).get()).docs) await d.ref.delete();
-r = await patch(gestor, { id: B, updates: { status: 'Aguardando Parecer Técnico' } });
+r = await aceitar(gestor, B);
 const marcado = (await itens(B))[0];
 const espera = marcado?.nextAttemptAt?.toDate?.().getTime() - Date.now();
 check('aviso 5 min depois do anterior fica marcado para ~25 min', r.json?.avisoDeEtapa?.agora === false && espera > 20 * 60_000 && espera <= 25 * 60_000, `${Math.round(espera / 60_000)} min`);
@@ -278,7 +286,8 @@ check('nem a tela nem o cron adiantam o aviso marcado', enviados.length === 0 &&
 // ── 7. Aviso que não é de encerramento nunca leva a avaliação (G2)
 await semear(C, { status: 'Nova OS' });
 for (const d of (await db.collection('emailOutbox').where('ticketId', '==', C).get()).docs) await d.ref.delete();
-await patch(gestor, { id: C, updates: { status: 'Aguardando Parecer Técnico' } });
+r = await aceitar(gestor, C);
+check('(F3.5) o aceite pela ação responde 200 e enfileira o aviso', r.status === 200 && (await itens(C)).length === 1, `HTTP ${r.status} ${r.json?.codigo || ''}`);
 enviados = [];
 r = await peloCron(C, (await itens(C))[0].id);
 const mimeC = enviados.join('\n');

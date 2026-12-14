@@ -42,7 +42,44 @@ export type DadosDaEscrita = {
   anexos?: Array<{ path: string; name: string }>;
 };
 
-type DadosPorAcao = { 'trocar-etapa': DadosDaTrocaDeEtapa; escrever: DadosDaEscrita };
+/**
+ * `aceitar` (F3.5): a OS sai de Nova OS para Em análise com equipe, urgência e local numa
+ * escrita só. O servidor confere tudo contra o vocabulário dele (`api/_lib/localDaOs.js`) e
+ * os cadastros (`teams`, `vendors`, catálogo); a linha pública do histórico ele monta SÓ
+ * com esse vocabulário (sem o detalhe e sem o motivo). Nenhum e-mail vai no corpo.
+ */
+export type DadosDoAceite = {
+  /** Sempre 'Nova OS': é a etapa que a tela mostrava (outra = 409 `etapa-mudou`). */
+  de: 'Nova OS';
+  equipe: string;
+  urgencia: 'Urgente' | 'Alta' | 'Trivial';
+  /** Ids de `AMBIENTES`, 1 a 5. */
+  ambientes: string[];
+  /** Id de `ANDARES`; `nao-se-aplica` só com todos os ambientes sem andar. */
+  andar: string;
+  /** Vai para `location` (visível ao solicitante). Obrigatório com `outro`. */
+  detalhe?: string;
+  /** Ids de `vendors`, só com equipe de terceiros. */
+  terceiros?: string[];
+  classificacao?: { macroServiceId: string; serviceCatalogId: string };
+  data?: string;
+  /** Só `true` avisa (padrão: não avisa). */
+  avisar?: boolean;
+  motivo?: string;
+};
+
+/** `corrigir-local` (F3.5, A10): ambiente e andar de uma OS já aceita, com o mesmo validador. */
+export type DadosDaCorrecaoDoLocal = { ambientes: string[]; andar: string; detalhe?: string };
+
+export type DadosPorAcao = {
+  'trocar-etapa': DadosDaTrocaDeEtapa;
+  escrever: DadosDaEscrita;
+  aceitar: DadosDoAceite;
+  'corrigir-local': DadosDaCorrecaoDoLocal;
+};
+
+/** O aviso que a ação enfileirou, ou (aceite com `avisar`) a OS não tem e-mail para avisar. */
+export type AvisoDaAcao = AvisoDeEtapa | { semDestinatario: true };
 
 /**
  * O e-mail que a `escrever` no modo `solicitante` enfileirou (F2.2b-1): o item da fila,
@@ -51,7 +88,7 @@ type DadosPorAcao = { 'trocar-etapa': DadosDaTrocaDeEtapa; escrever: DadosDaEscr
 export type EmailDaEscrita = { outboxKey: string } | { semDestinatario: true };
 
 export type ResultadoDaAcao =
-  | { ok: true; ticket: Ticket; repetida: boolean; avisoDeEtapa?: AvisoDeEtapa; email?: EmailDaEscrita }
+  | { ok: true; ticket: Ticket; repetida: boolean; avisoDeEtapa?: AvisoDaAcao; email?: EmailDaEscrita }
   /** `status` 0 = a resposta não chegou (rede). `codigo` pode faltar em servidor antigo. */
   | { ok: false; status: number; codigo: string | null; error: string };
 
@@ -89,7 +126,7 @@ export async function executarAcao<A extends keyof DadosPorAcao>(
     ok?: boolean;
     ticket?: Parameters<typeof hydrateTicket>[0];
     repetida?: boolean;
-    avisoDeEtapa?: AvisoDeEtapa;
+    avisoDeEtapa?: AvisoDaAcao;
     email?: EmailDaEscrita;
     codigo?: unknown;
     error?: unknown;

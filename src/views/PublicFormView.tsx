@@ -482,6 +482,8 @@ export function PublicFormView({ onBack }: PublicFormViewProps) {
                     id="pf-location"
                     type="text"
                     name="location"
+                    // O teto do detalhe do local no servidor (F3.5).
+                    maxLength={200}
                     value={formData.location}
                     onChange={handleInputChange}
                     placeholder="Ex: Bloco A, sala 12, corredor"

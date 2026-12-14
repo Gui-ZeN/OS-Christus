@@ -1,5 +1,6 @@
 import { suspensaVigente } from '../../../api/_lib/estadoDaOs.js';
 import { etapaDe } from '../../../api/_lib/etapas.js';
+import { nomeDaOs } from '../../../api/_lib/localDaOs.js';
 import type { Ticket } from '../../types';
 import { coerceDate } from '../../utils/date';
 import { contarAcontecidos, contarMarcos } from '../../utils/marcos';
@@ -39,7 +40,9 @@ export function linhaDoPdf(ticket: Ticket, siteLabel: string, agora: Date): stri
   const etapa = etapaDe(ticket.status) as string;
   return [
     ticket.id,
-    repairMojibake(ticket.subject),
+    // O NOME DA OS (F3.5), o mesmo da tela: "Sede - Ambiente - Andar - Assunto", com a sede
+    // que a tela resolveu. Papel e tela dizendo a mesma OS com nomes diferentes confundiria.
+    nomeDaOs({ ...ticket, sede: siteLabel || ticket.sede, subject: repairMojibake(ticket.subject) }),
     siteLabel || '—',
     servico || macro || '—',
     repairMojibake(ticket.assignedTeam || '') || '—',
