@@ -43,11 +43,13 @@ import { linhaDoPdf } from '../osboard/linhaDoPdf';
 import { ETAPAS_DA_FILA, PLACAS_DA_FILA, contarPlacas, filtrosDoPdf, recortarFila, type PlacaDaFila } from './fila';
 import { ID_DO_TEXTO_DO_COMPOSITOR } from './CompositorDaOs';
 import { ModalAtribuir } from './ModalAtribuir';
+import { ModalEditarOs } from './ModalEditarOs';
 import { ModalExcluirOs } from './ModalExcluirOs';
 import { ModalQuandoAnda } from './ModalQuandoAnda';
 import { ModalTrocarEtapa } from './ModalTrocarEtapa';
 import {
   BOTAO_ATRIBUIR,
+  BOTAO_EDITAR,
   BOTAO_TROCAR_ETAPA,
   CabecalhoDoPainel,
   PainelDaOs,
@@ -447,11 +449,11 @@ export function GestaoView() {
       if (indiceDoFoco >= 0) selecionar(linhas[indiceDoFoco].ticket.id);
     },
     // R escreve: leva o foco ao compositor da OS aberta (se houver um na tela).
-    // E troca a etapa (ou reabre, na encerrada) e A atribui: apertam o botão do painel,
+    // E troca a etapa (ou reabre, na encerrada), A atribui e P edita a OS (F3.4): apertam o botão do painel,
     // com o foco nele antes, para o modal devolver o foco ao botão quando fechar (a
     // moldura `Dialogo` guarda quem tinha o foco).
     onTecla: tecla => {
-      const botaoDaTecla = { e: BOTAO_TROCAR_ETAPA, a: BOTAO_ATRIBUIR }[tecla.toLowerCase()];
+      const botaoDaTecla = { e: BOTAO_TROCAR_ETAPA, a: BOTAO_ATRIBUIR, p: BOTAO_EDITAR }[tecla.toLowerCase()];
       if (botaoDaTecla) {
         const botao = document.querySelector<HTMLButtonElement>(botaoDaTecla);
         if (!botao) return false;
@@ -907,6 +909,7 @@ export function GestaoView() {
           [['ENTER'], 'abre'],
           [['E'], 'etapa'],
           [['A'], 'atribui'],
+          [['P'], 'edita'],
           [['R'], 'escreve'],
           [['CTRL', 'ENTER'], 'envia'],
           [['ESC'], 'fecha'],
@@ -933,6 +936,14 @@ export function GestaoView() {
       )}
       {modal?.acao === 'proxima' && (
         <ModalQuandoAnda ticketId={modal.id} onFechar={() => setModal(null)} focoDeVolta={primeiraAcaoDoPainel} />
+      )}
+      {modal?.acao === 'editar' && (
+        <ModalEditarOs
+          ticketId={modal.id}
+          onFechar={() => setModal(null)}
+          onSalvo={id => setFeito(`${id} atualizada.`)}
+          focoDeVolta={primeiraAcaoDoPainel}
+        />
       )}
       {modal?.acao === 'excluir' && (
         <ModalExcluirOs ticketId={modal.id} onFechar={() => setModal(null)} onExcluida={excluida} focoDeVolta={focoDepoisDeExcluir} />

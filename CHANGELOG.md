@@ -3,6 +3,31 @@
 Registro consolidado das mudanças. O histórico granular (com o "porquê") está
 nas mensagens de commit; este arquivo agrupa por tema para leitura rápida.
 
+## 2026-12-14 (F3.4: "Editar OS" na Gestão, com a mesma lógica da Caixa)
+
+- **Lógica comum:** o painel de propriedades saiu da Caixa para `src/hooks/propriedadesDaOs.ts`
+  (puro) + `usePropriedadesDaOs`, e as duas telas usam o mesmo. Valem a guarda F1 (sem o
+  diretório, o terceiro não é gravado) e a entrada "Painel da OS atualizado: …".
+- **"Só grava o que a pessoa mexeu" vale agora para TODOS os campos** (antes, só equipe e
+  terceiros): a base é o formulário inteiro como foi montado, e um campo só vai ao PATCH se a
+  pessoa o mexeu e se ele muda a OS de agora. Dois defeitos achados pelo `auditor` saem juntos:
+  numa Nova OS, Salvar sem mexer gravava `priority: ''` por cima do "Trivial" e registrava uma
+  mudança de urgência que ninguém fez; e o Salvar desfazia em silêncio o que outra pessoa
+  gravou em data, urgência, local, detalhe, classificação ou goteira. Na Caixa os dois já
+  existiam.
+- **Modal "Editar OS"** (`gestao/ModalEditarOs.tsx`, botão Editar ou tecla P): data de abertura,
+  equipe, urgência, local, detalhe, terceiros + e-mail, classificação e goteira. Nenhum campo
+  novo; o bloco "Onde" está pronto para receber Ambiente e Andar na F3.5.
+- **Criar macroserviço/serviço e cadastrar terceiro (com especialidade nova) sem sair da OS.** O
+  409 de terceiro repetido escolhe o existente pelo nome.
+- **Removidos por ficarem órfãos:** `src/views/inbox/ticketForms.ts` e `tests/unit/inboxForms.test.ts`.
+- `auditor`: REPROVADO na 1ª rodada (os dois defeitos acima), APROVADO COM RESSALVAS depois. Aberto,
+  baixo e anterior: na Caixa, depois do ACEITE, um Salvar ainda pode desfazer local/classificação
+  gravados por outra pessoa (o aceite pela Caixa é substituído pelo Triar na F3.5); seis mutantes
+  vivos são lacunas de teste, com o código certo. `seguranca` não chamado (sem servidor, auth ou
+  permissão; o `auditor` concordou). Verificado: tsc, build, vitest 2070, E2E completo 162 passed +
+  1 skipped (prints), sem flaky.
+
 ## 2026-12-14 (F3.3: o compositor da Gestão edita as cópias)
 
 - **Cópias (CC) editáveis** no modo Solicitante do compositor da Gestão nova: colar vários

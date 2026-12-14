@@ -19,6 +19,10 @@ const mesma = mesmaEspecialidade;
  *
  * As especialidades vêm da lista compartilhada: sem ela carregada, os botões não
  * aparecem e o salvar trava (a guarda mora em quem grava, `TerceirosView`).
+ *
+ * Com `onCriarEspecialidade` (o "Editar OS" da Gestão, F3.4), aparece o campo de
+ * especialidade nova: ela entra na lista compartilhada e já sai marcada neste terceiro.
+ * Na tela de Terceiros a lista se edita pela faixa "Editar especialidades".
  */
 export function FormularioDoTerceiro({
   inicial,
@@ -34,6 +38,7 @@ export function FormularioDoTerceiro({
   onSalvar,
   onCancelar,
   onNomeMudou,
+  onCriarEspecialidade,
 }: {
   inicial: RascunhoDoTerceiro;
   especialidades: string[];
@@ -48,9 +53,14 @@ export function FormularioDoTerceiro({
   onSalvar: (rascunho: RascunhoDoTerceiro) => void;
   onCancelar: () => void;
   onNomeMudou: () => void;
+  /** Cria a especialidade na lista compartilhada; devolve o nome como ficou na lista. */
+  onCriarEspecialidade?: (nome: string) => Promise<{ ok: true; nome: string } | { ok: false; motivo: string }>;
 }) {
   const [rascunho, setRascunho] = useState<RascunhoDoTerceiro>(inicial);
   const [faltaNome, setFaltaNome] = useState(false);
+  const [especialidadeNova, setEspecialidadeNova] = useState('');
+  const [criandoEspecialidade, setCriandoEspecialidade] = useState(false);
+  const [erroDaEspecialidade, setErroDaEspecialidade] = useState('');
   const refs = {
     name: useRef<HTMLInputElement>(null),
     email: useRef<HTMLInputElement>(null),
@@ -82,6 +92,25 @@ export function FormularioDoTerceiro({
   };
 
   const erroDoNome = faltaNome ? 'Informe o nome do terceiro.' : erroNoNome;
+  const criarEspecialidade = async () => {
+    const valor = especialidadeNova.trim();
+    if (!valor || criandoEspecialidade || !onCriarEspecialidade) return;
+    setCriandoEspecialidade(true);
+    setErroDaEspecialidade('');
+    try {
+      const resultado = await onCriarEspecialidade(valor);
+      if (resultado.ok === false) {
+        setErroDaEspecialidade(resultado.motivo);
+        return;
+      }
+      setRascunho(atual =>
+        atual.tags.some(item => mesma(item, resultado.nome)) ? atual : { ...atual, tags: [...atual.tags, resultado.nome] }
+      );
+      setEspecialidadeNova('');
+    } finally {
+      setCriandoEspecialidade(false);
+    }
+  };
   const alternar = (tag: string) =>
     setRascunho(atual => ({
       ...atual,
@@ -166,7 +195,9 @@ export function FormularioDoTerceiro({
         ) : especialidadesFalharam ? (
           <span className="text-[13px] text-sv-tinta-2">As especialidades não carregaram. Salvar fica travado até carregarem.</span>
         ) : especialidades.length === 0 ? (
-          <span className="text-[13px] text-sv-tinta-2">Nenhuma especialidade cadastrada. Use “Editar especialidades”.</span>
+          <span className="text-[13px] text-sv-tinta-2">
+            Nenhuma especialidade cadastrada.{onCriarEspecialidade ? '' : ' Use “Editar especialidades”.'}
+          </span>
         ) : (
           <div role="group" aria-labelledby={`${id}-esp`} className="flex flex-wrap gap-[5px]">
             {especialidades.map(tag => (
@@ -181,6 +212,38 @@ export function FormularioDoTerceiro({
               </button>
             ))}
           </div>
+        )}
+        {onCriarEspecialidade && !especialidadesCarregando && !especialidadesFalharam && (
+          <>
+            <input
+              value={especialidadeNova}
+              onChange={event => {
+                setEspecialidadeNova(event.target.value);
+                setErroDaEspecialidade('');
+              }}
+              onKeyDown={event => {
+                // Enter aqui cria a especialidade, não envia o formulário do terceiro.
+                if (event.key !== 'Enter') return;
+                event.preventDefault();
+                void criarEspecialidade();
+              }}
+              aria-busy={criandoEspecialidade || undefined}
+              autoComplete="off"
+              placeholder="+ especialidade nova (Enter)"
+              aria-label="Especialidade nova"
+              aria-describedby={`${id}-esp-nova`}
+              className="min-h-7 w-full max-w-[260px] rounded-[3px] border-[1.5px] border-dashed border-sv-tinta-3 bg-transparent px-[9px] text-[13px] text-sv-tinta placeholder:text-sv-tinta-3"
+            />
+            <span id={`${id}-esp-nova`} aria-live="polite" className="text-[12.5px] text-sv-tinta-2">
+              {criandoEspecialidade ? (
+                'Criando a especialidade…'
+              ) : erroDaEspecialidade ? (
+                <span className="font-semibold text-sv-vermelho">{erroDaEspecialidade}</span>
+              ) : (
+                'Vale para todos os terceiros e já sai marcada neste.'
+              )}
+            </span>
+          </>
         )}
       </div>
 

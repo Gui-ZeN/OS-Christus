@@ -9,6 +9,7 @@ import {
   CarregandoIcon,
   CopiarIcon,
   FecharIcon,
+  FiltrosIcon,
   PausaIcon,
   PessoaIcon,
   ResponderIcon,
@@ -460,12 +461,14 @@ export interface PainelDaOsProps {
   podeExcluir: boolean;
 }
 
-export type AcaoDoPainel = 'etapa' | 'responsavel' | 'proxima' | 'excluir';
+export type AcaoDoPainel = 'etapa' | 'responsavel' | 'proxima' | 'excluir' | 'editar';
 
 /** O seletor do "Trocar etapa" (ou do "Reabrir", na encerrada): a tecla E aperta este botão (`GestaoView`). */
 export const BOTAO_TROCAR_ETAPA = '[data-acao-da-os="etapa"]';
 /** O seletor do "Atribuir": a tecla A. Encerrada não tem. */
 export const BOTAO_ATRIBUIR = '[data-acao-da-os="responsavel"]';
+/** O seletor do "Editar" (F3.4): a tecla P, de "painel da OS". Encerrada não tem, como na Caixa. */
+export const BOTAO_EDITAR = '[data-acao-da-os="editar"]';
 
 export function PainelDaOs({
   linha,
@@ -656,6 +659,20 @@ export function PainelDaOs({
           >
             <PessoaIcon size={16} />
             Atribuir
+          </button>
+          {/* Editar OS (F3.4): o painel de propriedades da Caixa, em modal. Só com a OS aberta:
+              a Caixa também só mostra o painel enquanto a OS está viva. */}
+          <button
+            type="button"
+            data-acao-da-os="editar"
+            aria-haspopup="dialog"
+            aria-keyshortcuts="P"
+            title="Editar OS: local, equipe, urgência, classificação, terceiros (P)"
+            className={`${acao} grow`}
+            onClick={() => onAcao('editar')}
+          >
+            <FiltrosIcon size={16} />
+            Editar
           </button>
         </div>
       )}

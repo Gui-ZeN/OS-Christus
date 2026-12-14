@@ -27,8 +27,8 @@ import { mergeEmails, normalizeForMatching, parseEmailTokens, sugerirInteressado
 import { isTicketOpen } from '../constants/ticketLifecycle';
 import { canTransitionStatus, getAllowedNextStatuses, type AppActorRole } from '../constants/statusFlow';
 import { shouldNotifyRequesterForStatus } from '../services/ticketEmail';
-import { CatalogMacroService, CatalogRegion, CatalogServiceItem, CatalogSite, fetchCatalog, saveCatalogEntry } from '../services/catalogApi';
-import { DirectoryTeam, DirectoryUser, DirectoryVendor, fetchDirectory, upsertVendor } from '../services/directoryApi';
+import { CatalogMacroService, CatalogRegion, CatalogServiceItem, CatalogSite, fetchCatalog } from '../services/catalogApi';
+import { DirectoryTeam, DirectoryUser, DirectoryVendor, fetchDirectory } from '../services/directoryApi';
 import { fetchSettings, saveSettings } from '../services/settingsApi';
 import { uploadMessageAttachment } from '../services/ticketStorage';
 import { deleteTicketInApi, entregarEmailAgora } from '../services/ticketsApi';
@@ -40,6 +40,18 @@ import { aplicarMexida, comCopiasSalvas, entregarOEmail, escreverDepoisDasCopias
 import { AvisoDoTetoDoCampo, EVENTO_TEXTO_TROCADO } from '../components/ui/AvisoDoTeto';
 import { formatDateTimeSafe } from '../utils/date';
 import { getTicketRegionLabel, getTicketSiteLabel } from '../utils/ticketTerritory';
+import { usePropriedadesDaOs } from '../hooks/usePropriedadesDaOs';
+import {
+  AVISO_DATA_INVALIDA,
+  AVISO_NAO_SALVOU,
+  AVISO_SEM_DIRETORIO,
+  ativosCom,
+  avisoDoExistente,
+  emailsDoTerceiro,
+  equipeExterna,
+  servicosDoMacro,
+  terceirosEscolhidos,
+} from '../hooks/propriedadesDaOs';
 import { DateTimePicker } from './inbox/DateTimePicker';
 import { parseInputDateTime } from '../utils/date';
 import { NextActionStrip } from './inbox/NextActionStrip';
@@ -48,18 +60,12 @@ import { CampoDataDaEtapa, hojeEmFortaleza, limitesDaData, problemaNaDataDaEtapa
 import { ThirdPartyModal } from './inbox/ThirdPartyModal';
 import { TicketHistory } from './inbox/TicketHistory';
 import { mensagemDeErro } from '../utils/errorMessage';
-import { ApiError } from '../services/apiClient';
 import { motivoQueImpedeEtapa } from '../utils/statusChangeGuard';
 
 
 
 
-import {
-  createTicketDetailsFormState,
-  type TicketDetailsFormState,
-} from './inbox/ticketForms';
 import { opcoesComOAtual, resolverClassificacao } from './inbox/classificacao';
-import { escolhaMudou, resolverVendorIds, terceirosDaOs, vendorIdsMudaram, type EscolhaDeTerceiros } from './terceiros/vinculo';
 
 
 
@@ -163,21 +169,16 @@ export function InboxView() {
   const [statusTransitionReason, setStatusTransitionReason] = useState('');
   const [publicInterestedEmails, setPublicInterestedEmails] = useState<string[]>([]);
   const [publicInterestedDraft, setPublicInterestedDraft] = useState('');
-  const [techTeam, setTechTeam] = useState('');
-  const [customEmail, setCustomEmail] = useState('');
-  const [ticketPriority, setTicketPriority] = useState('');
   const [statusDraft, setStatusDraft] = useState('');
   const [showStageControls, setShowStageControls] = useState(false);
   // Minimizar/maximizar o composer — controle do usuário sobre o espaço da conversa.
   const [composerView, setComposerView] = useState<'normal' | 'min' | 'max'>('normal');
-  const [waterIssueDraft, setWaterIssueDraft] = useState(false);
   const [sidebarSections, setSidebarSections] = useState({
     // Detalhes read-only começam recolhidos para destacar o formulário de triagem.
     summary: false,
     classification: false,
     execution: true,
   });
-  const [ticketDetailsForm, setTicketDetailsForm] = useState<TicketDetailsFormState>(createTicketDetailsFormState());
   const [teams, setTeams] = useState<DirectoryTeam[]>([]);
   const [directoryUsers, setDirectoryUsers] = useState<DirectoryUser[]>([]);
   const [vendors, setVendors] = useState<DirectoryVendor[]>([]);
@@ -187,18 +188,12 @@ export function InboxView() {
   // ⚠️ Só vira true com o diretório LIDO. Antes disso (ou se ele falhar) as equipes e os
   // terceiros estão vazios, e gravar a partir deles desligava o terceiro da OS (F1).
   const [diretorioCarregado, setDiretorioCarregado] = useState(false);
-  // A escolha de terceiros como ela foi MONTADA (da OS), para saber se a pessoa mexeu.
-  // Ref e não estado: só é lida ao enviar, e não precisa redesenhar nada.
-  const escolhaMontada = useRef<EscolhaDeTerceiros>({ ids: [], email: '', equipe: '' });
-  // O mesmo para urgência e cópias da resposta (F2.2a): a nota deixou de levá-las, e o
-  // PATCH da ponte só as manda se a PESSOA mexeu desde a montagem.
-  const painelMontado = useRef<{ prioridade: string; cc: string[] }>({
-    prioridade: '',
-    cc: [],
-  });
+  // As cópias da resposta como foram MONTADAS (F2.2a): o PATCH só as manda se a PESSOA
+  // mexeu desde a montagem. (A urgência e a escolha de terceiros moram no
+  // `usePropriedadesDaOs` desde a F3.4.)
+  const painelMontado = useRef<{ cc: string[] }>({ cc: [] });
   const [sharedThirdPartyTags, setSharedThirdPartyTags] = useState<string[]>([]);
   const [thirdPartyTag, setThirdPartyTag] = useState('');
-  const [selectedThirdPartyIds, setSelectedThirdPartyIds] = useState<string[]>([]);
   const [thirdPartySelectDraftId, setThirdPartySelectDraftId] = useState('');
   const [newThirdPartyName, setNewThirdPartyName] = useState('');
   const [newThirdPartyEmail, setNewThirdPartyEmail] = useState('');
@@ -328,6 +323,25 @@ export function InboxView() {
   // A OS na tela AGORA: o envio é assíncrono e o closure dele guarda a OS do clique.
   const osNaTelaRef = useRef(activeTicket.id);
   osNaTelaRef.current = activeTicket.id;
+  /**
+   * AS PROPRIEDADES DA OS (F3.4): o painel, a ponte da nota e o aceite gravam pelas mesmas
+   * regras do "Editar OS" da Gestão (`hooks/propriedadesDaOs`). Os nomes antigos ficam
+   * como apelidos para o resto desta tela, que sai na virada (F3.12).
+   */
+  const propriedades = usePropriedadesDaOs(
+    activeTicket,
+    { carregado: diretorioCarregado, equipes: teams, ativos: vendors, todos: todosOsTerceiros },
+    { macroServices: catalogMacroServices, servicos: serviceCatalog }
+  );
+  const formDoPainel = propriedades.rascunho;
+  const techTeam = formDoPainel.equipe;
+  const customEmail = formDoPainel.emailDigitado;
+  const ticketPriority = formDoPainel.urgencia;
+  const waterIssueDraft = formDoPainel.goteira;
+  const setCustomEmail = (valor: string) => propriedades.mudar({ emailDigitado: valor });
+  const setWaterIssueDraft = (valor: boolean) => propriedades.mudar({ goteira: valor });
+  const setSelectedThirdPartyIds = (valor: string[] | ((atuais: string[]) => string[])) =>
+    propriedades.mudar(r => ({ ...r, terceiros: typeof valor === 'function' ? valor(r.terceiros) : valor }));
   const recurrentLocationSummary = useMemo(() => {
     if (!activeTicket.id) {
       return {
@@ -471,28 +485,15 @@ export function InboxView() {
   useEffect(() => {
     setReplyTextValue('');
     setReplyMode('internal'); // sempre volta para Nota Interna ao trocar de OS
-    setTechTeam(activeTicket.assignedTeam || '');
-    setCustomEmail(activeTicket.assignedEmail || '');
+    // Equipe, urgência, local, classificação, goteira e terceiros: o `usePropriedadesDaOs`
+    // remonta sozinho na troca de OS.
     const ccMontado = mergeEmails(activeTicket.requesterCcEmails || []);
-    const prioridadeMontada = activeTicket.status === TICKET_STATUS.NEW ? '' : activeTicket.priority || '';
-    painelMontado.current = { prioridade: prioridadeMontada, cc: ccMontado };
+    painelMontado.current = { cc: ccMontado };
     setPublicInterestedEmails(ccMontado);
     setPublicInterestedDraft('');
-    setTicketPriority(prioridadeMontada);
     setStatusDraft(activeTicket.status || '');
     setShowStageControls(false);
-    setWaterIssueDraft(Boolean(activeTicket.waterIssue));
-    setTicketDetailsForm(createTicketDetailsFormState(activeTicket));
     setThirdPartyTag('');
-    // A mesma regra da ficha do terceiro (terceiros/vinculo.ts): `vendorIds` quando a
-    // OS tem, e o e-mail em `assignedEmail` só nas OS antigas.
-    const idsMontados = terceirosDaOs(activeTicket, vendors).map(vendor => vendor.id);
-    setSelectedThirdPartyIds(idsMontados);
-    escolhaMontada.current = {
-      ids: idsMontados,
-      email: activeTicket.assignedEmail || '',
-      equipe: activeTicket.assignedTeam || '',
-    };
     setThirdPartySelectDraftId('');
     // Nova OS começa colapsada também: mostra a decisão (Aceitar/Recusar) primeiro,
     // sem a parede de campos. Os campos aparecem ao expandir / ao aceitar.
@@ -564,21 +565,7 @@ export function InboxView() {
     };
   }, []);
 
-  // A seleção de terceiros se monta ao abrir a OS, e a OS costuma abrir ANTES de o
-  // diretório responder: com a lista ainda vazia, a seleção nascia vazia e a próxima
-  // nota gravava `vendorIds: []` mesmo com o diretório no ar (auditor, controle do
-  // fluxo 3). Quando o diretório chega, a seleção é refeita pela regra única. A
-  // pessoa não consegue escolher terceiro antes disso: a escolha vem da mesma lista.
-  useEffect(() => {
-    if (!diretorioCarregado) return;
-    const idsMontados = terceirosDaOs(activeTicket, vendors).map(vendor => vendor.id);
-    setSelectedThirdPartyIds(idsMontados);
-    escolhaMontada.current = { ...escolhaMontada.current, ids: idsMontados };
-    // Só na chegada do diretório e na troca de OS. `vendors` muda também quando a
-    // triagem cadastra um terceiro, e aí refazer apagaria a escolha em curso.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [diretorioCarregado, activeTicket.id]);
-
+  // A seleção de terceiros refeita na chegada do diretório mora no `usePropriedadesDaOs`.
   useEffect(() => {
     let cancelled = false;
     (async () => {
@@ -631,14 +618,13 @@ export function InboxView() {
 
   const handleTechTeamChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
     const newValue = e.target.value;
-    setTechTeam(newValue);
     if (newValue !== techTeam) {
       setShowThirdPartyModal(false);
-      setCustomEmail('');
-      setSelectedThirdPartyIds([]);
       setThirdPartySelectDraftId('');
       setThirdPartyTag('');
     }
+    // Trocar a equipe limpa os terceiros e o e-mail digitado (`comEquipe`).
+    propriedades.trocarEquipe(newValue);
   };
 
   const handleCreateThirdParty = async () => {
@@ -652,76 +638,34 @@ export function InboxView() {
       .map(tag => normalizeForMatching(tag))
       .filter(Boolean);
 
-    // ⚠️ O servidor decide a duplicata pelo slug do nome (sem acento, sem caixa,
-    // separadores viram hífen); o 409 é casado aqui pela mesma chave.
-    const slugDoNome = (valor?: string) => normalizeForMatching(valor).replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
-    const alvo = slugDoNome(name);
-    // ⚠️ Só pelo NOME atual. O id guarda o slug do nome de cadastro: "Acme" renomeado
-    // para "Outra Empresa" mantém o id `acme`, e casar pelo id selecionaria outra
-    // empresa para quem digitou "Acme" (seguranca, 02/12/2026).
-    const acharPeloNome = (lista: DirectoryVendor[]) => lista.find(item => slugDoNome(item.name) === alvo);
-
-    try {
-      // Sem id = cadastro novo, e vazio vai como ausente: `email: ''` apagaria o
-      // e-mail de um terceiro que já existisse (02/12/2026).
-      const response = await upsertVendor({
-        name,
-        email: newThirdPartyEmail.trim() || undefined,
-        contact: newThirdPartyContact.trim() || undefined,
-        tags,
-        active: true,
-      });
-      const nextVendor = response.vendor || {
-        id: normalizeForMatching(name).replace(/[^a-z0-9-]/g, '-') || `terceiro-${Date.now()}`,
-        name,
-        email: newThirdPartyEmail.trim(),
-        contact: newThirdPartyContact.trim(),
-        tags,
-        active: true,
-      };
-      setVendors(current => {
-        const withoutCurrent = current.filter(item => item.id !== nextVendor.id);
-        return [...withoutCurrent, nextVendor].sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
-      });
-      setSelectedThirdPartyIds(current =>
-        current.some(item => item === nextVendor.id) ? current : [...current, nextVendor.id]
-      );
-      setThirdPartySelectDraftId('');
-      if (tags.length > 0) {
-        setThirdPartyTag(tags[0]);
-      }
-      setNewThirdPartyName('');
-      setNewThirdPartyEmail('');
-      setNewThirdPartyContact('');
-      setNewThirdPartyTags([]);
-      showToast('Terceiro cadastrado com sucesso.', 2500);
-    } catch (error) {
-      // Nome já cadastrado: seleciona o existente em vez de falhar, sem mexer no que
-      // já estava selecionado.
-      if (error instanceof ApiError && error.status === 409) {
-        let existente = acharPeloNome(vendors);
-        if (!existente) {
-          try {
-            const ativos = (await fetchDirectory()).vendors.filter(vendor => vendor.active !== false);
-            setVendors(ativos);
-            existente = acharPeloNome(ativos);
-          } catch {
-            // Cai no aviso de erro abaixo, com a mensagem do servidor.
-          }
-        }
-        if (existente) {
-          const idExistente = existente.id;
-          setSelectedThirdPartyIds(current => (current.includes(idExistente) ? current : [...current, idExistente]));
-          setThirdPartySelectDraftId('');
-          showToast(
-            `${existente.name} já estava cadastrado e foi selecionado. O e-mail e o contato digitados não foram aplicados; edite em Terceiros se precisar.`,
-            6000
-          );
-          return;
-        }
-      }
-      showToast(`Erro ao cadastrar terceiro: ${mensagemDeErro(error, 'falha inesperada.')}`, 3500);
+    // O cadastro e o 409 (nome que já existe: escolhe o existente, sem mexer no que já
+    // estava escolhido) moram em `hooks/propriedadesDaOs` (`cadastrarTerceiro`), o mesmo
+    // do "Editar OS" da Gestão. O terceiro já sai escolhido no painel.
+    const resultado = await propriedades.cadastrarTerceiro({
+      name,
+      email: newThirdPartyEmail,
+      contact: newThirdPartyContact,
+      tags,
+    });
+    if (resultado.tipo === 'erro') {
+      showToast(`Erro ao cadastrar terceiro: ${mensagemDeErro(resultado.erro, 'falha inesperada.')}`, 3500);
+      return;
     }
+    setThirdPartySelectDraftId('');
+    if (resultado.tipo === 'existente') {
+      if (resultado.ativos) setVendors(resultado.ativos);
+      showToast(avisoDoExistente(resultado.terceiro), 6000);
+      return;
+    }
+    setVendors(current => ativosCom(current, resultado.terceiro));
+    if (tags.length > 0) {
+      setThirdPartyTag(tags[0]);
+    }
+    setNewThirdPartyName('');
+    setNewThirdPartyEmail('');
+    setNewThirdPartyContact('');
+    setNewThirdPartyTags([]);
+    showToast('Terceiro cadastrado com sucesso.', 2500);
   };
 
   const handleCreateSharedTagInline = async () => {
@@ -749,76 +693,14 @@ export function InboxView() {
   };
 
   const handlePriorityChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
-    const newValue = e.target.value;
-    setTicketPriority(newValue);
+    propriedades.mudar({ urgencia: e.target.value });
   };
 
-  const selectedTeam = teams.find(team => team.name === techTeam);
-  const isExternalTeam = selectedTeam?.type === 'external';
-  const selectedThirdParties = vendors.filter(vendor => selectedThirdPartyIds.includes(vendor.id));
-  const selectedThirdPartyEmails = selectedThirdParties
-    .map(vendor => String(vendor.email || '').trim())
-    .filter(Boolean);
-  const resolveAssignedEmails = () => {
-    const manualEmails = customEmail
-      .split(',')
-      .map(item => item.trim())
-      .filter(Boolean);
-    return Array.from(new Set([...selectedThirdPartyEmails, ...manualEmails])).join(', ');
-  };
-  /**
-   * Os terceiros que a OS passa a guardar (`vendorIds`, 12/2026). `undefined` = não
-   * gravar o campo. A regra, com as três armadilhas já pagas, mora em
-   * `terceiros/vinculo.ts` (`resolverVendorIds`), onde tem teste.
-   */
-  const resolveVendorIds = () =>
-    resolverVendorIds({
-      ticket: activeTicket,
-      todos: todosOsTerceiros,
-      ativos: vendors,
-      selecionados: selectedThirdPartyIds,
-      equipeExterna: isExternalTeam,
-      diretorioCarregado,
-    });
-  /** Sem diretório, NADA sobre terceiro é gravado: nem `vendorIds` nem `assignedEmail`. */
-  const camposDoTerceiro = (): Pick<Ticket, 'assignedEmail' | 'vendorIds'> => {
-    if (!diretorioCarregado) return {};
-    const vendorIds = resolveVendorIds();
-    return {
-      assignedEmail: isExternalTeam ? resolveAssignedEmails() : '',
-      ...(vendorIds ? { vendorIds } : {}),
-    };
-  };
-  const escolhaAtual = (): EscolhaDeTerceiros => ({ ids: selectedThirdPartyIds, email: customEmail, equipe: techTeam });
-  /** Depois de gravar o painel, o que está na tela passa a ser a base do "a pessoa mexeu?". */
-  const marcarPainelComoGravado = () => {
-    escolhaMontada.current = escolhaAtual();
-    painelMontado.current = { ...painelMontado.current, prioridade: ticketPriority };
-  };
-  /**
-   * PONTE ATÉ A F2.3a: o que a pessoa MEXEU no painel e ainda não salvou, para ir num
-   * PATCH só com esses campos junto da nota. Antes a nota levava urgência e equipe
-   * SEMPRE, com os valores de quando a OS foi aberta — e desfazia o que outra
-   * pessoa tinha gravado nesse meio-tempo. `null` = nada mexido.
-   */
-  const camposDoPainelMexidos = (): { campos: Partial<Ticket>; rotulos: string[] } | null => {
-    const campos: Partial<Ticket> = {};
-    const rotulos: string[] = [];
-    if (ticketPriority && ticketPriority !== painelMontado.current.prioridade) {
-      campos.priority = ticketPriority;
-      rotulos.push('urgência');
-    }
-    if (escolhaMudou(escolhaAtual(), escolhaMontada.current)) {
-      const antes = Object.keys(campos).length;
-      if (techTeam && techTeam !== (activeTicket.assignedTeam || '')) campos.assignedTeam = techTeam;
-      // Sem diretório, nada de terceiro (F1): `camposDoTerceiro` devolve vazio.
-      Object.assign(campos, camposDoTerceiro());
-      if (Object.keys(campos).length > antes) rotulos.push('equipe e terceiro');
-    }
-    return rotulos.length > 0 ? { campos, rotulos } : null;
-  };
-  const AVISO_SEM_DIRETORIO =
-    'Os terceiros e as equipes não carregaram. Recarregue a página antes de salvar, para não gravar a OS sem o terceiro dela.';
+  // O terceiro, a guarda "sem diretório não grava terceiro" (F1) e a ponte da nota
+  // ("só o que a pessoa mexeu") moram em `hooks/propriedadesDaOs` desde a F3.4.
+  const isExternalTeam = equipeExterna(techTeam, teams);
+  const selectedThirdParties = terceirosEscolhidos(formDoPainel, vendors);
+  const resolveAssignedEmails = () => emailsDoTerceiro(formDoPainel, vendors);
   const quickPanelCollapsed = !quickPanelExpanded;
   const thirdPartyTagOptions = useMemo(() => {
     return (Array.from(new Set(sharedThirdPartyTags.map(tag => String(tag || '').trim()).filter(Boolean))) as string[]).sort((a, b) =>
@@ -867,72 +749,52 @@ export function InboxView() {
    * coisa que decidir se a OS entra.
    */
   const showTriagePanel = isTicketOpen(panelStatus);
-  const availableAdminServiceItems = useMemo(() => {
-    if (!ticketDetailsForm.macroServiceId) return [];
-    return serviceCatalog.filter(item => item.macroServiceId === ticketDetailsForm.macroServiceId);
-  }, [ticketDetailsForm.macroServiceId, serviceCatalog]);
+  const availableAdminServiceItems = useMemo(
+    () => servicosDoMacro(serviceCatalog, formDoPainel.macroServiceId),
+    [formDoPainel.macroServiceId, serviceCatalog]
+  );
 
   const handleMacroServiceChange = (event: React.ChangeEvent<HTMLSelectElement>) => {
     if (!canManageStatus) return;
-    const nextMacroServiceId = event.target.value;
-    setTicketDetailsForm(prev => ({
-      ...prev,
-      macroServiceId: nextMacroServiceId,
-      serviceCatalogId: '',
-    }));
+    propriedades.mudar({ macroServiceId: event.target.value, serviceCatalogId: '' });
   };
 
   const handleServiceCatalogChange = (event: React.ChangeEvent<HTMLSelectElement>) => {
     if (!canManageStatus) return;
-    const nextServiceId = event.target.value;
-    setTicketDetailsForm(prev => ({ ...prev, serviceCatalogId: nextServiceId }));
+    propriedades.mudar({ serviceCatalogId: event.target.value });
+  };
+
+  /**
+   * Criar macroserviço ou serviço sem sair da OS: o item já sai escolhido, pelo id que o
+   * SERVIDOR devolveu (`criarNoCatalogo`, o mesmo do "Editar OS" da Gestão). A recusa
+   * aparece: "nada aconteceu" se lê como "salvou".
+   */
+  const criarNoCatalogoRapido = async (entidade: 'macroServices' | 'serviceCatalog', nome: string, limpar: () => void) => {
+    setSavingQuickCatalog(true);
+    try {
+      const resultado = await propriedades.criarNoCatalogo(entidade, nome);
+      if (resultado.ok === false) {
+        if (resultado.motivo) showToast(resultado.motivo, 4000);
+        return;
+      }
+      setCatalogMacroServices(resultado.catalogo.macroServices);
+      setServiceCatalog(resultado.catalogo.serviceCatalog);
+      limpar();
+    } finally {
+      setSavingQuickCatalog(false);
+    }
   };
 
   const handleQuickCreateMacroService = async () => {
     const name = newMacroServiceName.trim();
     if (!name || savingQuickCatalog || !canEditQuickPanel) return;
-    setSavingQuickCatalog(true);
-    try {
-      const catalog = await saveCatalogEntry('macroServices', { name });
-      setCatalogMacroServices(catalog.macroServices);
-      setServiceCatalog(catalog.serviceCatalog);
-      // O id vem do SERVIDOR, e não de procurar pelo nome na lista: dois itens podem
-      // ter o mesmo nome (o id ganha sufixo quando o slug já existe), e a busca por
-      // nome escolheria um dos dois por sorte.
-      const created = catalog.record;
-      if (created?.id) {
-        setTicketDetailsForm(prev => ({ ...prev, macroServiceId: created.id, serviceCatalogId: '' }));
-      }
-      setNewMacroServiceName('');
-    } catch (error) {
-      // ⚠️ SEM ISTO A RECUSA NÃO APARECIA EM LUGAR NENHUM. Era `try/finally` sem
-      // `catch`: o servidor recusava, o `finally` devolvia o botão ao normal e a tela
-      // não dizia nada — e "nada aconteceu" se lê como "salvou".
-      showToast(`Macroserviço não foi criado: ${mensagemDeErro(error, 'falha inesperada.')}`, 4000);
-    } finally {
-      setSavingQuickCatalog(false);
-    }
+    await criarNoCatalogoRapido('macroServices', name, () => setNewMacroServiceName(''));
   };
 
   const handleQuickCreateService = async () => {
     const name = newServiceName.trim();
-    const macroServiceId = String(ticketDetailsForm.macroServiceId || '').trim();
-    if (!name || !macroServiceId || savingQuickCatalog || !canEditQuickPanel) return;
-    setSavingQuickCatalog(true);
-    try {
-      const catalog = await saveCatalogEntry('serviceCatalog', { name, macroServiceId });
-      setCatalogMacroServices(catalog.macroServices);
-      setServiceCatalog(catalog.serviceCatalog);
-      const created = catalog.record;
-      if (created?.id) {
-        setTicketDetailsForm(prev => ({ ...prev, serviceCatalogId: created.id }));
-      }
-      setNewServiceName('');
-    } catch (error) {
-      showToast(`Serviço não foi criado: ${mensagemDeErro(error, 'falha inesperada.')}`, 4000);
-    } finally {
-      setSavingQuickCatalog(false);
-    }
+    if (!name || !formDoPainel.macroServiceId.trim() || savingQuickCatalog || !canEditQuickPanel) return;
+    await criarNoCatalogoRapido('serviceCatalog', name, () => setNewServiceName(''));
   };
 
   /**
@@ -944,7 +806,7 @@ export function InboxView() {
    */
   const resolveClassificationSelection = () =>
     resolverClassificacao(
-      { macroServiceId: ticketDetailsForm.macroServiceId, serviceCatalogId: ticketDetailsForm.serviceCatalogId },
+      { macroServiceId: formDoPainel.macroServiceId, serviceCatalogId: formDoPainel.serviceCatalogId },
       { macroServices: catalogMacroServices, servicos: serviceCatalog },
       activeTicket
     );
@@ -955,125 +817,27 @@ export function InboxView() {
     return TICKET_STATUS.NEW;
   };
 
+  /**
+   * "SALVAR PAINEL" (F3.4): o plano e a gravação são os do "Editar OS" da Gestão
+   * (`hooks/propriedadesDaOs`, `planoDoPainel`): só equipe e terceiro que a PESSOA mexeu,
+   * nada de terceiro sem o diretório, terceiro opcional (decisão do dono, 25/08) e a
+   * entrada "Painel da OS atualizado: …" no histórico.
+   */
   const handleSaveQuickPanel = async () => {
     if (!canManageStatus || isSending) return;
-    // O painel inteiro sai do diretório (equipes, terceiros): sem ele, travar e dizer.
-    if (!diretorioCarregado) {
-      showToast(AVISO_SEM_DIRETORIO, 6000);
-      return;
-    }
-
-    /**
-     * ⚠️ O TERCEIRO É OPCIONAL — decisão do dono, 25/08.
-     *
-     * Aqui havia uma trava: equipe externa sem terceiro selecionado não passava. Ela
-     * entrou de carona num commit de março sobre outro assunto, sem motivo registrado,
-     * e cobrava caro em três situações reais:
-     *
-     *   · o fornecedor ainda não foi escolhido — a OS precisa andar mesmo assim;
-     *   · o fornecedor não está no cadastro, e cadastrar no meio da triagem é desvio;
-     *   · o endereço foi DIGITADO à mão no campo de e-mail — `resolveAssignedEmails`
-     *     soma os dois, mas a trava só olhava a lista, e barrava quem já tinha
-     *     informado o contato.
-     *
-     * O terceiro continua sendo o caminho normal; deixou de ser porteiro.
-     */
-
-    const nextAssignedEmail = isExternalTeam ? resolveAssignedEmails() : '';
-    const nextClassification = resolveClassificationSelection();
-    const changes: string[] = [];
-    const updates: Partial<Ticket> = {};
-    const nextTicketTime = parseInputDateTime(ticketDetailsForm.time);
-
-    if (!nextTicketTime) {
-      showToast('Informe uma data de abertura válida para a OS.', 3000);
-      return;
-    }
-
-    /**
-     * ⚠️ Equipe e terceiro só entram se a PESSOA mexeu neles (auditor, 03/12/2026).
-     * A escolha foi montada ao abrir a OS; o refresh traz a OS nova mas não refaz a
-     * escolha. Comparar a escolha velha com a OS nova "via mudança" que ninguém fez, e
-     * salvar só a urgência devolvia o terceiro que outro gestor tinha acabado de tirar.
-     */
-    const mexeuNaEscolha = escolhaMudou(escolhaAtual(), escolhaMontada.current);
-    if (mexeuNaEscolha && (techTeam || '') !== (activeTicket.assignedTeam || '')) {
-      updates.assignedTeam = techTeam || '';
-      changes.push('responsável técnico');
-    }
-    if (Math.abs(nextTicketTime.getTime() - activeTicket.time.getTime()) >= 60000) {
-      updates.time = nextTicketTime;
-      changes.push(`data da OS: ${formatDateTimeSafe(activeTicket.time)} -> ${formatDateTimeSafe(nextTicketTime)}`);
-    }
-    if ((ticketPriority || '') !== (activeTicket.priority || '')) {
-      updates.priority = ticketPriority || '';
-      changes.push('urgência');
-    }
-    const nextSector = ticketDetailsForm.sector.trim();
-    if (nextSector && nextSector !== (activeTicket.sector || '')) {
-      updates.sector = nextSector;
-      changes.push(`local: ${activeTicket.sector || 'Não informado'} -> ${nextSector}`);
-    }
-    const nextLocation = ticketDetailsForm.location.trim();
-    if (nextLocation !== (activeTicket.location || '')) {
-      updates.location = nextLocation;
-      changes.push(`detalhe do local: ${activeTicket.location || 'Não informado'} -> ${nextLocation || 'Não informado'}`);
-    }
-    if (mexeuNaEscolha && nextAssignedEmail !== (activeTicket.assignedEmail || '')) {
-      updates.assignedEmail = nextAssignedEmail;
-      changes.push('e-mail do terceiro');
-    }
-    // Terceiro sem e-mail só muda aqui: o `assignedEmail` dele não mexe.
-    const nextVendorIds = mexeuNaEscolha ? resolveVendorIds() : undefined;
-    if (nextVendorIds && vendorIdsMudaram(nextVendorIds, activeTicket, todosOsTerceiros)) {
-      updates.vendorIds = nextVendorIds;
-      if (!('assignedEmail' in updates)) changes.push('terceiro escolhido');
-    }
-    if ((nextClassification.macroServiceId || '') !== (activeTicket.macroServiceId || '')) {
-      updates.macroServiceId = nextClassification.macroServiceId;
-      updates.macroServiceName = nextClassification.macroServiceName;
-      changes.push('macroserviço');
-    }
-    if ((nextClassification.serviceCatalogId || '') !== (activeTicket.serviceCatalogId || '')) {
-      updates.serviceCatalogId = nextClassification.serviceCatalogId;
-      updates.serviceCatalogName = nextClassification.serviceCatalogName;
-      changes.push('serviço');
-    }
-    if (Boolean(activeTicket.waterIssue) !== Boolean(waterIssueDraft)) {
-      updates.waterIssue = Boolean(waterIssueDraft);
-      changes.push(`goteira/infiltração: ${activeTicket.waterIssue ? 'marcado' : 'não marcado'} -> ${waterIssueDraft ? 'marcado' : 'não marcado'}`);
-    }
-
-    if (changes.length === 0) {
-      showToast('Nenhuma alteração encontrada no painel da OS.', 2500);
+    const plano = propriedades.planejar();
+    if (plano.ok === false) {
+      const duracao = plano.motivo === AVISO_SEM_DIRETORIO ? 6000 : plano.motivo === AVISO_DATA_INVALIDA ? 3000 : 2500;
+      showToast(plano.motivo, duracao);
       return;
     }
 
     setIsSending(true);
     try {
-      const persisted = await updateTicket(activeTicket.id, {
-        ...updates,
-        history: [
-          ...activeTicket.history,
-          {
-            id: crypto.randomUUID(),
-            type: 'system',
-            sender: displayActorLabel,
-            time: new Date(),
-            text: `Painel da OS atualizado: ${changes.join(' · ')}.`,
-            visibility: 'internal',
-          },
-        ],
-      }, undefined);
-      // updateTicket NÃO lança: devolve false e reverte o update otimista. Sem
-      // checar isso, o toast de sucesso apareceria mesmo com o PATCH falhando.
-      if (persisted) marcarPainelComoGravado();
-      showToast(
-        persisted
-          ? 'Painel da OS atualizado.'
-          : 'Não foi possível salvar o painel da OS — verifique a conexão e tente de novo.',
-        persisted ? 2500 : 5000
-      );
+      // `gravar` devolve se PERSISTIU: o `updateTicket` não lança, devolve false e desfaz o
+      // otimista. Sem checar, o sucesso apareceria com o PATCH falhando.
+      const persisted = await propriedades.gravar(plano, displayActorLabel);
+      showToast(persisted ? 'Painel da OS atualizado.' : AVISO_NAO_SALVOU, persisted ? 2500 : 5000);
     } finally {
       window.setTimeout(() => setIsSending(false), 600);
     }
@@ -1112,8 +876,8 @@ export function InboxView() {
     // Aceitar a OS no painel já é o ato de triagem — o motivo é opcional aqui.
     const statusReason = statusTransitionReason.trim();
     const nextClassification = resolveClassificationSelection();
-    const nextSector = ticketDetailsForm.sector.trim() || activeTicket.sector || 'Email';
-    const nextLocation = ticketDetailsForm.location.trim() || activeTicket.location || '';
+    const nextSector = formDoPainel.local.trim() || activeTicket.sector || 'Email';
+    const nextLocation = formDoPainel.detalhe.trim() || activeTicket.location || '';
     if (!dataDaEtapaOk()) return;
     // Quem aceita vira responsável, se a OS ainda não tem um — ver responsavelAoAceitar.
     const responsavel = responsavelAoAceitar(activeTicket, currentUser);
@@ -1124,7 +888,7 @@ export function InboxView() {
         ...(responsavel ? { responsible: responsavel } : {}),
         priority: ticketPriority,
         assignedTeam: techTeam,
-        ...camposDoTerceiro(),
+        ...propriedades.camposDoTerceiro(),
         sector: nextSector,
         location: nextLocation,
         macroServiceId: nextClassification.macroServiceId,
@@ -1178,7 +942,7 @@ export function InboxView() {
         showToast('A OS não foi aceita — verifique a conexão e tente de novo.', 5000);
         return;
       }
-      marcarPainelComoGravado();
+      propriedades.marcarComoGravado();
       setStatusDraft(TICKET_STATUS.WAITING_TECH_OPINION);
       voltarDataParaHoje();
       showToast('Triagem concluída e OS aceita.', 2500);
@@ -1327,7 +1091,7 @@ export function InboxView() {
          *   troca for recusada a nota já está salva — tentar de novo só repete a troca.
          * Cada falha diz o que JÁ gravou; a nova tentativa refaz só o que faltou.
          */
-        const painel = temMensagem || troca ? camposDoPainelMexidos() : null;
+        const painel = temMensagem || troca ? propriedades.camposMexidos() : null;
         const painelSalvo = painel ? `o painel da OS (${painel.rotulos.join(', ')})` : '';
         if (painel) {
           const persisted = await updateTicket(activeTicket.id, painel.campos);
@@ -1340,7 +1104,7 @@ export function InboxView() {
             );
             return;
           }
-          marcarPainelComoGravado();
+          propriedades.marcarComoGravado();
         }
 
         let notaSalva = false;
@@ -2976,8 +2740,8 @@ export function InboxView() {
                       <div>
                         <label className="mb-1.5 block text-[11px] font-serif uppercase tracking-widest text-roman-text-sub">Data de abertura</label>
                         <DateTimePicker
-                          value={ticketDetailsForm.time}
-                          onChange={value => setTicketDetailsForm(current => ({ ...current, time: value }))}
+                          value={formDoPainel.abertura}
+                          onChange={value => propriedades.mudar({ abertura: value })}
                           disabled={isSending}
                         />
                       </div>
@@ -3029,8 +2793,8 @@ export function InboxView() {
                       <label className="mb-1.5 block text-[11px] font-serif uppercase tracking-widest text-roman-text-sub">Local</label>
                       <input
                         type="text"
-                        value={ticketDetailsForm.sector}
-                        onChange={event => setTicketDetailsForm(current => ({ ...current, sector: event.target.value }))}
+                        value={formDoPainel.local}
+                        onChange={event => propriedades.mudar({ local: event.target.value })}
                         placeholder="Ex.: Coordenação, Infantil, Manutenção..."
                         className="w-full rounded-sm border border-roman-border bg-roman-surface px-3 py-2 text-sm font-medium text-roman-text-main outline-none focus:border-roman-primary disabled:cursor-not-allowed disabled:opacity-50"
                         disabled={isSending || !canEditQuickPanel}
@@ -3046,8 +2810,8 @@ export function InboxView() {
                       <label className="mb-1.5 block text-[11px] font-serif uppercase tracking-widest text-roman-text-sub">Detalhe do local</label>
                       <input
                         type="text"
-                        value={ticketDetailsForm.location}
-                        onChange={event => setTicketDetailsForm(current => ({ ...current, location: event.target.value }))}
+                        value={formDoPainel.detalhe}
+                        onChange={event => propriedades.mudar({ detalhe: event.target.value })}
                         placeholder="Ex.: Bloco A, Sala 12, corredor, recepção..."
                         className="w-full rounded-sm border border-roman-border bg-roman-surface px-3 py-2 text-sm font-medium text-roman-text-main outline-none focus:border-roman-primary disabled:cursor-not-allowed disabled:opacity-50"
                         disabled={isSending || !canEditQuickPanel}
@@ -3057,7 +2821,7 @@ export function InboxView() {
                     <div>
                       <label className="mb-1.5 block text-[11px] font-serif uppercase tracking-widest text-roman-text-sub">Macroserviço</label>
                       <select
-                        value={ticketDetailsForm.macroServiceId}
+                        value={formDoPainel.macroServiceId}
                         onChange={handleMacroServiceChange}
                         className="w-full rounded-sm border border-roman-border bg-roman-surface px-3 py-2 text-sm font-medium text-roman-text-main outline-none focus:border-roman-primary disabled:cursor-not-allowed disabled:opacity-50"
                         disabled={isSending || !canEditQuickPanel}
@@ -3098,12 +2862,12 @@ export function InboxView() {
                     <div>
                       <label className="mb-1.5 block text-[11px] font-serif uppercase tracking-widest text-roman-text-sub">Serviço</label>
                       <select
-                        value={ticketDetailsForm.serviceCatalogId}
+                        value={formDoPainel.serviceCatalogId}
                         onChange={handleServiceCatalogChange}
                         className="w-full rounded-sm border border-roman-border bg-roman-surface px-3 py-2 text-sm font-medium text-roman-text-main outline-none focus:border-roman-primary disabled:cursor-not-allowed disabled:opacity-50"
-                        disabled={isSending || !canEditQuickPanel || !ticketDetailsForm.macroServiceId}
+                        disabled={isSending || !canEditQuickPanel || !formDoPainel.macroServiceId}
                       >
-                        <option value="">{ticketDetailsForm.macroServiceId ? 'Definir serviço' : 'Selecione primeiro o macroserviço'}</option>
+                        <option value="">{formDoPainel.macroServiceId ? 'Definir serviço' : 'Selecione primeiro o macroserviço'}</option>
                         {/* Mesma regra do macroserviço: o serviço que a OS tem aparece
                             ainda que o catálogo não ofereça mais. */}
                         {opcoesComOAtual(availableAdminServiceItems, {
@@ -3121,12 +2885,12 @@ export function InboxView() {
                             onChange={event => setNewServiceName(event.target.value)}
                             placeholder="Novo serviço"
                             className="min-w-0 flex-1 rounded-sm border border-roman-border bg-roman-surface px-3 py-2 text-xs text-roman-text-main outline-none focus:border-roman-primary"
-                            disabled={isSending || savingQuickCatalog || !ticketDetailsForm.macroServiceId}
+                            disabled={isSending || savingQuickCatalog || !formDoPainel.macroServiceId}
                           />
                           <button
                             type="button"
                             onClick={() => void handleQuickCreateService()}
-                            disabled={isSending || savingQuickCatalog || !ticketDetailsForm.macroServiceId || !newServiceName.trim()}
+                            disabled={isSending || savingQuickCatalog || !formDoPainel.macroServiceId || !newServiceName.trim()}
                             className="rounded-sm border border-roman-border bg-roman-bg px-3 py-2 text-xs font-medium text-roman-text-main transition-colors hover:border-roman-primary disabled:opacity-50"
                           >
                             + Criar
