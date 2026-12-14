@@ -870,6 +870,7 @@ export function GestaoView() {
                 foraDoFiltro={Boolean(aberta) && !naLista}
                 onFechar={fechar}
                 onAbrirNaCaixa={abrirNaCaixa}
+                onAbrirOs={selecionar}
                 rascunhos={rascunhos}
                 onAcao={abrirAcao}
                 agua={{ onAlternar: () => void trocarAgua(mostrada.ticket), salvando: salvandoAgua(mostrada.ticket.id) }}

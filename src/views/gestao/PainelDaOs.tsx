@@ -448,6 +448,8 @@ export interface PainelDaOsProps {
   foraDoFiltro: boolean;
   onFechar: () => void;
   onAbrirNaCaixa: (id: string) => void;
+  /** Abre outra OS no painel: o "Voltar à OS-A" do envio que falhou com a pessoa aqui (F3.3). */
+  onAbrirOs: (id: string) => void;
   /** Os rascunhos do compositor, por OS: moram na Gestão para sobreviver ao painel fechado. */
   rascunhos: GuardaDeRascunhos;
   /** Abre o modal da ação. A moldura (`Dialogo`) devolve o foco, ao fechar, ao botão que o abriu. */
@@ -472,6 +474,7 @@ export function PainelDaOs({
   foraDoFiltro,
   onFechar,
   onAbrirNaCaixa,
+  onAbrirOs,
   rascunhos,
   onAcao,
   agua,
@@ -771,7 +774,7 @@ export function PainelDaOs({
 
       {/* ⚠️ A OS que saiu da lista não recebe mensagem: foi apagada ou deixou o território, e
           o servidor recusaria. O aviso lá em cima já diz por quê. */}
-      {!sumiu && <CompositorDaOs ticket={ticket} guarda={rascunhos} />}
+      {!sumiu && <CompositorDaOs ticket={ticket} guarda={rascunhos} onAbrirOs={onAbrirOs} />}
     </>
   );
 }

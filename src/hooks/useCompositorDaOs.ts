@@ -1,4 +1,4 @@
-import { useState, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useApp } from '../context/AppContext';
 import { uploadMessageAttachment } from '../services/ticketStorage';
 import { entregarEmailAgora } from '../services/ticketsApi';
@@ -7,22 +7,33 @@ import { mensagemDeErro } from '../utils/errorMessage';
 import {
   anexosPassamDoTeto,
   avisoDoEmail,
+  comCopiasSalvas,
+  comFalhaDoEnvio,
   comRetorno,
+  copiasNaTela,
   criarGuardaDeRascunhos,
   depoisDeGravar,
+  depoisDeGravarCopias,
   destinatariosDe,
   entregarOEmail,
+  escreverDepoisDasCopias,
+  falhaDeOutraOs,
+  mexerNasCopias,
   modosPara,
   modoValido,
   montarEscrita,
   mudarRascunho,
+  planoDoRascunho,
   rascunhoDe,
   retornoDe,
   type GuardaDeRascunhos,
   type ModoDoCompositor,
+  type PlanoDasCopias,
   type Rascunho,
 } from './compositorDaOs';
 import { textoPassaDoTeto, useEscrever } from './useEscrever';
+
+const SEM_MUDANCA_NAS_COPIAS: PlanoDasCopias = { gravar: null, erro: null };
 
 /**
  * ESCREVER NA OS — nota interna ou resposta ao solicitante — o MESMO caminho para a
@@ -30,16 +41,24 @@ import { textoPassaDoTeto, useEscrever } from './useEscrever';
  *
  * ⚠️ UM CAMINHO SÓ. O envio nasceu dentro do `ConversaModal`, que proíbe um segundo
  * jeito de mandar e-mail; quando a Gestão nova precisou do compositor, ele saiu para cá
- * em vez de ser copiado. A ordem é a do modal: anexos sobem, a ação `escrever` grava
- * (e, na resposta ao solicitante, enfileira o e-mail na mesma gravação), e só então
- * `entregarOEmail` pede a entrega daquele item — o mesmo caminho da Caixa.
+ * em vez de ser copiado. A ordem é a do modal: anexos sobem, as cópias mexidas gravam
+ * (só na resposta ao solicitante, F3.3), a ação `escrever` grava (e, na resposta ao
+ * solicitante, enfileira o e-mail na mesma gravação), e só então `entregarOEmail` pede a
+ * entrega daquele item — o mesmo caminho da Caixa.
  *
  * `guarda`: onde os rascunhos ficam. Sem ela, cada chamada tem a sua (o modal, que
  * mostra uma OS só). A Gestão nova passa a dela para o rascunho sobreviver ao painel
  * fechado.
+ *
+ * `voltarParaInterna`: depois de gravar, o modo volta à nota interna (o compositor da
+ * Gestão nova, F3.3). O modal antigo não passa, e o modo fica.
  */
-export function useCompositorDaOs(ticket: Ticket | null, guarda?: GuardaDeRascunhos) {
-  const { currentUser } = useApp();
+export function useCompositorDaOs(
+  ticket: Ticket | null,
+  guarda?: GuardaDeRascunhos,
+  { voltarParaInterna = false }: { voltarParaInterna?: boolean } = {}
+) {
+  const { currentUser, updateTicket } = useApp();
   const [propria] = useState(criarGuardaDeRascunhos);
   const g = guarda ?? propria;
   const estado = useSyncExternalStore(g.ouvir, g.ler);
@@ -55,6 +74,23 @@ export function useCompositorDaOs(ticket: Ticket | null, guarda?: GuardaDeRascun
   const enviando = Boolean(osId) && estado.enviandoDe === osId;
   /** Outra OS com mensagem no ar: esta espera a vez (o botão diz de quem é a vez). */
   const ocupadoCom = estado.enviandoDe && estado.enviandoDe !== osId ? estado.enviandoDe : null;
+  const copiasDaOs = ticket?.requesterCcEmails;
+
+  /*
+   * A OS QUE A TELA MOSTRA, lida na hora da falha (F3.3): o envio da A que falha com a
+   * pessoa já na B marca a falha para a B mostrar. Painel fechado = nenhuma OS na tela.
+   */
+  const osNaTela = useRef<string | null>(null);
+  useEffect(() => {
+    osNaTela.current = osId || null;
+    return () => {
+      osNaTela.current = null;
+    };
+  }, [osId]);
+  // Voltou à OS da falha: ali o erro aparece no lugar de sempre, e o aviso das outras sai.
+  useEffect(() => {
+    if (osId && estado.falhaForaDaTela === osId) g.mudar(e => ({ ...e, falhaForaDaTela: null }));
+  }, [g, osId, estado.falhaForaDaTela]);
 
   // A mudança lê o rascunho da guarda, e não o do render: dois anexos escolhidos antes
   // de a tela redesenhar não se atropelam.
@@ -71,12 +107,23 @@ export function useCompositorDaOs(ticket: Ticket | null, guarda?: GuardaDeRascun
     const enviado = rascunhoDe(g.ler(), id);
     const modoDoEnvio = modoValido(enviado.modo, modos);
     const mensagem = enviado.texto.trim();
+    // Só anexo, sem texto, também vai (F3.3): o servidor aceita e escreve a frase dele.
     // Lido da guarda, e não do render: o clique duplo chega antes de a tela redesenhar.
-    if (!mensagem || g.ler().enviandoDe || textoPassaDoTeto(mensagem)) return;
+    if ((!mensagem && enviado.arquivos.length === 0) || g.ler().enviandoDe || textoPassaDoTeto(mensagem)) return;
     const avisar = (retorno: { aviso?: string; erro?: string }) => g.mudar(e => comRetorno(e, id, retorno));
+    const falhar = (erro: string) => g.mudar(e => comFalhaDoEnvio(e, id, erro, osNaTela.current));
     const anexosDemais = anexosPassamDoTeto(enviado.arquivos.length);
     if (anexosDemais) {
       avisar({ erro: anexosDemais });
+      return;
+    }
+    // As cópias são da OS e só contam na resposta ao solicitante. O teto é conferido aqui,
+    // ANTES de subir anexo: depois, a recusa deixaria os arquivos órfãos no Storage.
+    // A mexida vai sobre as cópias da OS de AGORA (`ticket` é a OS viva do contexto): a cópia
+    // que outra pessoa tirou nesse meio-tempo não volta (ressalva R1, F3.3).
+    const plano = modoDoEnvio === 'solicitante' ? planoDoRascunho(enviado, ticket.requesterCcEmails) : SEM_MUDANCA_NAS_COPIAS;
+    if (plano.erro) {
+      avisar({ erro: `${plano.erro} Seu texto foi mantido.` });
       return;
     }
     g.mudar(e => comRetorno({ ...e, enviandoDe: id }, id, {}));
@@ -91,21 +138,35 @@ export function useCompositorDaOs(ticket: Ticket | null, guarda?: GuardaDeRascun
             enviado.arquivos.map(arquivo => uploadMessageAttachment(id, modoDoEnvio === 'interna' ? 'internal' : 'public', arquivo))
           );
         } catch (e) {
-          avisar({ erro: mensagemDeErro(e, 'Falha ao subir o anexo. Nada foi registrado — tente de novo.') });
+          falhar(mensagemDeErro(e, 'Falha ao subir o anexo. Nada foi registrado — tente de novo.'));
           return;
         }
       }
 
       // Grava PRIMEIRO, envia depois: mensagem que saiu por e-mail e não ficou na OS
       // é pior que mensagem não enviada — ninguém sabe que ela existe. O servidor monta
-      // a entrada (tipo, visibilidade, remetente) e acrescenta os anexos à OS.
-      const resultado = await escrever(id, montarEscrita(modoDoEnvio, mensagem, anexos));
-      if (resultado.ok === false) {
-        const motivo = resultado.incerto ? resultado.mensagem : `A mensagem não foi registrada: ${resultado.mensagem}`;
-        avisar({ erro: `${motivo.trim()} Seu texto foi mantido.` });
+      // a entrada (tipo, visibilidade, remetente) e acrescenta os anexos à OS. As cópias
+      // mexidas vão antes dela (a mesma ordem da Caixa: `escreverDepoisDasCopias`).
+      const passo = await escreverDepoisDasCopias(
+        plano,
+        copias => updateTicket(id, { requesterCcEmails: copias }),
+        () => escrever(id, montarEscrita(modoDoEnvio, mensagem, anexos))
+      );
+      if ('erroDasCopias' in passo) {
+        falhar(`${passo.erroDasCopias} Seu texto foi mantido.`);
         return;
       }
-      g.mudar(e => depoisDeGravar(e, id, enviado));
+      const { resultado, copiasGravadas } = passo;
+      // Resposta ao solicitante que chegou aqui = a mexida está na OS (gravada agora, ou já
+      // estava lá): sai do rascunho. ⚠️ Na nota interna as cópias nem foram ao servidor: ficam.
+      const mexida = modoDoEnvio === 'solicitante' ? enviado.copias : null;
+      if (mexida) g.mudar(e => depoisDeGravarCopias(e, id, mexida));
+      if (resultado.ok === false) {
+        const motivo = resultado.incerto ? resultado.mensagem : `A mensagem não foi registrada: ${resultado.mensagem}`;
+        falhar(`${comCopiasSalvas(motivo.trim(), copiasGravadas)} Seu texto foi mantido.`);
+        return;
+      }
+      g.mudar(e => depoisDeGravar(e, id, enviado, voltarParaInterna));
 
       // Nota interna NÃO manda e-mail — é o ponto dela. Sair daqui antes de chamar o
       // serviço de envio é o que garante isso, em vez de depender de um parâmetro.
@@ -118,7 +179,7 @@ export function useCompositorDaOs(ticket: Ticket | null, guarda?: GuardaDeRascun
       // daqui só sai o pedido de entregar aquele item agora.
       avisar({ aviso: avisoDoEmail(await entregarOEmail(id, resultado.email, entregarEmailAgora)) });
     } catch (e) {
-      avisar({ erro: mensagemDeErro(e, 'Falha ao enviar a mensagem.') });
+      falhar(mensagemDeErro(e, 'Falha ao enviar a mensagem.'));
     } finally {
       g.mudar(e => (e.enviandoDe === id ? { ...e, enviandoDe: null } : e));
     }
@@ -131,17 +192,24 @@ export function useCompositorDaOs(ticket: Ticket | null, guarda?: GuardaDeRascun
     modos,
     arquivos: rascunho.arquivos,
     destinatarios: destinatariosDe(ticket),
+    /** As cópias desta OS como a tela mostra: as mexidas no rascunho, ou as da OS. */
+    copias: copiasNaTela(rascunho, copiasDaOs),
     enviando,
     ocupadoCom,
     aviso: retorno.aviso,
     erro: retorno.erro,
+    /** O envio de OUTRA OS que falhou com a pessoa aqui: `{ osId, erro }` ou `null`. */
+    falhaDeOutra: osId ? falhaDeOutraOs(estado, osId) : null,
+    dispensarFalhaDeOutra: () => g.mudar(e => ({ ...e, falhaForaDaTela: null })),
     /** "O texto tem 5.230 caracteres; o limite é 5.000…" — ou `null` se cabe. */
     tetoEstourado,
-    podeEnviar: Boolean(rascunho.texto.trim()) && !enviando && !ocupadoCom && !tetoEstourado,
+    podeEnviar: (Boolean(rascunho.texto.trim()) || rascunho.arquivos.length > 0) && !enviando && !ocupadoCom && !tetoEstourado,
     setTexto: (texto: string) => mudar(() => ({ texto })),
     setModo: (novo: ModoDoCompositor) => mudar(() => ({ modo: novo })),
     anexar: (novos: File[]) => mudar(atual => ({ arquivos: [...atual.arquivos, ...novos] })),
     tirarAnexo: (indice: number) => mudar(atual => ({ arquivos: atual.arquivos.filter((_, i) => i !== indice) })),
+    adicionarCopias: (emails: string[]) => mudar(atual => mexerNasCopias(atual, copiasDaOs, lista => [...lista, ...emails])),
+    tirarCopia: (email: string) => mudar(atual => mexerNasCopias(atual, copiasDaOs, lista => lista.filter(item => item !== email))),
     /** Apaga o aviso e o erro desta OS (o "Aguardo retorno" do modal começa do zero). */
     limparRetorno: () => {
       if (osId) g.mudar(e => comRetorno(e, osId, {}));

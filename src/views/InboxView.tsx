@@ -36,7 +36,7 @@ import { getAuthenticatedActorHeaders } from '../services/actorHeaders';
 import { useTrocaDeEtapa } from '../hooks/useTrocaDeEtapa';
 import { useHistoricoAnterior } from '../hooks/useHistoricoDaOs';
 import { textoPassaDoTeto, useEscrever } from '../hooks/useEscrever';
-import { entregarOEmail } from '../hooks/compositorDaOs';
+import { aplicarMexida, comCopiasSalvas, entregarOEmail, escreverDepoisDasCopias, planoDasCopias } from '../hooks/compositorDaOs';
 import { AvisoDoTetoDoCampo, EVENTO_TEXTO_TROCADO } from '../components/ui/AvisoDoTeto';
 import { formatDateTimeSafe } from '../utils/date';
 import { getTicketRegionLabel, getTicketSiteLabel } from '../utils/ticketTerritory';
@@ -59,7 +59,7 @@ import {
   type TicketDetailsFormState,
 } from './inbox/ticketForms';
 import { opcoesComOAtual, resolverClassificacao } from './inbox/classificacao';
-import { escolhaMudou, mesmosIds, resolverVendorIds, terceirosDaOs, vendorIdsMudaram, type EscolhaDeTerceiros } from './terceiros/vinculo';
+import { escolhaMudou, resolverVendorIds, terceirosDaOs, vendorIdsMudaram, type EscolhaDeTerceiros } from './terceiros/vinculo';
 
 
 
@@ -325,6 +325,9 @@ export function InboxView() {
     () => tickets.find(t => t.id === activeTicketId) ?? tickets[0] ?? EMPTY_TICKET,
     [tickets, activeTicketId]
   );
+  // A OS na tela AGORA: o envio é assíncrono e o closure dele guarda a OS do clique.
+  const osNaTelaRef = useRef(activeTicket.id);
+  osNaTelaRef.current = activeTicket.id;
   const recurrentLocationSummary = useMemo(() => {
     if (!activeTicket.id) {
       return {
@@ -1411,30 +1414,42 @@ export function InboxView() {
          * iam sempre, e a lista de quando a OS foi aberta desfazia a de outra pessoa). Vão
          * ANTES da resposta: se falharem, nada foi gravado e nenhum e-mail sai com uma
          * cópia que a OS não registra.
+         *
+         * ⚠️ A regra, o teto de 10 e as frases moram em `hooks/compositorDaOs` (F3.3): a
+         * Gestão nova edita as mesmas cópias, e as duas telas não podem divergir até a
+         * Caixa sair.
          */
-        const selectedInterestedEmails = mergeEmails(publicInterestedEmails);
-        const copiasMudaram = !mesmosIds(selectedInterestedEmails, painelMontado.current.cc);
-        if (copiasMudaram) {
-          // ⚠️ O servidor recusa mais de 10 cópias (400 `copias-invalidas`, F2.2b-1), e o
-          // `updateTicket` só devolve false: a tela culpava a conexão, e a OS aberta por e-mail
-          // com 11+ interessados ficava sem resposta (achado do auditor, 10/12). Diz o motivo.
-          if (selectedInterestedEmails.length > 10) {
-            showToast(comTextoMantido(`Nada foi gravado: a OS aceita no máximo 10 cópias. Tire ${selectedInterestedEmails.length - 10} e envie de novo.`), 6000);
-            return;
-          }
-          const persisted = await updateTicket(activeTicket.id, { requesterCcEmails: selectedInterestedEmails });
-          if (!persisted) {
-            showToast(comTextoMantido('Nada foi gravado: as cópias da mensagem não salvaram — verifique a conexão e tente de novo.'), 6000);
-            return;
-          }
-          painelMontado.current = { ...painelMontado.current, cc: selectedInterestedEmails };
+        const osDoEnvio = activeTicket.id;
+        const escolhidasNoEnvio = publicInterestedEmails;
+        const passo = await escreverDepoisDasCopias(
+          // A mexida vai sobre as cópias da OS de AGORA: a que outra pessoa tirou não volta (R1).
+          planoDasCopias(publicInterestedEmails, painelMontado.current.cc, activeTicket.requesterCcEmails),
+          copias => updateTicket(activeTicket.id, { requesterCcEmails: copias }),
+          () => escrever(activeTicket.id, { modo: 'solicitante', texto: trimmedReply, anexos: anexosDaAcao })
+        );
+        if ('erroDasCopias' in passo) {
+          showToast(comTextoMantido(passo.erroDasCopias), 6000);
+          return;
         }
-        const resultado = await escrever(activeTicket.id, { modo: 'solicitante', texto: trimmedReply, anexos: anexosDaAcao });
+        if (passo.copiasGravadas) {
+          // A tela passa a mostrar o que a OS tem agora (com o que outra pessoa mudou), e a
+          // próxima mexida é medida a partir daí.
+          // ⚠️ SÓ NA MESMA OS, E SEM PISAR NO QUE A PESSOA MEXEU COM O ENVIO NO AR (auditor,
+          // F3.3). Trocar de OS durante o envio fazia a outra OS mostrar as cópias desta; e a
+          // cópia posta enquanto a resposta gravava sumia sem aviso. A mexida do meio do voo
+          // é reaplicada por cima do que a OS gravou.
+          if (osNaTelaRef.current === osDoEnvio) {
+            const gravadas = passo.copiasGravadas;
+            painelMontado.current = { ...painelMontado.current, cc: gravadas };
+            setPublicInterestedEmails(atual => aplicarMexida(escolhidasNoEnvio, atual, gravadas));
+          }
+        }
+        const { resultado } = passo;
         // O e-mail nasce no servidor, na MESMA gravação da resposta (F2.2b-1): mensagem
         // que não gravou não tem e-mail, e o e-mail leva o texto e os anexos gravados.
         if (resultado.ok === false) {
           const motivo = resultado.incerto ? resultado.mensagem : `A resposta não foi salva: ${resultado.mensagem}`;
-          showToast(comTextoMantido(copiasMudaram ? `As cópias da mensagem foram salvas. ${motivo}` : motivo), 6000);
+          showToast(comTextoMantido(comCopiasSalvas(motivo, passo.copiasGravadas)), 6000);
           return;
         }
         // Daqui só sai o pedido de entregar JÁ o item que o servidor enfileirou; o

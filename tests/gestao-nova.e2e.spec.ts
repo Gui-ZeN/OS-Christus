@@ -663,7 +663,9 @@ test.describe('Gestão (nova): o compositor do painel', () => {
     await expect(painel.getByText(`E2E Gestão: compositor ${COMP_A}`)).toBeVisible({ timeout: 20000 });
 
     await escolherModo(page, COMP_A, 'Solicitante');
-    await expect(painel.getByText(/Vai por e-mail para solicitante@test\.local, com cópia para copia\.e2e@test\.local/)).toBeVisible();
+    // F3.3: as cópias viraram placas editáveis na linha "Para · Cc"; colado no botão fica a conta.
+    await expect(painel.getByRole('list', { name: 'Cópias desta OS' }).getByRole('listitem')).toHaveText(['copia.e2e@test.local']);
+    await expect(painel.getByText(/Vai por e-mail para solicitante@test\.local, com cópia para 1 pessoa/)).toBeVisible();
 
     const mensagem = `resposta pela Gestão nova ${Date.now()}`;
     await campoDoCompositor(page, COMP_A).fill(mensagem);

@@ -3,6 +3,32 @@
 Registro consolidado das mudanças. O histórico granular (com o "porquê") está
 nas mensagens de commit; este arquivo agrupa por tema para leitura rápida.
 
+## 2026-12-14 (F3.3: o compositor da Gestão edita as cópias)
+
+- **Cópias (CC) editáveis** no modo Solicitante do compositor da Gestão nova: colar vários
+  endereços (os inválidos ficam no campo dizendo qual), tirar pelo ×, teto de 10 avisado antes
+  de qualquer gravação. As cópias são da OS: o PATCH só sai se mudou e antes da resposta; se
+  falha, nada é escrito e nenhum e-mail sai.
+- **Grava-se a diferença, não a lista** (`aplicarMexida` em `hooks/compositorDaOs.ts`): o que a
+  pessoa pôs e tirou é aplicado sobre as cópias ATUAIS da OS. Antes, uma cópia que outra pessoa
+  tirou voltava com o rascunho velho (ressalva R1 do `seguranca`). A Caixa usa a mesma regra e,
+  depois de gravar, só alinha a tela se ainda está na mesma OS, sem pisar no que a pessoa mexeu
+  com o envio no ar (achado P1 do `auditor`).
+- **Sugestões da sede** ("costumam entrar nesta sede", um clique) e **@menção** do diretório.
+  Na Gestão nova a @menção só põe em cópia no modo Solicitante; na nota interna fica só o
+  `@Nome` no texto (R2 do `seguranca`).
+- **Pendências da F2.1c:** o modo volta para Nota interna depois de enviar (só na Gestão nova);
+  o erro do envio da OS A aparece na OS B com "Voltar à OS-A"; mensagem só com anexo envia.
+- `seguranca`: LIBERA COM RESSALVAS (R1 e R2 corrigidas). `auditor`: APROVADO COM RESSALVAS
+  (13 de 16 mutantes mortos; os 3 vivos são equivalentes ou lacuna pequena; P1 corrigido e
+  conferido por sonda E2E dos dois cenários). Ressalvas baixas abertas: cópia tirada com o envio
+  no ar é ignorada (a tela mostra a verdade); mudança alheia nos segundos da subida de anexos
+  ainda pode ser desfeita (limite do PATCH de lista inteira); duas falhas seguidas em OS
+  diferentes mostram só o último aviso; o 400 `copias-invalidas` ainda diz "verifique a conexão"
+  (o `updateTicket` só devolve true/false). Verificado: tsc, build, vitest 2037 (4 de tempo em
+  `inboundBody`, sozinho 121/121), E2E completo 147 passed + 2 flaky de ambiente, e os specs da
+  Caixa e das cópias 35/35 depois da correção do P1.
+
 ## 2026-12-11 (F3.2: o painel da OS herda o que só a Caixa fazia)
 
 - **Anexos (N)** no painel da Gestão abre o visualizador com todos os anexos da OS. O
