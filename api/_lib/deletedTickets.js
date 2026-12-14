@@ -40,8 +40,15 @@ export function collectMessageIds(fontes = []) {
   return [...new Set(ids)].slice(0, 200);
 }
 
-/** Registra a lápide. Best-effort: falhar aqui não pode impedir a exclusão. */
-export async function recordDeletedTicket(db, { ticketId, gmailThreadId, messageIds = [], deletedAt = new Date() }) {
+/**
+ * Registra a lápide. Best-effort: falhar aqui não pode impedir a exclusão.
+ *
+ * ⚠️ O TERRITÓRIO ENTRA NA LÁPIDE (F3.6, 14/12/2026): região, sede e código da sede da
+ * OS apagada. Não é conteúdo — é o que diz QUEM pode ver a resposta que cair na fila
+ * (`visivelNaFila`, em `api/mail.js`). Lápide anterior a esta data não tem, e a mensagem
+ * dela fica só para o Admin.
+ */
+export async function recordDeletedTicket(db, { ticketId, gmailThreadId, messageIds = [], deletedAt = new Date(), regionId = null, siteId = null, sede = null }) {
   const id = texto(ticketId);
   if (!id) return false;
   const ids = collectMessageIds([messageIds]);
@@ -54,6 +61,9 @@ export async function recordDeletedTicket(db, { ticketId, gmailThreadId, message
     gmailThreadId: thread || null,
     messageIds: ids,
     deletedAt,
+    regionId: texto(regionId) || null,
+    siteId: texto(siteId) || null,
+    sede: texto(sede) || null,
   }, { merge: true });
   return true;
 }

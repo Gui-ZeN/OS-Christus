@@ -21,6 +21,7 @@ import {
   AvisoIcon,
   CarregandoIcon,
   DocumentoIcon,
+  EmailSoltoIcon,
   FecharIcon,
   ImagemIcon,
   MaletaIcon,
@@ -38,6 +39,7 @@ import { useAttachmentPreview } from './context/AttachmentPreviewContext';
 import type { AttachmentPreviewItem } from './context/AttachmentPreviewContext';
 import { resolveAttachmentUrl } from './services/attachmentAccess';
 import { normalizarIdDaOs } from './services/ticketsApi';
+import { useContadorDaTriagem } from './views/triagem/useContadorDaTriagem';
 import { mensagemDeErro } from './utils/errorMessage';
 import { ViewState } from './types';
 
@@ -79,6 +81,7 @@ function lazyWithAutoRecovery<T extends ComponentType<any>>(loader: () => Promis
 const KpiView = lazyWithAutoRecovery(async () => ({ default: (await import('./views/KpiView')).KpiView }));
 const SettingsView = lazyWithAutoRecovery(async () => ({ default: (await import('./views/SettingsView')).SettingsView }));
 const TerceirosView = lazyWithAutoRecovery(async () => ({ default: (await import('./views/terceiros/TerceirosView')).TerceirosView }));
+const TriagemView = lazyWithAutoRecovery(async () => ({ default: (await import('./views/triagem/TriagemView')).TriagemView }));
 const TrackingView = lazyWithAutoRecovery(async () => ({ default: (await import('./views/TrackingView')).TrackingView }));
 const ConfirmacaoDaVisitaView = lazyWithAutoRecovery(() => import('./views/ConfirmacaoDaVisitaView'));
 const RevisaoSemanalView = lazyWithAutoRecovery(() => import('./views/RevisaoSemanalView'));
@@ -107,6 +110,7 @@ export const VIEWS = {
   KPI: 'kpi',
   SETTINGS: 'settings',
   TERCEIROS: 'terceiros',
+  TRIAGEM: 'triagem',
   TRACKING: 'tracking',
   ACOMPANHAR: 'acompanhar',
   CONFIRMAR_VISITA: 'confirmar-visita',
@@ -254,7 +258,16 @@ export default function App() {
   const canAccessKpi = podeVerIndicadores(currentRole);
   const canAccessSettings = currentRole === 'Admin' || currentRole === 'Gestor';
   const canAccessTerceiros = currentRole === 'Admin' || currentRole === 'Gestor';
+  // A fila de e-mails soltos (F3.6): as mesmas flags da faixa da Caixa e do servidor.
+  const canAccessTriagem = currentRole === 'Admin' || currentRole === 'Gestor';
   const isManagerOrAdmin = currentRole === 'Admin' || currentRole === 'Gestor';
+
+  /**
+   * O NÚMERO DA TRIAGEM NO MENU DO TOPO (F3.6). Só se lê nas telas da moldura (fora dela
+   * não há menu do topo) e fora da própria Triagem, que devolve o número da lista dela.
+   */
+  const telaComMenuDoTopo = currentView === VIEWS.GESTAO || currentView === VIEWS.TERCEIROS;
+  const [pendentesDaTriagem, setPendentesDaTriagem] = useContadorDaTriagem(canAccessTriagem && telaComMenuDoTopo);
 
   // Novidades (patch notes): aparece uma vez por versão, só para Admin/Gestor.
   const [showWhatsNew, setShowWhatsNew] = useState(false);
@@ -282,9 +295,10 @@ export default function App() {
           !canAccessKpi ? VIEWS.KPI : null,
           !canAccessSettings ? VIEWS.SETTINGS : null,
           !canAccessTerceiros ? VIEWS.TERCEIROS : null,
+          !canAccessTriagem ? VIEWS.TRIAGEM : null,
         ].filter(Boolean) as ViewState[]
       ),
-    [canAccessInbox, canAccessToday, canAccessOsBoard, canAccessFinance, canAccessEmailHealth, canAccessAudit, canAccessKpi, canAccessSettings, canAccessTerceiros]
+    [canAccessInbox, canAccessToday, canAccessOsBoard, canAccessFinance, canAccessEmailHealth, canAccessAudit, canAccessKpi, canAccessSettings, canAccessTerceiros, canAccessTriagem]
   );
   const initials =
     (currentUser?.name || currentUserEmail || 'RG')
@@ -444,7 +458,7 @@ export default function App() {
     if (currentUser && (currentView === VIEWS.LOGIN || currentView === VIEWS.LANDING)) {
       const params = new URLSearchParams(window.location.search);
       const redirectView = params.get('redirectView') || params.get('view');
-      if (redirectView === VIEWS.FINANCE || redirectView === VIEWS.INBOX || redirectView === VIEWS.GESTAO || redirectView === VIEWS.SETTINGS || redirectView === VIEWS.TERCEIROS || redirectView === VIEWS.KPI || redirectView === VIEWS.AUDIT_LOGS) {
+      if (redirectView === VIEWS.FINANCE || redirectView === VIEWS.INBOX || redirectView === VIEWS.GESTAO || redirectView === VIEWS.SETTINGS || redirectView === VIEWS.TERCEIROS || redirectView === VIEWS.TRIAGEM || redirectView === VIEWS.KPI || redirectView === VIEWS.AUDIT_LOGS) {
         const requestedTicketId = params.get('ticketId');
         if (
           requestedTicketId &&
@@ -572,6 +586,7 @@ export default function App() {
         {currentView === VIEWS.KPI && canAccessKpi && <KpiView />}
         {currentView === VIEWS.SETTINGS && canAccessSettings && <SettingsView />}
         {currentView === VIEWS.TERCEIROS && canAccessTerceiros && <TerceirosView />}
+        {currentView === VIEWS.TRIAGEM && canAccessTriagem && <TriagemView onContagem={setPendentesDaTriagem} />}
       </Suspense>
     </ErrorBoundary>
   );
@@ -581,13 +596,22 @@ export default function App() {
    * as antigas continuam na lateral até a virada (F3.12), quando a lateral sai inteira.
    * Nada é publicado antes do fim do remodelamento: a mistura só existe em desenvolvimento.
    */
-  const usaMoldura = currentView === VIEWS.GESTAO || currentView === VIEWS.TERCEIROS;
+  const usaMoldura = currentView === VIEWS.GESTAO || currentView === VIEWS.TERCEIROS || currentView === VIEWS.TRIAGEM;
   // O menu do topo responde às MESMAS flags da lateral, na ordem dos protótipos.
   const telasDoTopo = ([
     isRequesterRole && { view: VIEWS.HOME, rotulo: 'Minhas solicitações' },
     canAccessOsBoard && { view: VIEWS.GESTAO, rotulo: 'Gestão' },
     canAccessFinance && { view: VIEWS.FINANCE, rotulo: 'Financeiro' },
     canAccessKpi && { view: VIEWS.KPI, rotulo: 'Indicadores' },
+    canAccessTriagem && {
+      view: VIEWS.TRIAGEM,
+      rotulo: 'Triagem',
+      contador: pendentesDaTriagem?.pendentes ?? 0,
+      contadorMais: pendentesDaTriagem?.truncado,
+      descricao: pendentesDaTriagem?.pendentes
+        ? `${pendentesDaTriagem.pendentes}${pendentesDaTriagem.truncado ? ' ou mais' : ''} ${pendentesDaTriagem.pendentes === 1 ? 'mensagem esperando' : 'mensagens esperando'} decisão`
+        : undefined,
+    },
     canAccessTerceiros && { view: VIEWS.TERCEIROS, rotulo: 'Terceiros' },
     canAccessSettings && { view: VIEWS.SETTINGS, rotulo: 'Configurações' },
   ] as Array<TelaDaMoldura | false>).filter((tela): tela is TelaDaMoldura => Boolean(tela));
@@ -638,7 +662,7 @@ export default function App() {
               <img src="/serv3-placa.svg" alt="Serv3" className="h-8 w-8" />
             </div>
             <nav className="flex flex-col gap-1.5 w-full px-1.5">
-              {/* Gestão e Terceiros abrem na Moldura (F3.1): aqui elas nunca são a tela atual. */}
+              {/* Gestão, Triagem e Terceiros abrem na Moldura (F3.1): aqui elas nunca são a tela atual. */}
               {/* O Início virou o portal DO SOLICITANTE e sai da barra de quem opera.
                   Medido em 13/08: para Admin/Gestor/Diretor, 100% do que havia nele era
                   link para outra tela — quatro cartões e três atalhos que abriam a Gestão.
@@ -656,6 +680,7 @@ export default function App() {
               {canAccessFinance && <SidebarIcon icon={<DollarSign size={20} />} active={currentView === VIEWS.FINANCE} onClick={() => navigateTo(VIEWS.FINANCE)} title="Financeiro" />}
               {canAccessAudit && <SidebarIcon icon={<ScrollText size={20} />} active={currentView === VIEWS.AUDIT_LOGS} onClick={() => navigateTo(VIEWS.AUDIT_LOGS)} title="Auditoria" />}
               {canAccessKpi && <SidebarIcon icon={<BarChart2 size={20} />} active={currentView === VIEWS.KPI} onClick={() => navigateTo(VIEWS.KPI)} title="Indicadores" />}
+              {canAccessTriagem && <SidebarIcon icon={<EmailSoltoIcon size={20} />} active={false} onClick={() => navigateTo(VIEWS.TRIAGEM)} title="Triagem" />}
               {canAccessTerceiros && <SidebarIcon icon={<MaletaIcon size={20} />} active={false} onClick={() => navigateTo(VIEWS.TERCEIROS)} title="Terceiros" />}
               {canAccessSettings && <SidebarIcon icon={<Settings size={20} />} active={currentView === VIEWS.SETTINGS} onClick={() => navigateTo(VIEWS.SETTINGS)} title="Configurações" />}
             </nav>

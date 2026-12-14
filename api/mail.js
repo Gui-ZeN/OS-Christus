@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { FieldValue } from 'firebase-admin/firestore';
 import { getStorage } from 'firebase-admin/storage';
 import { requireAuthenticatedUser, requireUserWithRoles, secretsMatch } from './_lib/authz.js';
-import { buildAllowedScope, canUserAccessTicket, readTerritoryCatalog } from './_lib/ticketAccess.js';
+import { buildAllowedScope, canUserAccessTicket, readAccessibleTickets, readTerritoryCatalog } from './_lib/ticketAccess.js';
 import { logEmailEvent } from './_lib/emailLogs.js';
 import { writeAuditLog } from './_lib/auditLogs.js';
 import { getCachedSites, getCachedRegions, getCachedUsers } from './_lib/refCache.js';
@@ -64,6 +64,11 @@ import { recomputeOperationalAttention } from './_lib/operationalAttention.js';
 import { detectBounce } from './_lib/bounce.js';
 import { parseTicketId, stripReplyForwardPrefixes, stripSubjectPrefixes, parseNewTicketSubjectCandidates, isLikelyThreadReply, motivoParaNaoUsarSedeSolta } from './_lib/inboundSubject.js';
 import { findDeletedTicketForInbound } from './_lib/deletedTickets.js';
+import { etapaDe } from './_lib/etapas.js';
+// O anexo da Triagem sai pelo MESMO streaming do proxy de anexos (cabeçalhos, nosniff,
+// inline só para imagem/PDF). Uma segunda cópia dessa função divergiria no dia em que
+// só uma fosse corrigida.
+import { streamStorageFile } from './attachments.js';
 import {
   filterCopyRecipients as filterCopyRecipientsPure,
   firstEmail,
@@ -1004,6 +1009,13 @@ async function processGmailInboundMessage(db, msg, source) {
             // "OS apagada" pede decisão sobre reabrir um assunto encerrado de propósito.
             reason: remetenteDeFora ? 'remetente-desconhecido' : lapide ? 'os-apagada' : 'sem-sede-e-sem-vinculo',
             deletedTicketId: lapide ? lapide.ticketId : null,
+            // ⚠️ O TERRITÓRIO DA OS APAGADA VEM JUNTO (F3.6, 14/12/2026). A mensagem fala
+            // de uma sede: na Triagem, só quem enxergava aquela OS a vê (`visivelNaFila`).
+            // Lápide gravada antes desta data não tem território, e o item fica só para o
+            // Admin — fail-closed, decisão do Chefe que o dono pode rever.
+            regionId: lapide?.regionId || null,
+            siteId: lapide?.siteId || null,
+            sede: lapide?.sede || null,
             citedTicketId: remetenteDeFora ? explicitTicketId : null,
             status: 'pendente',
             receivedAt: msg.internalDate || new Date(),
@@ -2691,8 +2703,14 @@ async function varrerIrmasDaThread(db, col, { item, exceto, ticketId, user }) {
   if (!thread) return 0;
 
   const snap = await col.where('threadId', '==', thread).limit(MAX_IRMAS_POR_VEZ + 10).get();
-  const pendentes = snap.docs
-    .filter(doc => doc.id !== exceto && (doc.data() || {}).status !== 'resolvido')
+  const candidatas = snap.docs.filter(doc => doc.id !== exceto && (doc.data() || {}).status !== 'resolvido');
+  // ⚠️ A IRMÃ DE OUTRO TERRITÓRIO FICA NA FILA (F3.6, seguranca, 14/12/2026). Sem isto,
+  // vincular uma mensagem visível arrastava junto a irmã que quem vinculou NÃO enxerga
+  // (a `os-apagada` de outra região, a que cita OS de outra unidade) para dentro da OS
+  // dele. Mesmo predicado do GET; o Admin passa.
+  const visivel = await visivelNaFila(db, user, candidatas.map(doc => ({ id: doc.id, ...doc.data() })));
+  const pendentes = candidatas
+    .filter(doc => visivel({ id: doc.id, ...doc.data() }))
     .slice(0, MAX_IRMAS_POR_VEZ);
 
   const ticketRef = db.collection('tickets').doc(ticketId);
@@ -2790,6 +2808,222 @@ async function sedesPermitidasPara(db, user) {
     .filter(Boolean);
 }
 
+/**
+ * A TRIAGEM (F3.6, 14/12/2026): o que cada pessoa enxerga da fila e o que pode abrir dela.
+ *
+ * ⚠️ UMA REGRA SÓ. Lista, contador do menu, OS candidatas e anexo passam TODOS por
+ * `pendentesVisiveis`. Contar com `count()`, ou buscar o item por fora, daria no menu um
+ * número diferente do da lista — e um anexo que abre para quem não vê a mensagem.
+ *
+ * ⚠️ D2 — A PENDENTE ANTIGA SUMIA. A lista lia as 60 mais novas e só DEPOIS tirava as
+ * resolvidas: uma pendente com 60 mensagens resolvidas por cima deixava de aparecer para
+ * todo mundo, sem erro nenhum. Agora a consulta pede só as pendentes (igualdade simples,
+ * sem índice composto) e a ordem é feita aqui. O teto existe para a fila não virar uma
+ * leitura sem fim; quando ele corta, a tela é avisada (`truncado`) em vez de mentir.
+ */
+const TETO_DA_FILA = 300;
+const ID_DA_FILA = /^[A-Za-z0-9_-]{1,128}$/;
+const MAX_CANDIDATAS = 5;
+// Inexistente, resolvido e fora do território respondem IGUAL: diferenciar contaria a
+// quem não enxerga a mensagem que ela existe.
+const NAO_ENCONTRADO_NA_FILA = 'Não encontrado na fila.';
+const PARAMETROS_INVALIDOS = 'Parâmetros inválidos.';
+
+function ehDeOsApagada(item) {
+  return item?.reason === 'os-apagada' || Boolean(item?.deletedTicketId);
+}
+
+/**
+ * O filtro de território da fila, como predicado. Admin vê tudo.
+ *
+ * ⚠️ MENSAGEM QUE CITA UMA OS TEM TERRITÓRIO (14/10/2026). "Sem OS, sem território"
+ * deixou de valer quando quem cita uma OS sem ser dela passou a cair aqui
+ * (`remetente-desconhecido`): só vê quem consegue abrir a OS citada, e OS citada que
+ * não existe some para o Gestor (fail-closed).
+ *
+ * ⚠️ MENSAGEM DE OS APAGADA TAMBÉM (14/12/2026). Ela herda o território gravado na
+ * lápide; sem território (lápide anterior a esta data), só o Admin vê.
+ *
+ * O resto — mensagem que ainda não virou OS — não tem território, e quem tria precisa
+ * ver o que chegou.
+ */
+async function visivelNaFila(db, user, itens) {
+  if (user.role === 'Admin') return () => true;
+  const territory = await readTerritoryCatalog(db);
+  const citadas = [...new Set(itens.map(item => item.citedTicketId).filter(Boolean).map(String))];
+  const acessiveis = new Set();
+  if (citadas.length > 0) {
+    const docs = await db.getAll(...citadas.map(id => db.collection('tickets').doc(id)));
+    for (const doc of docs) {
+      if (doc.exists && canUserAccessTicket(user, { id: doc.id, ...doc.data() }, territory.regions, territory.sites)) {
+        acessiveis.add(doc.id);
+      }
+    }
+  }
+  return item => {
+    if (item.citedTicketId) return acessiveis.has(String(item.citedTicketId));
+    if (ehDeOsApagada(item)) {
+      if (!item.regionId && !item.siteId && !item.sede) return false;
+      const territorioDaApagada = {
+        id: String(item.deletedTicketId || ''),
+        regionId: item.regionId || null,
+        siteId: item.siteId || null,
+        sede: item.sede || null,
+      };
+      return canUserAccessTicket(user, territorioDaApagada, territory.regions, territory.sites);
+    }
+    return true;
+  };
+}
+
+/** As pendentes que ESTA pessoa vê, das mais novas para as mais antigas, e se o teto cortou. */
+async function pendentesVisiveis(db, user) {
+  const snap = await db
+    .collection('inboundDropped')
+    .where('status', '==', 'pendente')
+    .limit(TETO_DA_FILA + 1)
+    .get();
+  const instante = item => toDateOrNull(item.createdAt)?.getTime() || 0;
+  const pendentes = snap.docs
+    .map(doc => ({ id: doc.id, ...doc.data() }))
+    .sort((a, b) => instante(b) - instante(a))
+    .slice(0, TETO_DA_FILA);
+  const visivel = await visivelNaFila(db, user, pendentes);
+  return { items: pendentes.filter(visivel), truncado: snap.docs.length > TETO_DA_FILA };
+}
+
+/** Id vindo da URL ou do corpo: só a forma que a fila grava. O resto é 400 sem detalhe. */
+function idDaFila(valor) {
+  if (typeof valor !== 'string' || !ID_DA_FILA.test(valor)) throw new HttpError(400, PARAMETROS_INVALIDOS);
+  return valor;
+}
+
+/**
+ * O caminho GRAVADO do anexo, conferido: tem que morar na pasta desta mensagem.
+ * Item adulterado no banco (`attachments/tickets/...`, `..`) não serve arquivo nenhum.
+ */
+function caminhoDoAnexoDaFila(anexo, dropId) {
+  const path = typeof anexo?.path === 'string' ? anexo.path : '';
+  const prefixo = `attachments/dropped/${dropId}/`;
+  if (!path.startsWith(prefixo) || path.includes('\\')) return null;
+  // Confere o SEGMENTO, não o texto: "Orçamento final..pdf" é nome legítimo, e recusar
+  // `..` em qualquer lugar fazia o anexo sumir da tela. O prefixo fixo e a ausência de
+  // `/` depois dele já impedem atravessar pastas.
+  const nome = path.slice(prefixo.length);
+  return nome && nome !== '.' && nome !== '..' && !nome.includes('/') ? path : null;
+}
+
+/** Só METADADOS: nada de `path` nem `url`. O arquivo se abre pela rota `anexo=`. */
+function anexosDaFilaParaTela(item) {
+  const lista = Array.isArray(item.attachments) ? item.attachments : [];
+  return lista
+    .filter(anexo => typeof anexo?.id === 'string' && ID_DA_FILA.test(anexo.id) && caminhoDoAnexoDaFila(anexo, item.id)
+      && isAllowedAttachmentMime(anexo.contentType))
+    .map(anexo => ({
+      id: anexo.id,
+      name: String(anexo.name || 'anexo'),
+      contentType: anexo.contentType || null,
+      size: Number(anexo.size || 0),
+      ...(anexo.inline === true ? { inline: true } : {}),
+    }));
+}
+
+function palavrasDoAssunto(texto) {
+  return new Set(
+    normalizeKey(stripReplyForwardPrefixes(String(texto || '')))
+      .split(/[^a-z0-9]+/)
+      .filter(palavra => palavra.length >= 4)
+  );
+}
+
+/**
+ * AS OS PARA ONDE A MENSAGEM PODE IR: mesma conversa, OS citada, mesmo remetente,
+ * assunto parecido — e, com `q`, busca por número ou trecho do assunto.
+ *
+ * ⚠️ O ESCOPO VEM ANTES DO CORTE. A base é `readAccessibleTickets` (a regra que abre
+ * uma OS); cortar em 5 antes de filtrar devolveria menos do que a pessoa pode ver e,
+ * pior, o tamanho da resposta contaria quantas OS de fora casaram. OS fora do escopo
+ * não aparecem e a resposta para "não existe" e "não é seu" é a mesma: `[]`.
+ *
+ * Projeção FECHADA: só id, assunto, sede e etapa.
+ */
+async function candidatasDaFila(db, user, item, qBruto) {
+  const tickets = await readAccessibleTickets(db, user);
+  const thread = String(item.threadId || '').trim();
+  const daConversa = new Set();
+  if (thread) {
+    const snap = await db.collection('emailThreads').where('gmailThreadId', '==', thread).limit(20).get();
+    for (const doc of snap.docs) {
+      const ticketId = String(doc.data()?.ticketId || '').trim();
+      if (ticketId) daConversa.add(ticketId);
+    }
+  }
+  const citada = String(item.citedTicketId || parseTicketId(item.subject) || '').trim().toUpperCase();
+  const remetente = normalizeKey(firstEmail(item.fromEmail) || '');
+  const palavras = palavrasDoAssunto(item.subject);
+  // `q` vem de fora: cortado ANTES de qualquer uso e comparado por `includes`, nunca
+  // virando expressão regular.
+  const q = normalizeKey(String(qBruto || '').slice(0, 80));
+  const numeroPedido = /^(?:os)?[\s-]*0*(\d{1,6})$/.exec(q)?.[1];
+  const recencia = ticket => toDateOrNull(ticket.updatedAt || ticket.createdAt)?.getTime() || 0;
+
+  const pontuadas = [];
+  for (const ticket of tickets) {
+    let pontos = 0;
+    if (daConversa.has(ticket.id)) pontos += 100;
+    if (citada && String(ticket.id).toUpperCase() === citada) pontos += 80;
+    if (remetente && normalizeKey(firstEmail(ticket.requesterEmail) || '') === remetente) pontos += 40;
+    let comuns = 0;
+    for (const palavra of palavrasDoAssunto(ticket.subject)) if (palavras.has(palavra)) comuns += 1;
+    if (comuns >= 2) pontos += Math.min(comuns, 4) * 5;
+
+    if (q) {
+      const numeroDaOs = /(\d+)$/.exec(String(ticket.id))?.[1];
+      const peloNumero = Boolean(numeroPedido && numeroDaOs && Number(numeroDaOs) === Number(numeroPedido));
+      const peloAssunto = normalizeKey(ticket.subject).includes(q);
+      if (!peloNumero && !peloAssunto) continue;
+      // O número exato é o que a pessoa digitou para achar UMA OS: vem primeiro.
+      pontos += peloNumero ? 1000 : 1;
+    } else if (pontos === 0) {
+      continue;
+    }
+    pontuadas.push({ ticket, pontos });
+  }
+
+  pontuadas.sort((a, b) => b.pontos - a.pontos || recencia(b.ticket) - recencia(a.ticket));
+  return pontuadas.slice(0, MAX_CANDIDATAS).map(({ ticket }) => ({
+    id: ticket.id,
+    subject: String(ticket.subject || ''),
+    sede: String(ticket.sede || ''),
+    etapa: etapaDe(ticket.status),
+  }));
+}
+
+/**
+ * O ANEXO DE UMA MENSAGEM DA FILA. Ela não tem OS, e o proxy de anexos exige uma (e
+ * NÃO deve ser afrouxado: é ele que impede uma OS de servir arquivo de outra).
+ *
+ * O arquivo é achado pelo `id` dentro do item — nunca por caminho vindo do cliente — e
+ * só se o item estiver pendente E visível para quem pede (`pendentesVisiveis`).
+ */
+async function servirAnexoDaFila(res, db, user, query) {
+  const anexoId = idDaFila(query.anexo);
+  const dropId = idDaFila(query.item);
+  const { items } = await pendentesVisiveis(db, user);
+  const item = items.find(candidato => candidato.id === dropId);
+  const anexo = (Array.isArray(item?.attachments) ? item.attachments : []).find(guardado => guardado?.id === anexoId);
+  const path = anexo ? caminhoDoAnexoDaFila(anexo, dropId) : null;
+  // Lista permitida também na SAÍDA: o tipo gravado no banco não é confiável por si só.
+  if (!path || !isAllowedAttachmentMime(anexo.contentType)) throw new HttpError(404, NAO_ENCONTRADO_NA_FILA);
+  try {
+    await streamStorageFile(path, anexo, res);
+  } catch (error) {
+    // Referência na fila e arquivo fora do bucket: para quem pede, é o mesmo "não existe".
+    if (!res.headersSent && Number(error?.code) === 404) throw new HttpError(404, NAO_ENCONTRADO_NA_FILA);
+    throw error;
+  }
+}
+
 async function handleDroppedInbound(req, res) {
   try {
     const user = await requireUserWithRoles(req, ['Admin', 'Gestor']);
@@ -2797,46 +3031,48 @@ async function handleDroppedInbound(req, res) {
     const col = db.collection('inboundDropped');
 
     if (req.method === 'GET') {
-      // Mensagem AINDA não associada não tem OS, logo não tem território — e por isso
-      // ela é visível para quem tria. O que NÃO pode é ela sobreviver resolvida: o
-      // Gestor vê o que chegou na caixa da operação, o mesmo universo que já recebe
-      // por e-mail — mas o que ja foi resolvido sai da lista.
-      const snap = await col.orderBy('createdAt', 'desc').limit(60).get();
-      const pendentes = snap.docs
-        .map(doc => ({ id: doc.id, ...doc.data() }))
-        .filter(item => item.status !== 'resolvido');
+      // É a fila de quem está logado: nada disto pode parar em cache compartilhado.
+      res.setHeader('Cache-Control', 'private, no-store');
+      const query = req.query || {};
+      // `candidatas[]=x` e afins: forma que a rota não fala. Recusa em vez de adivinhar.
+      if (Object.keys(query).some(chave => chave.includes('['))) throw new HttpError(400, PARAMETROS_INVALIDOS);
 
-      // ⚠️ MENSAGEM QUE CITA UMA OS TEM TERRITÓRIO (14/10/2026). "Sem OS, sem
-      // território" deixou de valer quando quem cita uma OS sem ser dela passou a cair
-      // aqui (`remetente-desconhecido`): antes essa mensagem ia para a OS e só o
-      // território dela via. Agora só vê quem consegue abrir a OS citada.
-      const citadas = [...new Set(pendentes.map(item => item.citedTicketId).filter(Boolean))];
-      let visivel = () => true;
-      if (citadas.length > 0 && user.role !== 'Admin') {
-        const territory = await readTerritoryCatalog(db);
-        const docs = await db.getAll(...citadas.map(id => db.collection('tickets').doc(String(id))));
-        const acessiveis = new Set(
-          docs
-            .filter(doc => doc.exists && canUserAccessTicket(user, { id: doc.id, ...doc.data() }, territory.regions, territory.sites))
-            .map(doc => doc.id)
-        );
-        visivel = item => !item.citedTicketId || acessiveis.has(String(item.citedTicketId));
+      // PRECEDÊNCIA: `contar=1` > `candidatas` > `anexo`/`item` > lista.
+      // `contar` com qualquer outro valor é ignorado e devolve a lista.
+      if (query.contar === '1') {
+        const { items, truncado } = await pendentesVisiveis(db, user);
+        return sendJson(res, 200, { ok: true, pendentes: items.length, truncado });
       }
 
-      const items = pendentes
-        .filter(visivel)
-        .map(item => ({
-          id: item.id,
-          fromEmail: item.fromEmail || null,
-          subject: item.subject || '',
-          text: String(item.text || '').slice(0, 4000),
-          attachmentCount: Number(item.attachmentCount || 0),
-          reason: item.reason || null,
-          citedTicketId: item.citedTicketId || null,
-          receivedAt: toDateOrNull(item.receivedAt || item.createdAt)?.toISOString() || null,
-          createdAt: toDateOrNull(item.createdAt)?.toISOString() || null,
-        }));
-      return sendJson(res, 200, { ok: true, items, sedes: await sedesPermitidasPara(db, user) });
+      if (query.candidatas !== undefined) {
+        const dropId = idDaFila(query.candidatas);
+        if (query.q !== undefined && typeof query.q !== 'string') throw new HttpError(400, PARAMETROS_INVALIDOS);
+        const { items } = await pendentesVisiveis(db, user);
+        const item = items.find(candidato => candidato.id === dropId);
+        if (!item) throw new HttpError(404, NAO_ENCONTRADO_NA_FILA);
+        return sendJson(res, 200, { ok: true, candidatas: await candidatasDaFila(db, user, item, query.q) });
+      }
+
+      if (query.anexo !== undefined || query.item !== undefined) {
+        return await servirAnexoDaFila(res, db, user, query);
+      }
+
+      const { items: visiveis, truncado } = await pendentesVisiveis(db, user);
+      const items = visiveis.map(item => ({
+        id: item.id,
+        fromEmail: item.fromEmail || null,
+        subject: item.subject || '',
+        text: String(item.text || '').slice(0, 4000),
+        attachmentCount: Number(item.attachmentCount || 0),
+        reason: item.reason || null,
+        citedTicketId: item.citedTicketId || null,
+        deletedTicketId: item.deletedTicketId || null,
+        threadId: item.threadId || null,
+        attachments: anexosDaFilaParaTela(item),
+        receivedAt: toDateOrNull(item.receivedAt || item.createdAt)?.toISOString() || null,
+        createdAt: toDateOrNull(item.createdAt)?.toISOString() || null,
+      }));
+      return sendJson(res, 200, { ok: true, items, truncado, sedes: await sedesPermitidasPara(db, user) });
     }
 
     if (req.method !== 'POST') {
@@ -2848,6 +3084,7 @@ async function handleDroppedInbound(req, res) {
     const id = String(body?.id || '').trim();
     const acao = String(body?.action || '').trim();
     if (!id) return sendJson(res, 400, { ok: false, error: 'id é obrigatório.' });
+    if (!ID_DA_FILA.test(id)) return sendJson(res, 400, { ok: false, error: PARAMETROS_INVALIDOS });
 
     const ref = col.doc(id);
     const snap = await ref.get();
@@ -2860,13 +3097,23 @@ async function handleDroppedInbound(req, res) {
     // Mesma regra do GET: mensagem que cita uma OS é do território dela. Sem isto,
     // um Gestor de outra unidade que tivesse o id descartaria a mensagem — ou, com
     // "criar", abriria OS na sede dele com o corpo e os anexos copiados.
+    // ⚠️ OS CITADA QUE NÃO EXISTE TAMBÉM RECUSA (F3.6, 14/12/2026). Antes só se conferia
+    // a citada que existia: a mensagem que o GET esconde do Gestor (fail-closed) podia ser
+    // descartada ou virar OS por ele no POST. Agora é o MESMO predicado do GET.
     if (item.citedTicketId && user.role !== 'Admin') {
-      const citada = await db.collection('tickets').doc(String(item.citedTicketId)).get();
-      if (citada.exists) {
-        const territory = await readTerritoryCatalog(db);
-        if (!canUserAccessTicket(user, { id: citada.id, ...citada.data() }, territory.regions, territory.sites)) {
-          return sendJson(res, 403, { ok: false, error: 'Sem acesso à OS citada nesta mensagem.' });
-        }
+      const visivel = await visivelNaFila(db, user, [item]);
+      if (!visivel(item)) {
+        return sendJson(res, 403, { ok: false, error: 'Sem acesso à OS citada nesta mensagem.' });
+      }
+    }
+
+    // E a mensagem de OS apagada também (F3.6): a mesma regra que a esconde do GET
+    // (`visivelNaFila`) recusa a ação. Sem isto, quem tivesse o id resolveria a mensagem
+    // de outro território — ou, com "criar", abriria OS com o corpo e os anexos dela.
+    if (ehDeOsApagada(item) && user.role !== 'Admin') {
+      const visivel = await visivelNaFila(db, user, [item]);
+      if (!visivel(item)) {
+        return sendJson(res, 403, { ok: false, error: 'Sem acesso ao território da OS apagada desta mensagem.' });
       }
     }
 
@@ -2899,7 +3146,9 @@ async function handleDroppedInbound(req, res) {
       //
       // Segundo botão não pode virar segundo jeito de nascer OS.
       const criada = await createTicketFromInbound(db, {
-        subject: `[${sede}] ${String(item.subject || '').replace(/^\s*re:\s*/i, '').trim()}`,
+        // E-mail sem assunto viraria "[PQL3] " — o parser não acha candidato e a recusa
+        // saía como "Sede não existe", a causa errada (auditor, 14/12/2026).
+        subject: `[${sede}] ${String(item.subject || '').replace(/^\s*re:\s*/i, '').trim() || '(sem assunto)'}`,
         from: item.fromEmail || '',
         cc: item.ccEmail || '',
         text: String(item.text || ''),
@@ -2979,6 +3228,12 @@ async function handleDroppedInbound(req, res) {
 
     return sendJson(res, 200, { ok: true, ticketId, irmasVinculadas: irmas });
   } catch (error) {
+    // O anexo da fila sai em streaming: falha no meio do arquivo não tem mais como
+    // virar JSON, só cortar a conexão.
+    if (res.headersSent) {
+      res.destroy?.(error instanceof Error ? error : undefined);
+      return;
+    }
     sendError(res, error);
   }
 }

@@ -293,7 +293,9 @@ async function uploadAttachment(req, res, user) {
   });
 }
 
-async function streamStorageFile(path, reference, res) {
+// Exportada para o anexo da Triagem (`api/mail.js`, F3.6), que autoriza por conta própria
+// ANTES de chamar: esta função não confere nada, só serve.
+export async function streamStorageFile(path, reference, res) {
   const file = getStorage().bucket().file(path);
   const [metadata] = await file.getMetadata();
   const contentType = reference.contentType || metadata.contentType || 'application/octet-stream';

@@ -3,6 +3,33 @@
 Registro consolidado das mudanças. O histórico granular (com o "porquê") está
 nas mensagens de commit; este arquivo agrupa por tema para leitura rápida.
 
+## 2026-12-14 (F3.6: a Triagem — fila de e-mails soltos como tela própria)
+
+- **Tela Triagem** (`src/views/triagem/`) na barra do topo, para Admin e Gestor, com o número
+  de pendentes numa plaquinha ("300+" se a fila passa do teto). Fila + leitura como no
+  protótipo; Vincular (OS sugeridas + busca), Criar OS (só a sede) e Descartar em modal; 409 de
+  outra pessoa com "Fechar e ir para a próxima"; corpo do e-mail só como texto; celular alterna
+  fila e mensagem. A faixa da Caixa continua até a F3.12.
+- **Servidor (`api/mail.js`, `?route=dropped-inbound`):** UMA regra de visibilidade
+  (`pendentesVisiveis`) para lista, contador (`contar=1`), OS candidatas (`candidatas=`, ≤ 5,
+  escopo antes do corte, só `{id, subject, sede, etapa}`) e a rota NOVA de anexo
+  (`item=&anexo=`, achado pelo id, prefixo conferido, tipo permitido, 404 uniforme). GET com
+  `threadId`, `deletedTicketId` e anexos só como metadados; `Cache-Control: private, no-store`.
+- **D2 corrigido:** a fila buscava as 60 mais novas e só depois tirava as resolvidas — pendente
+  antigo sumia. Agora busca os pendentes (teto 300, `truncado`).
+- **Território onde faltava:** a lápide de OS apagada grava região/sede e o e-mail que responde
+  a ela obedece ao território (os antigos, sem território, só o Admin vê); vincular não arrasta
+  irmãs da conversa de outro território; mensagem que cita OS inexistente é recusada ao Gestor
+  também no POST (fail-closed); ids validados.
+- Anexo com ".." no nome volta a aparecer; e-mail sem assunto vira OS "(sem assunto)" (antes
+  dava "sede não existe").
+- `seguranca`: casos de ataque ANTES (29) e LIBERA na versão final. `auditor`: APROVADO COM
+  RESSALVAS. Pendências: o `criar` não é atômico (duas pessoas ao mesmo tempo podem criar duas
+  OS — anterior; decidir antes de publicar); anexos de `attachments/dropped/` ficam órfãos no
+  bucket; o número do menu pode ficar velho por até 60 s numa corrida rara. Verificado: tsc,
+  build, vitest 2174, integração `triagem-fila` 62 (+ vizinhas), E2E completo da versão
+  integrada 179 + 3 flaky de carga; depois das correções, `triagem` + `moldura` 18/18.
+
 ## 2026-12-14 (F3.5: o Triar — aceitar a OS com ambiente e andar estruturados)
 
 - **Ação `aceitar`** (`POST /api/tickets?route=acao`, Admin/Gestor): equipe (lida de `teams`),

@@ -743,6 +743,10 @@ export async function deleteTicketCascade(db, ticketId) {
     await recordDeletedTicket(db, {
       ticketId,
       gmailThreadId: thread.gmailThreadId,
+      // O território vai junto: decide quem vê a resposta que cair na fila (F3.6).
+      regionId: ticketData.regionId,
+      siteId: ticketData.siteId,
+      sede: ticketData.sede,
       messageIds: collectMessageIds([
         thread.lastMessageId,
         thread.rootMessageId,

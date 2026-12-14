@@ -18,7 +18,9 @@ const password = process.env.E2E_LOGIN_PASSWORD || 'Test@123456';
 const barraLateral = (page: Page) => page.locator('aside:has(nav button[title="Hoje"])');
 const menuDaConta = (page: Page) => page.getByRole('group', { name: 'Conta' });
 
-const TELAS_DA_EQUIPE = ['Gestão', 'Financeiro', 'Indicadores', 'Terceiros', 'Configurações'];
+// A Triagem (F3.6) entra entre Indicadores e Terceiros. O número dela é desenhado pelo CSS
+// (`::after`), fora do texto do botão: a lista continua comparando só os nomes.
+const TELAS_DA_EQUIPE = ['Gestão', 'Financeiro', 'Indicadores', 'Triagem', 'Terceiros', 'Configurações'];
 
 async function abrirGestao(page: Page, email: string) {
   await loginWithPassword(page, email, password);

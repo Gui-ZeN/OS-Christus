@@ -37,6 +37,14 @@ import { Marca } from './Marca';
 export interface TelaDaMoldura {
   view: string;
   rotulo: string;
+  /**
+   * O número ao lado do nome (Triagem: mensagens esperando decisão, F3.6). Zero ou
+   * ausente, nada aparece. `descricao` é o que o leitor de tela ouve no lugar dele.
+   */
+  contador?: number;
+  /** O servidor parou no teto: o número sai com "+" ("300+"). */
+  contadorMais?: boolean;
+  descricao?: string;
 }
 
 /** O espaço da busca: a tela o preenche com `BuscaDaMoldura`. */
@@ -86,17 +94,27 @@ export function Moldura({
         <Marca tamanho={26} tom="escuro" className="shrink-0" />
         <div ref={setEspacoDaBusca} className="flex min-w-[140px] max-w-[600px] flex-1 empty:hidden max-lg:order-4 max-lg:min-w-0 max-lg:max-w-none max-lg:basis-full" />
         <nav aria-label="Telas" className="flex shrink-0 gap-5 max-xl:gap-4 max-lg:order-3 max-lg:shrink max-lg:basis-full max-lg:flex-wrap max-lg:gap-x-3.5 max-lg:gap-y-0">
-          {telas.map(tela => (
-            <button
-              key={tela.view}
-              type="button"
-              aria-current={telaAtual === tela.view ? 'page' : undefined}
-              onClick={() => onIr(tela.view)}
-              className="min-h-[30px] whitespace-nowrap border-0 border-b-[3px] border-transparent bg-transparent px-0 py-1 text-[15px] text-sv-topo-tinta/65 hover:text-sv-topo-tinta aria-[current=page]:border-sv-amarelo aria-[current=page]:text-sv-topo-tinta max-lg:text-[14px]"
-            >
-              {tela.rotulo}
-            </button>
-          ))}
+          {telas.map(tela => {
+            const conta = tela.contador && tela.contador > 0 ? tela.contador : 0;
+            return (
+              <button
+                key={tela.view}
+                type="button"
+                aria-current={telaAtual === tela.view ? 'page' : undefined}
+                onClick={() => onIr(tela.view)}
+                // ⚠️ O NÚMERO É DESENHADO PELO CSS (`::after` com `data-conta`), não é texto do
+                // botão: o nome continua "Triagem" para o leitor de tela (o número vai na
+                // descrição) e para os E2E que andam pelo menu pelo nome (`irPara`,
+                // `descobrirTelas`). O `aria-label` segura o nome: o Chrome somaria o `::after`.
+                aria-label={conta ? tela.rotulo : undefined}
+                aria-description={conta ? tela.descricao : undefined}
+                data-conta={conta ? `${conta}${tela.contadorMais ? '+' : ''}` : undefined}
+                className="inline-flex min-h-[30px] items-center gap-1.5 whitespace-nowrap border-0 border-b-[3px] border-transparent bg-transparent px-0 py-1 text-[15px] text-sv-topo-tinta/65 hover:text-sv-topo-tinta aria-[current=page]:border-sv-amarelo aria-[current=page]:text-sv-topo-tinta data-[conta]:text-sv-topo-tinta data-[conta]:after:inline-flex data-[conta]:after:h-[18px] data-[conta]:after:min-w-5 data-[conta]:after:items-center data-[conta]:after:justify-center data-[conta]:after:rounded-[2px] data-[conta]:after:bg-sv-amarelo data-[conta]:after:px-[5px] data-[conta]:after:text-[13px] data-[conta]:after:font-bold data-[conta]:after:leading-none data-[conta]:after:text-sv-sobre-amarelo data-[conta]:after:tabular-nums data-[conta]:after:content-[attr(data-conta)] max-lg:text-[14px]"
+              >
+                {tela.rotulo}
+              </button>
+            );
+          })}
         </nav>
         <div className="ml-auto flex shrink-0 items-center gap-2 max-lg:order-2">
           <button

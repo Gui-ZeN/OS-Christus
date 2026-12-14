@@ -122,12 +122,12 @@ function getInitialView(): ViewState {
   if (typeof window === 'undefined') return 'landing';
   const params = new URLSearchParams(window.location.search);
   const requestedView = params.get('view');
-  const queryAllowed: ViewState[] = ['landing', 'login', 'public-form', 'home', 'inbox', 'os-board', 'gestao', 'kpi', 'settings', 'terceiros', 'tracking', 'finance', 'audit-logs', 'users', 'email-health'];
+  const queryAllowed: ViewState[] = ['landing', 'login', 'public-form', 'home', 'inbox', 'os-board', 'gestao', 'kpi', 'settings', 'terceiros', 'triagem', 'tracking', 'finance', 'audit-logs', 'users', 'email-health'];
   if (queryAllowed.includes(requestedView as ViewState)) {
     return requestedView as ViewState;
   }
   const stored = window.localStorage.getItem('serv3-current-view');
-  const allowed: ViewState[] = ['landing', 'login', 'public-form', 'home', 'inbox', 'os-board', 'gestao', 'users', 'kpi', 'settings', 'terceiros', 'tracking', 'finance', 'email-health', 'audit-logs'];
+  const allowed: ViewState[] = ['landing', 'login', 'public-form', 'home', 'inbox', 'os-board', 'gestao', 'users', 'kpi', 'settings', 'terceiros', 'triagem', 'tracking', 'finance', 'email-health', 'audit-logs'];
   return allowed.includes(stored as ViewState) ? (stored as ViewState) : 'landing';
 }
 
@@ -763,7 +763,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
 
     const requestedView = params.get('view');
-    const allowedViews: ViewState[] = ['public-form', 'login', 'home', 'inbox', 'os-board', 'gestao', 'finance', 'kpi', 'settings', 'terceiros', 'audit-logs'];
+    const allowedViews: ViewState[] = ['public-form', 'login', 'home', 'inbox', 'os-board', 'gestao', 'finance', 'kpi', 'settings', 'terceiros', 'triagem', 'audit-logs'];
     if (allowedViews.includes(requestedView as ViewState)) {
       setCurrentView(requestedView as ViewState);
       const requestedTicketId = params.get('ticketId');
