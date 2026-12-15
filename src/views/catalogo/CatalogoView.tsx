@@ -23,7 +23,7 @@ import {
 import { mensagemDeErro } from '../../utils/errorMessage';
 import { nomeDaEntidade } from '../configuracoes/modalDeCatalogo';
 import { ativo, gruposVisiveis, parecidos } from './lista';
-import { ModalConfirmar } from './ModalConfirmar';
+import { ModalConfirmar } from '../../components/sv/ModalConfirmar';
 import { ModalDoItem, type ItemDoModal, type TipoDoItem } from './ModalDoItem';
 
 /**

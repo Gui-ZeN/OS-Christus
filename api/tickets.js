@@ -1511,6 +1511,7 @@ async function handleConfirmVisit(req, res) {
           regiao,
           responsavelDireto: commitment.alertOwnerEmail || null,
           plantao: String(process.env.ALERTA_FALTA_PLANTAO || '').trim() || null,
+          territorio,
         });
         pendencia = novaPendenciaDeDesfecho({ dono, now: agora });
       }

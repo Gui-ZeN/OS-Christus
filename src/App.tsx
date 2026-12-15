@@ -9,7 +9,6 @@ import {
   LogOut,
   Palette,
   RefreshCw,
-  ScrollText,
   Settings,
   Table,
 } from 'lucide-react';
@@ -80,7 +79,7 @@ function lazyWithAutoRecovery<T extends ComponentType<any>>(loader: () => Promis
   });
 }
 const KpiView = lazyWithAutoRecovery(async () => ({ default: (await import('./views/KpiView')).KpiView }));
-const SettingsView = lazyWithAutoRecovery(async () => ({ default: (await import('./views/SettingsView')).SettingsView }));
+const ConfiguracoesView = lazyWithAutoRecovery(async () => ({ default: (await import('./views/configuracoes/ConfiguracoesView')).ConfiguracoesView }));
 const TerceirosView = lazyWithAutoRecovery(async () => ({ default: (await import('./views/terceiros/TerceirosView')).TerceirosView }));
 const TriagemView = lazyWithAutoRecovery(async () => ({ default: (await import('./views/triagem/TriagemView')).TriagemView }));
 const CatalogoView = lazyWithAutoRecovery(async () => ({ default: (await import('./views/catalogo/CatalogoView')).CatalogoView }));
@@ -96,8 +95,6 @@ const GestaoView = lazyWithAutoRecovery(async () => ({ default: (await import('.
 const TodayView = lazyWithAutoRecovery(async () => ({ default: (await import('./views/TodayView')).TodayView }));
 const SplitLoginView = lazyWithAutoRecovery(async () => ({ default: (await import('./views/SplitLoginView')).SplitLoginView }));
 const PublicFormView = lazyWithAutoRecovery(async () => ({ default: (await import('./views/PublicFormView')).PublicFormView }));
-const EmailHealthView = lazyWithAutoRecovery(async () => ({ default: (await import('./views/EmailHealthView')).EmailHealthView }));
-const AuditLogsView = lazyWithAutoRecovery(async () => ({ default: (await import('./views/AuditLogsView')).AuditLogsView }));
 
 export const VIEWS = {
   LANDING: 'landing',
@@ -271,7 +268,13 @@ export default function App() {
    * O NÚMERO DA TRIAGEM NO MENU DO TOPO (F3.6). Só se lê nas telas da moldura (fora dela
    * não há menu do topo) e fora da própria Triagem, que devolve o número da lista dela.
    */
-  const telaComMenuDoTopo = currentView === VIEWS.GESTAO || currentView === VIEWS.TERCEIROS || currentView === VIEWS.CATALOGO;
+  const telaComMenuDoTopo =
+    currentView === VIEWS.GESTAO ||
+    currentView === VIEWS.TERCEIROS ||
+    currentView === VIEWS.CATALOGO ||
+    currentView === VIEWS.SETTINGS ||
+    currentView === VIEWS.AUDIT_LOGS ||
+    currentView === VIEWS.EMAIL_HEALTH;
   const [pendentesDaTriagem, setPendentesDaTriagem] = useContadorDaTriagem(canAccessTriagem && telaComMenuDoTopo);
 
   // Novidades (patch notes): aparece uma vez por versão, só para Admin/Gestor.
@@ -587,10 +590,11 @@ export default function App() {
         {currentView === VIEWS.OS_BOARD && canAccessOsBoard && <OsBoardView />}
         {currentView === VIEWS.GESTAO && canAccessOsBoard && <GestaoView />}
         {currentView === VIEWS.FINANCE && canAccessFinance && <FinanceView />}
-        {currentView === VIEWS.EMAIL_HEALTH && canAccessEmailHealth && <EmailHealthView />}
-        {currentView === VIEWS.AUDIT_LOGS && canAccessAudit && <AuditLogsView />}
+        {/* As rotas antigas da Saúde do E-mail e da Auditoria abrem a aba delas em Configurações (F3.8). */}
+        {currentView === VIEWS.EMAIL_HEALTH && canAccessEmailHealth && <ConfiguracoesView abaPedida="integracoes" />}
+        {currentView === VIEWS.AUDIT_LOGS && canAccessAudit && <ConfiguracoesView abaPedida="auditoria" />}
         {currentView === VIEWS.KPI && canAccessKpi && <KpiView />}
-        {currentView === VIEWS.SETTINGS && canAccessSettings && <SettingsView />}
+        {currentView === VIEWS.SETTINGS && canAccessSettings && <ConfiguracoesView />}
         {currentView === VIEWS.TERCEIROS && canAccessTerceiros && <TerceirosView />}
         {currentView === VIEWS.TRIAGEM && canAccessTriagem && <TriagemView onContagem={setPendentesDaTriagem} />}
         {currentView === VIEWS.CATALOGO && canAccessCatalogo && <CatalogoView />}
@@ -604,7 +608,13 @@ export default function App() {
    * Nada é publicado antes do fim do remodelamento: a mistura só existe em desenvolvimento.
    */
   const usaMoldura =
-    currentView === VIEWS.GESTAO || currentView === VIEWS.TERCEIROS || currentView === VIEWS.TRIAGEM || currentView === VIEWS.CATALOGO;
+    currentView === VIEWS.GESTAO ||
+    currentView === VIEWS.TERCEIROS ||
+    currentView === VIEWS.TRIAGEM ||
+    currentView === VIEWS.CATALOGO ||
+    currentView === VIEWS.SETTINGS ||
+    currentView === VIEWS.AUDIT_LOGS ||
+    currentView === VIEWS.EMAIL_HEALTH;
   // O menu do topo responde às MESMAS flags da lateral, na ordem dos protótipos.
   const telasDoTopo = ([
     isRequesterRole && { view: VIEWS.HOME, rotulo: 'Minhas solicitações' },
@@ -630,7 +640,6 @@ export default function App() {
     canAccessInbox && { view: VIEWS.INBOX, rotulo: 'Caixa de Entrada' },
     canAccessOsBoard && { view: VIEWS.OS_BOARD, rotulo: 'Gestão de OS' },
     canAccessToday && { view: VIEWS.TODAY, rotulo: 'Hoje' },
-    canAccessAudit && { view: VIEWS.AUDIT_LOGS, rotulo: 'Auditoria' },
   ] as Array<TelaDaMoldura | false>).filter((tela): tela is TelaDaMoldura => Boolean(tela));
   const temaSeguinte = availableThemes.find(option => option.id !== theme) ?? availableThemes[0];
 
@@ -638,7 +647,8 @@ export default function App() {
     <>
       {usaMoldura ? (
         <Moldura
-          telaAtual={currentView}
+          // As rotas antigas que viraram aba acendem Configurações no menu (F3.8).
+          telaAtual={currentView === VIEWS.AUDIT_LOGS || currentView === VIEWS.EMAIL_HEALTH ? VIEWS.SETTINGS : currentView}
           telas={telasDoTopo}
           telasAntigas={telasAntigas}
           onIr={view => navigateTo(view as ViewState)}
@@ -671,7 +681,7 @@ export default function App() {
               <img src="/serv3-placa.svg" alt="Serv3" className="h-8 w-8" />
             </div>
             <nav className="flex flex-col gap-1.5 w-full px-1.5">
-              {/* Gestão, Triagem, Terceiros e Catálogo abrem na Moldura (F3.1): aqui elas nunca são a tela atual. */}
+              {/* Gestão, Triagem, Terceiros, Catálogo e Configurações abrem na Moldura (F3.1): aqui elas nunca são a tela atual. A Auditoria virou aba de Configurações (F3.8). */}
               {/* O Início virou o portal DO SOLICITANTE e sai da barra de quem opera.
                   Medido em 13/08: para Admin/Gestor/Diretor, 100% do que havia nele era
                   link para outra tela — quatro cartões e três atalhos que abriam a Gestão.
@@ -687,12 +697,11 @@ export default function App() {
               {canAccessOsBoard && <SidebarIcon icon={<Table size={20} />} active={currentView === VIEWS.OS_BOARD} onClick={() => navigateTo(VIEWS.OS_BOARD)} title="Gestão de OS" />}
               {canAccessOsBoard && <SidebarIcon icon={<QuadroIcon size={20} />} active={false} onClick={() => navigateTo(VIEWS.GESTAO)} title="Gestão" />}
               {canAccessFinance && <SidebarIcon icon={<DollarSign size={20} />} active={currentView === VIEWS.FINANCE} onClick={() => navigateTo(VIEWS.FINANCE)} title="Financeiro" />}
-              {canAccessAudit && <SidebarIcon icon={<ScrollText size={20} />} active={currentView === VIEWS.AUDIT_LOGS} onClick={() => navigateTo(VIEWS.AUDIT_LOGS)} title="Auditoria" />}
               {canAccessKpi && <SidebarIcon icon={<BarChart2 size={20} />} active={currentView === VIEWS.KPI} onClick={() => navigateTo(VIEWS.KPI)} title="Indicadores" />}
               {canAccessTriagem && <SidebarIcon icon={<EmailSoltoIcon size={20} />} active={false} onClick={() => navigateTo(VIEWS.TRIAGEM)} title="Triagem" />}
               {canAccessTerceiros && <SidebarIcon icon={<MaletaIcon size={20} />} active={false} onClick={() => navigateTo(VIEWS.TERCEIROS)} title="Terceiros" />}
               {canAccessCatalogo && <SidebarIcon icon={<ListaIcon size={20} />} active={false} onClick={() => navigateTo(VIEWS.CATALOGO)} title="Catálogo" />}
-              {canAccessSettings && <SidebarIcon icon={<Settings size={20} />} active={currentView === VIEWS.SETTINGS} onClick={() => navigateTo(VIEWS.SETTINGS)} title="Configurações" />}
+              {canAccessSettings && <SidebarIcon icon={<Settings size={20} />} active={false} onClick={() => navigateTo(VIEWS.SETTINGS)} title="Configurações" />}
             </nav>
             <div className="mt-auto flex flex-col gap-3 px-2.5">
               {currentUser?.id && <NotificationsPopover userKey={currentUser.id} />}

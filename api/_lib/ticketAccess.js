@@ -18,45 +18,59 @@ function resolveTicketSiteIds(ticket, sites) {
   return matches;
 }
 
-function resolveUserSiteIds(user, sites) {
-  const rawValues = Array.isArray(user?.siteIds) ? uniqueValues(user.siteIds) : [];
-  if (rawValues.length === 0) return [];
-  const normalizedValues = rawValues.map(normalizeKey).filter(Boolean);
-  return uniqueValues(
-    sites
-      .filter(site =>
-        normalizedValues.some(value => [site.id, site.code, site.name].map(normalizeKey).includes(value))
-      )
-      .map(site => site.id)
-  );
+/**
+ * As marcas de um cadastro (`siteIds`, `regionIds`, `regioesInteiras`) resolvidas contra o
+ * catálogo COMPLETO (ativos e inativos: desativar não muda acesso, A8). Cada marca casa por
+ * id, código ou nome, normalizados; marca em branco não conta. `naoResolvidas` são as que
+ * não casaram com nada (grafia velha, item apagado) — `api/users.js` recusa gravá-las (A11).
+ */
+function resolverMarcas(valores, itens) {
+  const ids = [];
+  const naoResolvidas = [];
+  for (const valor of Array.isArray(valores) ? valores : []) {
+    const chave = normalizeKey(valor);
+    if (!chave) continue;
+    const achados = itens.filter(item => [item.id, item.code, item.name].map(normalizeKey).includes(chave));
+    if (achados.length === 0) naoResolvidas.push(valor);
+    else ids.push(...achados.map(item => item.id));
+  }
+  return { ids: uniqueValues(ids), naoResolvidas };
 }
 
-function resolveUserRegionIds(user, regions) {
-  const rawValues = Array.isArray(user?.regionIds) ? uniqueValues(user.regionIds) : [];
-  if (rawValues.length === 0) return [];
-  const normalizedValues = rawValues.map(normalizeKey).filter(Boolean);
-  return uniqueValues(
-    regions
-      .filter(region =>
-        normalizedValues.some(value => [region.id, region.code, region.name].map(normalizeKey).includes(value))
-      )
-      .map(region => region.id)
+/**
+ * ⚠️ SEDES COM O MESMO CÓDIGO SÃO UM LUGAR SÓ (decisão do dono, 15/12/2026: "BN é os 2 em
+ * um lugar só"). A BN existe duas vezes no catálogo — `bn` no Colégio e `bn-uni` na
+ * Universidade, as duas com o código BN — e é território COMPARTILHADO: quem tem uma vê as
+ * OS das duas e é avisado das duas (OS nova, resumo de visitas, alerta de falta).
+ *
+ * O conjunto de sedes de uma pessoa é fechado por código. Sem isto as duas metades da regra
+ * divergiam (`seguranca`, 15/12): com `siteIds: ['bn-uni']`, `allowedSiteIds` não tinha `bn`,
+ * mas a OS `{ siteId: 'bn' }` abria, porque o id `bn` casa a `bn-uni` pelo código.
+ */
+function fecharPorCodigo(siteIds, sites) {
+  const codigos = new Set(
+    sites.filter(site => siteIds.includes(site.id)).map(site => normalizeKey(site.code)).filter(Boolean)
   );
+  if (codigos.size === 0) return uniqueValues(siteIds);
+  return uniqueValues([...siteIds, ...sites.filter(site => codigos.has(normalizeKey(site.code))).map(site => site.id)]);
 }
 
+/**
+ * A região da OS. ⚠️ A SEDE VALE (A5, decisão do dono, 15/12/2026): se a sede da OS está
+ * no catálogo, a região é a da sede — o `regionId`/`region` gravado na OS é ignorado. Antes
+ * os dois somavam, e uma OS com sede de UNI e `regionId` de ALD abria para as duas regiões.
+ * Sede fora do catálogo (ainda não carregada, apagada) ou sede sem região: vale a região
+ * escrita na OS, como antes.
+ */
 function resolveTicketRegionIds(ticket, regions, sites) {
+  const sitesDaOs = resolveTicketSiteIds(ticket, sites).map(siteId => sites.find(site => site.id === siteId)).filter(Boolean);
+  const regioesDaSede = uniqueValues(sitesDaOs.map(site => site?.regionId));
+  if (regioesDaSede.length > 0) return regioesDaSede;
+
   const rawValues = [ticket?.regionId, ticket?.region].map(value => normalizeKey(value)).filter(Boolean);
   const matches = regions
     .filter(region => rawValues.some(value => [region.id, region.code, region.name].map(normalizeKey).includes(value)))
     .map(region => region.id);
-
-  const siteRegionIds = resolveTicketSiteIds(ticket, sites)
-    .map(siteId => sites.find(site => site.id === siteId)?.regionId)
-    .filter(Boolean);
-
-  for (const regionId of siteRegionIds) {
-    if (!matches.includes(regionId)) matches.push(regionId);
-  }
 
   if (ticket?.regionId && !matches.includes(ticket.regionId)) {
     matches.push(ticket.regionId);
@@ -65,31 +79,25 @@ function resolveTicketRegionIds(ticket, regions, sites) {
   return matches;
 }
 
+/**
+ * QUEM VÊ UMA OS. Não reimplementa o território: consome `buildAllowedScope` (A3).
+ *
+ * - a sede da OS está nas sedes do escopo → vê;
+ * - senão, só a região INTEIRA abre pela região da OS — inclusive OS sem sede (A4). Região
+ *   parcial (só por sedes marcadas) nunca abre OS pela região.
+ */
 function canUserAccessTicket(user, ticket, regions, sites) {
   if (!user) return false;
   if (user.role === 'Admin') return true;
-  // Gestor é escopado por território (regionIds/siteIds), igual ao perfil Usuario:
-  // cai no bloco genérico abaixo. Fail-closed se não tiver escopo vinculado.
   // ⚠️ Papel fora de Gestor/Usuario não cai no território (04/12/2026): antes, papel
   // desconhecido era tratado como Usuario aqui. A guarda de `resolveAuthenticatedUser`
   // já recusa; esta é a 2ª camada, para quem chamar a regra com um usuário de outra fonte.
   if (user.role !== 'Gestor' && user.role !== 'Usuario') return false;
 
-  const hasExplicitSiteScope = Array.isArray(user?.siteIds) && user.siteIds.some(value => String(value || '').trim());
-  const siteIds = resolveUserSiteIds(user, sites);
-  const regionIds = resolveUserRegionIds(user, regions);
-  if (hasExplicitSiteScope && siteIds.length === 0) return false;
-  if (regionIds.length === 0 && siteIds.length === 0) return false;
-
-  const ticketSiteIds = resolveTicketSiteIds(ticket, sites);
-  const ticketRegionIds = resolveTicketRegionIds(ticket, regions, sites);
-
-  // Para perfil Usuario: se houver sedes vinculadas, restringe somente a essas sedes.
-  if (siteIds.length > 0) {
-    return siteIds.some(siteId => ticketSiteIds.includes(siteId));
-  }
-  if (regionIds.length > 0 && regionIds.some(regionId => ticketRegionIds.includes(regionId))) return true;
-  return false;
+  const { allowedSiteIds, fullRegionIds } = buildAllowedScope(user, regions, sites);
+  if (resolveTicketSiteIds(ticket, sites).some(siteId => allowedSiteIds.includes(siteId))) return true;
+  if (fullRegionIds.length === 0) return false;
+  return resolveTicketRegionIds(ticket, regions, sites).some(regionId => fullRegionIds.includes(regionId));
 }
 
 async function readTerritoryCatalog(db) {
@@ -104,36 +112,66 @@ async function readTerritoryCatalog(db) {
 }
 
 /**
- * AS SEDES DO TERRITÓRIO: para quais sedes a pessoa pode mandar uma mensagem da
- * fila de triagem (`sedesPermitidasPara`, em `api/mail.js`). Não decide mais quais OS
- * a lista traz — isso é `canUserAccessTicket` (ver `readAccessibleTickets`).
+ * O TERRITÓRIO DE UMA PESSOA — a regra única (F3.8, adendo A do contrato).
  *
- * Precisa concordar com `canUserAccessTicket`, que decide uma OS por vez. Se os dois
- * divergirem, a OS criada numa sede "permitida" nasce fora da vista de quem a criou.
+ * Devolve `allowedSiteIds` (as sedes que ela vê), `fullRegionIds` (as regiões que ela tem
+ * INTEIRAS: abrem também OS sem sede e sedes criadas depois) e `explicitSiteIds` (as sedes
+ * marcadas no cadastro que casam com o catálogo). `canUserAccessTicket`, a lista, o delta,
+ * as sedes da fila (`sedesPermitidasPara`), o `sedesDoEscopo` do catálogo e os avisos
+ * (`notifyScopedManagersNewInboundTicket`, `cobreASede`, `donoDoAlertaDeFalta`) saem daqui.
  *
- * ⚠️ Os dois primeiros ramos de `allowedSiteIds` são iguais, e isso NÃO é
- * redundância: o primeiro cobre o caso em que a pessoa tem sede vinculada que não
- * existe no catálogo. Ali `userSiteIds` fica vazio, e sem esse ramo a expressão
- * cairia no ramo da região — um cadastro com sede errada viraria acesso à região
- * inteira em vez de acesso nenhum. Com ele, o escopo fica vazio. Fail-closed.
+ * - `regioesInteiras` (array) é a intenção EXPLÍCITA (A2): região do cadastro que está nela
+ *   vale inteira; fora dela, só as sedes marcadas. Vale só o que também está em `regionIds`.
+ * - `regioesInteiras` ausente (ou null) = a regra de antes, para ninguém mudar de visão no
+ *   deploy: sem sede marcada, todas as regiões do cadastro inteiras; com QUALQUER sede
+ *   marcada, nenhuma inteira — só as sedes.
+ * - sede marcada vale mesmo fora das regiões do cadastro.
+ *
+ * ⚠️ NADA SE EXPANDE POR INFERÊNCIA (A1). Sede marcada que não casa com o catálogo
+ * (`['sede-inexistente']`) não vira "região sem sede marcada" — no legado, qualquer marca
+ * já tira a região inteira, e as que casam continuam valendo. Era esta a armadilha que o
+ * ramo "repetido" da versão anterior fechava: com a sede errada, a expressão caía no ramo
+ * da região e o cadastro errado virava acesso amplo.
+ *
+ * ⚠️ TIPO ERRADO FECHA (B12). `siteIds: 'sede-dl'` (texto) era lido como "sem sede" e dava
+ * a região inteira. Qualquer um dos três campos presente com tipo que não é lista → nada.
+ *
+ * Papel: Admin = tudo; fora de Gestor/Usuario = nada (o mesmo de `canUserAccessTicket`).
  */
+const ESCOPO_VAZIO = Object.freeze({ hasExplicitSiteScope: false, allowedSiteIds: [], fullRegionIds: [], explicitSiteIds: [] });
+const listaOuAusente = valor => valor === undefined || valor === null || Array.isArray(valor);
+
 function buildAllowedScope(user, regions, sites) {
-  const hasExplicitSiteScope = Array.isArray(user?.siteIds) && user.siteIds.some(value => String(value || '').trim());
-  const userSiteIds = resolveUserSiteIds(user, sites);
-  const userRegionIds = resolveUserRegionIds(user, regions);
+  if (!user) return { ...ESCOPO_VAZIO };
+  if (user.role === 'Admin') {
+    return {
+      hasExplicitSiteScope: false,
+      allowedSiteIds: uniqueValues(sites.map(site => site.id)),
+      fullRegionIds: uniqueValues(regions.map(region => region.id)),
+      explicitSiteIds: [],
+    };
+  }
+  if (user.role !== 'Gestor' && user.role !== 'Usuario') return { ...ESCOPO_VAZIO };
+  if (![user.siteIds, user.regionIds, user.regioesInteiras].every(listaOuAusente)) return { ...ESCOPO_VAZIO };
 
-  const allowedSiteIds = hasExplicitSiteScope
-    ? uniqueValues([...userSiteIds])
-    : userSiteIds.length > 0
-    ? uniqueValues([...userSiteIds])
-    : uniqueValues([
-        ...sites.filter(site => userRegionIds.includes(site.regionId)).map(site => site.id),
-      ]);
+  const hasExplicitSiteScope = (user.siteIds || []).some(value => String(value || '').trim());
+  const explicitSiteIds = fecharPorCodigo(resolverMarcas(user.siteIds, sites).ids, sites);
+  const regioesDoCadastro = resolverMarcas(user.regionIds, regions).ids;
 
-  return {
-    hasExplicitSiteScope,
-    allowedSiteIds,
-  };
+  let fullRegionIds;
+  if (Array.isArray(user.regioesInteiras)) {
+    const inteiras = resolverMarcas(user.regioesInteiras, regions).ids;
+    fullRegionIds = regioesDoCadastro.filter(regionId => inteiras.includes(regionId));
+  } else {
+    fullRegionIds = hasExplicitSiteScope ? [] : regioesDoCadastro;
+  }
+
+  const allowedSiteIds = fecharPorCodigo([
+    ...explicitSiteIds,
+    ...sites.filter(site => fullRegionIds.includes(site.regionId)).map(site => site.id),
+  ], sites);
+
+  return { hasExplicitSiteScope, allowedSiteIds, fullRegionIds, explicitSiteIds };
 }
 
 /**
@@ -189,6 +227,9 @@ export {
   canUserAccessTicket,
   // Usado pela fila de triagem (api/mail.js) e testado contra `canUserAccessTicket`.
   buildAllowedScope,
+  // `api/users.js` resolve o cadastro para ids e recusa o que não casa (A11).
+  resolverMarcas,
+  fecharPorCodigo,
   readTerritoryCatalog,
   readAccessibleTickets,
   readTicketsChangedSince,

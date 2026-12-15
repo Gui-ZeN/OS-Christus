@@ -96,6 +96,12 @@ export async function runFirestoreLegacyBackfill(db, actor = 'sistema') {
 
   for (const doc of usersSnap.docs) {
     const data = doc.data();
+    // ⚠️ TERRITÓRIO DE TIPO ERRADO FICA COMO ESTÁ (F3.8, `seguranca`). Converter
+    // `siteIds: 'sede-dl'` (texto) em `[]` transformava o cadastro que a regra fecha
+    // (`buildAllowedScope`: tipo errado = nada) em "sem sede marcada" — a região inteira.
+    // O cadastro é pulado e quem corrige é o Admin, pela tela.
+    const campos = [data.regionIds, data.siteIds, data.regioesInteiras];
+    if (!campos.every(valor => valor === undefined || valor === null || Array.isArray(valor))) continue;
     const nextRole = LEGACY_ROLE_MAP[data.role] || data.role;
     const nextRegionIds = Array.isArray(data.regionIds) ? data.regionIds.map(value => String(value || '').trim()).filter(Boolean) : [];
     const nextSiteIds = Array.isArray(data.siteIds) ? data.siteIds.map(value => String(value || '').trim()).filter(Boolean) : [];

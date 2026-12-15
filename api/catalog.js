@@ -1,7 +1,8 @@
 import { requireAuthenticatedUser, requireOperationalManager, requireUserWithRoles , resolveActor } from './_lib/authz.js';
 import { slugify, repairMojibake, normalizeKey } from './_lib/text.js';
 import { matchSiteCode, tightKey } from './_lib/siteMatch.js';
-import { buildAllowedScope } from './_lib/ticketAccess.js';
+import { buildAllowedScope, readTerritoryCatalog } from './_lib/ticketAccess.js';
+import { invalidateRefCache } from './_lib/refCache.js';
 import { writeAuditLog } from './_lib/auditLogs.js';
 import { getAdminDb } from './_lib/firebaseAdmin.js';
 import { HttpError, readJsonBody, sendJson } from './_lib/http.js';
@@ -59,17 +60,25 @@ function assertCatalogMutationAllowed(user, entity, { exclusao = false } = {}) {
  * liberar o nome e dá-lo à própria. Decisão do dono: o Gestor só CRIA.
  *
  * - sede/região existente: nada, nem o nome (só o Admin);
- * - nova: nasce ativa; sede, numa região que existe;
+ * - nova: nasce ativa; sede, numa região que existe e que o Gestor tem INTEIRA no cadastro
+ *   (F3.8, A10, decisão do dono): numa região que ele tem só por sedes marcadas, a sede nova
+ *   nasceria fora da vista dele — e numa região que não é dele, ele criaria território alheio;
  * - id/código/nome/apelido novos não podem bater (régua do acesso: `normalizeKey` e
  *   `tightKey`) com o catálogo, com o texto guardado nas OS (`region`, `sede`,
  *   `regionId`, `siteId`) nem com o escopo de algum usuário — "livre no catálogo" não
  *   quer dizer "ninguém aponta para isso";
  * - apelido novo não pode já levar e-mail para outra sede.
  *
- * Ressalva aceita: checagem e gravação não são atômicas (dois Gestores criando ao mesmo
- * tempo o mesmo código). O efeito é duplicata, não escalada — os dois valores são novos.
+ * ⚠️ O CÓDIGO DA SEDE É DECIDIDO NA GRAVAÇÃO, NÃO AQUI (F3.8, `seguranca` + `auditor`).
+ * Desde que sedes com o mesmo código viraram território compartilhado (`fecharPorCodigo`,
+ * BN), dois Gestores criando ao mesmo tempo sedes com o mesmo código novo deixaram de ser
+ * "duplicata" e viraram escalada. As checagens abaixo leem e só depois `upsertCatalogEntry`
+ * grava — então o código repetido e o "só cria, não edita" são conferidos DE NOVO dentro da
+ * transação de `gravarSede`, com o documento-reserva do código. O que sobra fora da
+ * transação (nome, apelido, texto de OS) gera no máximo duplicata de nome, não território:
+ * o cadastro guarda ids (A11).
  */
-async function travarTerritorioParaGestor(db, entity, record) {
+async function travarTerritorioParaGestor(db, entity, record, gestor) {
   const recusar = mensagem => {
     const error = new Error(mensagem);
     error.statusCode = 403;
@@ -94,6 +103,10 @@ async function travarTerritorioParaGestor(db, entity, record) {
   const regioes = regionsSnap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
   if (entity === 'sites' && !regioes.some(item => item.id === texto(record?.regionId))) {
     recusar('A sede precisa de uma região que já exista.');
+  }
+  // A regra é a do acesso (`buildAllowedScope`), sobre o catálogo recém-lido (sem o cache).
+  if (entity === 'sites' && !buildAllowedScope(gestor, regioes, sedes).fullRegionIds.includes(texto(record?.regionId))) {
+    recusar('O Gestor só cria sede numa região que ele tem inteira no cadastro. Peça ao Admin.');
   }
 
   const chaves = valor => [normalizeKey(valor), tightKey(valor)].filter(Boolean);
@@ -398,7 +411,59 @@ export async function idLivre(db, collection, idBase) {
   throw new HttpError(409, `Já existem ${MAX_TENTATIVAS_DE_ID} itens com esse nome. Use um nome diferente.`);
 }
 
-export async function upsertCatalogEntry(db, entity, record) {
+/**
+ * ⚠️ CÓDIGO DE SEDE REPETIDO É RECUSADO — SALVO A BN (F3.8, 15/12/2026).
+ *
+ * Sedes com o mesmo código são um lugar só para o território (`fecharPorCodigo`, em
+ * `ticketAccess.js`): quem tem uma vê as OS das duas. Isso é a decisão do dono para a BN
+ * ("BN é os 2 em um lugar só": `bn` no Colégio e `bn-uni` na Universidade) e SÓ para ela.
+ * Qualquer outro código repetido juntaria territórios sem ninguém ter decidido — então o
+ * Admin e o Gestor recebem 409.
+ *
+ * Atômico: o documento `siteCodes/{código}` é o ponto de disputa. Duas gravações
+ * simultâneas do mesmo código leem e escrevem a MESMA reserva; o Firestore deixa uma
+ * passar e repete a outra, que então enxerga a sede já gravada. A reserva não decide
+ * sozinha (uma sobra de reserva de sede apagada fora da API não trava ninguém): quem decide
+ * é a leitura das sedes dentro da transação.
+ */
+const CODIGOS_DE_SEDE_COMPARTILHADOS = new Set(['bn']);
+const reservaDoCodigo = (db, chave) => db.collection('siteCodes').doc(`c_${encodeURIComponent(chave)}`);
+const codigoReservavel = chave => Boolean(chave) && !CODIGOS_DE_SEDE_COMPARTILHADOS.has(chave);
+
+async function gravarSede(db, gravado, { apontaParaDocumento, somenteNovo }) {
+  const ref = db.collection('sites').doc(gravado.id);
+  const chave = normalizeKey(gravado.code);
+  return db.runTransaction(async tx => {
+    const snapshot = await tx.get(ref);
+    // O Gestor só cria (e quem cria sem id não pode cair num documento que alguém acabou de
+    // criar com o mesmo id): checado aqui de novo, dentro da transação.
+    if (snapshot.exists && (somenteNovo || !apontaParaDocumento)) {
+      throw new HttpError(409, 'Essa sede acabou de ser criada por outra pessoa. Atualize a tela.');
+    }
+    const codigoAntigo = snapshot.exists ? normalizeKey(snapshot.data()?.code) : '';
+    const reservaRef = codigoReservavel(chave) ? reservaDoCodigo(db, chave) : null;
+    const antigaRef = codigoReservavel(codigoAntigo) && codigoAntigo !== chave ? reservaDoCodigo(db, codigoAntigo) : null;
+    const antiga = antigaRef ? await tx.get(antigaRef) : null;
+    if (reservaRef) {
+      await tx.get(reservaRef);
+      const sedes = await tx.get(db.collection('sites'));
+      const outra = sedes.docs.find(doc => doc.id !== gravado.id && normalizeKey(doc.data()?.code) === chave);
+      if (outra) {
+        throw new HttpError(409, `O código "${gravado.code}" já é da sede ${outra.data()?.name || outra.id}. Código repetido junta as duas sedes num território só — só a BN é assim, por decisão do dono.`);
+      }
+    }
+    const now = new Date();
+    tx.set(ref, { ...gravado, updatedAt: now, createdAt: snapshot.exists ? snapshot.data()?.createdAt || now : now }, { merge: true });
+    if (reservaRef) tx.set(reservaRef, { siteId: gravado.id, code: gravado.code, updatedAt: now });
+    if (antigaRef && antiga?.exists && antiga.data()?.siteId === gravado.id) tx.delete(antigaRef);
+    return {
+      before: snapshot.exists ? { id: snapshot.id, ...snapshot.data() } : null,
+      after: gravado,
+    };
+  });
+}
+
+export async function upsertCatalogEntry(db, entity, record, { somenteNovo = false } = {}) {
   const collection = ENTITY_COLLECTION_MAP[entity];
   if (!collection) {
     throw new HttpError(400, 'Tipo de item do catálogo inválido.');
@@ -408,6 +473,7 @@ export async function upsertCatalogEntry(db, entity, record) {
   const apontaParaDocumento = Boolean(String(record?.id || '').trim());
   const id = apontaParaDocumento ? normalized.id : await idLivre(db, collection, normalized.id);
   const gravado = { ...normalized, id };
+  if (entity === 'sites') return gravarSede(db, gravado, { apontaParaDocumento, somenteNovo });
 
   const ref = db.collection(collection).doc(id);
   const snapshot = await ref.get();
@@ -527,6 +593,12 @@ async function deleteCatalogEntry(db, entity, id) {
   await assertCatalogEntryCanDelete(db, entity, id);
   const before = { id: snapshot.id, ...snapshot.data() };
   await ref.delete();
+  // A reserva do código da sede apagada sai junto (ver `gravarSede`).
+  const chave = entity === 'sites' ? normalizeKey(before.code) : '';
+  if (codigoReservavel(chave)) {
+    const reserva = reservaDoCodigo(db, chave);
+    if ((await reserva.get()).data()?.siteId === id) await reserva.delete();
+  }
   return before;
 }
 
@@ -696,10 +768,12 @@ async function handleSettings(req, res) {
       if (!['emailTemplates', 'dailyDigest', 'sla', 'thirdPartyTags', 'authorizers'].includes(section)) {
         return sendJson(res, 400, { ok: false, error: 'section inválida.' });
       }
-      // O Gestor cadastra tags de terceiros E quem pode autorizar por e-mail: e ele
-      // quem conversa com a diretoria e sabe de quem e a palavra que vale.
-      if (admin.role === 'Gestor' && section !== 'thirdPartyTags' && section !== 'authorizers') {
-        return sendJson(res, 403, { ok: false, error: 'Gestor pode alterar apenas tags de terceiros e autorizadores.' });
+      // O Gestor cadastra só as tags de terceiros. ⚠️ "Quem autoriza" (`authorizers`) é só
+      // do Admin desde a F3.8 (decisão do dono de 04/12): a lista decide de quem o e-mail
+      // vale como autorização de orçamento — dinheiro —, e a tela já a mostrava só ao Admin
+      // enquanto esta rota ainda deixava o Gestor gravá-la.
+      if (admin.role === 'Gestor' && section !== 'thirdPartyTags') {
+        return sendJson(res, 403, { ok: false, error: 'Gestor pode alterar apenas as tags de terceiros.' });
       }
 
       const normalizedData =
@@ -814,9 +888,14 @@ export default async function handler(req, res) {
       // as sedes do escopo que ainda não têm OS — antes, sede recém-criada não aparecia
       // para o Gestor. Calculado pela MESMA função que decide quais OS ele lê, para o
       // filtro nunca oferecer sede de fora. O Admin vê tudo e não precisa.
-      const sedesDoEscopo = user.role === 'Admin'
-        ? undefined
-        : buildAllowedScope(user, catalog.regions, catalog.sites).allowedSiteIds;
+      // ⚠️ Sobre o catálogo DA REGRA (`readTerritoryCatalog`: ativos e inativos), nunca o
+      // `catalog` acima, que muda com `incluirInativos` (F3.8, A6/A8): sem isso a mesma
+      // pessoa tinha um escopo com o parâmetro e outro sem, e sede inativa marcada sumia
+      // daqui enquanto as OS dela continuavam na lista.
+      const territorio = user.role === 'Admin' ? null : await readTerritoryCatalog(db);
+      const sedesDoEscopo = territorio
+        ? buildAllowedScope(user, territorio.regions, territorio.sites).allowedSiteIds
+        : undefined;
       return sendJson(res, 200, { ok: true, ...catalog, ...(sedesDoEscopo ? { sedesDoEscopo } : {}) });
     }
 
@@ -844,9 +923,12 @@ export default async function handler(req, res) {
       const entity = String(body?.entity || '').trim();
       assertCatalogMutationAllowed(adminUser, entity);
       if (adminUser.role === 'Gestor' && (entity === 'sites' || entity === 'regions')) {
-        await travarTerritorioParaGestor(db, entity, body?.record || {});
+        await travarTerritorioParaGestor(db, entity, body?.record || {}, adminUser);
       }
-      const { before, after } = await upsertCatalogEntry(db, entity, body?.record || {});
+      const { before, after } = await upsertCatalogEntry(db, entity, body?.record || {}, { somenteNovo: adminUser.role === 'Gestor' });
+      // O `sedesDoEscopo` lê o catálogo da regra, que tem cache de 60 s: nesta instância,
+      // a sede/região gravada vale já no próximo pedido (F3.8, P3).
+      if (entity === 'sites' || entity === 'regions') invalidateRefCache(entity);
       await writeAuditLog({
         actor,
         action: 'catalog.upsert',
@@ -871,6 +953,7 @@ export default async function handler(req, res) {
       assertCatalogMutationAllowed(adminUser, entity, { exclusao: true });
 
       const before = await deleteCatalogEntry(db, entity, id);
+      if (entity === 'sites' || entity === 'regions') invalidateRefCache(entity);
       await writeAuditLog({
         actor,
         action: 'catalog.delete',

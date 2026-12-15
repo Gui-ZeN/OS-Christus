@@ -50,7 +50,21 @@ type Alvo = { largura: number; altura: number; menor: number; texto: string };
 // "Tela › botão": o botão entra quando um controle só existe depois de clicá-lo.
 // Terceiros (12/2026): as abas viraram o modo "Editar especialidades" e a ficha de
 // cadastro ("Novo terceiro"); os dois são medidos, como as duas abas eram.
-for (const tela of ['Hoje', 'Caixa de Entrada', 'Gestão de OS', 'Configurações', 'Terceiros', 'Terceiros › Editar especialidades', 'Terceiros › Novo terceiro', 'Auditoria']) {
+// Configurações (F3.8): uma tela com abas; a Auditoria virou uma delas. "Configurações"
+// sozinha mede Acessos, a aba que abre primeiro para o Admin.
+for (const tela of [
+  'Hoje',
+  'Caixa de Entrada',
+  'Gestão de OS',
+  'Configurações',
+  'Configurações › Território',
+  'Configurações › Comunicação',
+  'Configurações › Integrações',
+  'Configurações › Auditoria',
+  'Terceiros',
+  'Terceiros › Editar especialidades',
+  'Terceiros › Novo terceiro',
+]) {
   test(`os controles de ${tela} têm ao menos ${MINIMO}px`, async ({ page }) => {
     const [titulo, aba] = tela.split(' › ');
     await loginWithPassword(page, loginEmail, loginPassword);

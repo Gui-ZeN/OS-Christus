@@ -46,10 +46,11 @@ test.describe('Moldura do topo', () => {
     await expect(menuDoTopo(page).getByRole('button', { name: 'Terceiros' })).toHaveAttribute('aria-current', 'page');
     await expect(menuDoTopo(page).getByRole('button', { name: 'Gestão' })).not.toHaveAttribute('aria-current', 'page');
 
-    // Tela antiga pelo topo: volta a lateral.
+    // Configurações também é da moldura (F3.8): a lateral não volta.
     await menuDoTopo(page).getByRole('button', { name: 'Configurações' }).click();
-    await expect(page.getByRole('heading', { name: 'Estrutura e governança' })).toBeVisible();
-    await expect(barraLateral(page)).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Configurações', exact: true, level: 1 })).toBeVisible();
+    await expect(menuDoTopo(page).getByRole('button', { name: 'Configurações' })).toHaveAttribute('aria-current', 'page');
+    await expect(barraLateral(page)).toHaveCount(0);
   });
 
   test('o tema alterna entre Claro e Escuro num clique', async ({ page }) => {
@@ -71,7 +72,8 @@ test.describe('Moldura do topo', () => {
     await conta.click();
     await expect(conta).toHaveAttribute('aria-expanded', 'true');
     await expect(menuDaConta(page).getByText('Admin', { exact: true })).toBeVisible();
-    await expect(telasAntigas(page).getByRole('button')).toHaveText(['Caixa de Entrada', 'Gestão de OS', 'Hoje', 'Auditoria']);
+    // A Auditoria saiu daqui: virou aba de Configurações (F3.8).
+    await expect(telasAntigas(page).getByRole('button')).toHaveText(['Caixa de Entrada', 'Gestão de OS', 'Hoje']);
 
     await page.keyboard.press('Escape');
     await expect(conta).toHaveAttribute('aria-expanded', 'false');
@@ -99,7 +101,7 @@ test.describe('Moldura do topo', () => {
     await expect(menuDoTopo(page)).toHaveCount(0);
   });
 
-  test('o Gestor tem o menu da equipe, mas não a Auditoria, que é do Admin', async ({ page }) => {
+  test('o Gestor tem o menu da equipe e as mesmas telas antigas', async ({ page }) => {
     await abrirGestao(page, managerEmail);
     await expect(menuDoTopo(page).getByRole('button')).toHaveText(TELAS_DA_EQUIPE);
     await botaoDaConta(page).click();

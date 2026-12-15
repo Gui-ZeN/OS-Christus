@@ -5,6 +5,8 @@ import { getAuth } from 'firebase-admin/auth';
 import { readServiceAccount, resolveCredentialsPath } from './shared-auth.mjs';
 // A mesma normalização do `ticketAccess` (text.js não importa nada: roda sem o servidor).
 import { normalizeKey } from '../../api/_lib/text.js';
+// A regra em vigor (ticketAccess só importa text.js e refCache.js: também roda sem o servidor).
+import { canUserAccessTicket, resolveTicketSiteIds } from '../../api/_lib/ticketAccess.js';
 
 /**
  * MEDIÇÃO (somente leitura): papéis dos cadastros, e contas cujo claim do Auth não
@@ -71,7 +73,7 @@ async function main() {
 
   // ── Censo de papéis ─────────────────────────────────────────────────────────
   // O papel CRU (JSON): "diretor", "Admin " ou ausente aparecem como são, não normalizados.
-  const todos = await db.collection('users').select('role', 'status', 'active', 'authUid', 'regionIds', 'siteIds').get();
+  const todos = await db.collection('users').select('role', 'status', 'active', 'authUid', 'regionIds', 'siteIds', 'regioesInteiras').get();
   const papeis = new Map();
   for (const doc of todos.docs) {
     const u = doc.data();
@@ -146,7 +148,7 @@ async function medirEscopoTerritorial(db, cadastros) {
     ['a', 'só região'],
     ['b', 'só sede'],
     ['c', 'região e sede, toda região coberta por sede marcada (a visão não muda)'],
-    ['d', 'alguma região SEM sede marcada + sedes em outra região (hoje perde a região; com a regra nova ganha)'],
+    ['d', 'alguma região SEM sede marcada + sedes em outra região (perde a região; com a F3.8 só ganha se o Admin a marcar inteira)'],
     ['e', 'nenhum dos dois'],
     ['f', 'região e sede, mas nenhuma sede casa com o catálogo (hoje sem acesso)'],
   ];
@@ -184,6 +186,133 @@ async function medirEscopoTerritorial(db, cadastros) {
     console.log(`  (${letra}) ${rotulo}: ${total}${total > 0 ? ` — ${linha}` : ''}`);
   }
   console.log(`  cadastros ativos com alguma região/sede que não casa com o catálogo: ${comMarcaSemCatalogo}`);
+
+  await medirF38(db, cadastros, regioes, sedes);
+}
+
+/**
+ * ⚠️ F3.8 — A REGRA ÚNICA DO TERRITÓRIO (15/12/2026, adendo A9 do contrato). Rodar NO DIA
+ * DO DEPLOY, contra produção, antes de publicar. Responde:
+ *  - quantas OS cada pessoa GANHA ou PERDE com a regra nova (comparada com a congelada
+ *    abaixo, a de até a F3.7), em números sem identidade;
+ *  - as OS com sede de uma região e `regionId`/`region` de outra (A5: "a sede vale");
+ *  - os cadastros com marca que não casa + região, sede com `regionId` que não resolve,
+ *    região/sede inativa no cadastro, e campo de território com tipo errado (fecha tudo).
+ */
+function regraAteF37(user, ticket, regions, sites) {
+  // Cópia CONGELADA de `canUserAccessTicket`/`resolveTicketRegionIds` no HEAD 3c6cee7.
+  if (!user) return false;
+  if (user.role === 'Admin') return true;
+  if (user.role !== 'Gestor' && user.role !== 'Usuario') return false;
+  const resolve = (valores, itens) => {
+    const chaves = (Array.isArray(valores) ? valores : []).map(normalizeKey).filter(Boolean);
+    return itens.filter(item => casa(chaves, item)).map(item => item.id);
+  };
+  const explicita = Array.isArray(user.siteIds) && user.siteIds.some(v => String(v || '').trim());
+  const siteIds = resolve(user.siteIds, sites);
+  const regionIds = resolve(user.regionIds, regions);
+  if (explicita && siteIds.length === 0) return false;
+  if (regionIds.length === 0 && siteIds.length === 0) return false;
+  const sedesDaOs = resolveTicketSiteIds(ticket, sites);
+  if (siteIds.length > 0) return siteIds.some(id => sedesDaOs.includes(id));
+  const brutos = [ticket?.regionId, ticket?.region].map(normalizeKey).filter(Boolean);
+  const regioesDaOs = regions.filter(r => casa(brutos, r)).map(r => r.id);
+  for (const id of sedesDaOs.map(id => sites.find(s => s.id === id)?.regionId).filter(Boolean)) regioesDaOs.push(id);
+  if (ticket?.regionId) regioesDaOs.push(ticket.regionId);
+  return regionIds.some(id => regioesDaOs.includes(id));
+}
+
+async function medirF38(db, cadastros, regioes, sedes) {
+  const tickets = (await db.collection('tickets').select('siteId', 'sede', 'regionId', 'region').get()).docs.map(d => ({ id: d.id, ...d.data() }));
+  const ativos = cadastros.filter(u => u.status === 'Ativo' && u.active !== false);
+  const naoLista = v => v !== undefined && v !== null && !Array.isArray(v);
+  const resolve = (valores, itens) => (Array.isArray(valores) ? valores : []).map(normalizeKey).filter(Boolean).map(v => itens.filter(i => casa([v], i)));
+  const idsDeRegiao = new Set(regioes.map(r => r.id));
+  const sedesSemRegiao = sedes.filter(s => !idsDeRegiao.has(String(s.regionId || '')));
+  // Código de sede repetido junta as sedes num território só (`fecharPorCodigo`). Só a BN é
+  // assim por decisão do dono (15/12); qualquer outro é para corrigir ANTES do deploy, e o
+  // catálogo passa a recusar gravar código repetido (409).
+  const porCodigo = new Map();
+  for (const s of sedes) {
+    const codigo = normalizeKey(s.code);
+    if (codigo) porCodigo.set(codigo, (porCodigo.get(codigo) || 0) + 1);
+  }
+  const repetidos = [...porCodigo.entries()].filter(([codigo, n]) => n > 1 && codigo !== 'bn');
+
+  let tipoErrado = 0;
+  let marcaQueNaoCasaComRegiao = 0;
+  let comSedeDeRegiaoQueNaoResolve = 0;
+  let comRegiaoInativa = 0;
+  let comSedeInativa = 0;
+  let comRegioesInteiras = 0;
+  // Marca que casa pelo código/nome e não pelo id (seed, importação, tela antiga) e marca que
+  // casa com MAIS de uma sede (código repetido: BN é as duas, decisão do dono de 15/12).
+  let marcasSoPorCodigoOuNome = 0;
+  let cadastrosComMarcaSoPorCodigoOuNome = 0;
+  let marcasEmVariasSedes = 0;
+  let cadastrosComMarcaEmVariasSedes = 0;
+  for (const u of ativos) {
+    if ([u.siteIds, u.regionIds, u.regioesInteiras].some(naoLista)) tipoErrado += 1;
+    if (Array.isArray(u.regioesInteiras)) comRegioesInteiras += 1;
+    let soPorCodigo = 0;
+    let emVarias = 0;
+    for (const [campo, itens] of [['regionIds', regioes], ['siteIds', sedes], ['regioesInteiras', regioes]]) {
+      for (const marca of (Array.isArray(u[campo]) ? u[campo] : []).map(normalizeKey).filter(Boolean)) {
+        const achados = itens.filter(i => casa([marca], i));
+        if (achados.length > 0 && !achados.some(i => normalizeKey(i.id) === marca)) soPorCodigo += 1;
+        if (campo === 'siteIds' && achados.length > 1) emVarias += 1;
+      }
+    }
+    marcasSoPorCodigoOuNome += soPorCodigo;
+    if (soPorCodigo) cadastrosComMarcaSoPorCodigoOuNome += 1;
+    marcasEmVariasSedes += emVarias;
+    if (emVarias) cadastrosComMarcaEmVariasSedes += 1;
+    const sedesMarcadas = resolve(u.siteIds, sedes);
+    const regioesMarcadas = resolve(u.regionIds, regioes);
+    if (sedesMarcadas.some(achadas => achadas.length === 0) && regioesMarcadas.length > 0) marcaQueNaoCasaComRegiao += 1;
+    if (sedesMarcadas.flat().some(s => sedesSemRegiao.includes(s))) comSedeDeRegiaoQueNaoResolve += 1;
+    if (regioesMarcadas.flat().some(r => r.active === false)) comRegiaoInativa += 1;
+    if (sedesMarcadas.flat().some(s => s.active === false)) comSedeInativa += 1;
+  }
+
+  // A5: sede no catálogo com região X; a OS grava região Y (que casa com o catálogo).
+  let inconsistentes = 0;
+  for (const t of tickets) {
+    const daSede = resolveTicketSiteIds(t, sedes).map(id => sedes.find(s => s.id === id)?.regionId).filter(Boolean);
+    if (daSede.length === 0) continue;
+    const brutos = [t.regionId, t.region].map(normalizeKey).filter(Boolean);
+    const escritas = regioes.filter(r => casa(brutos, r)).map(r => r.id);
+    if (escritas.some(id => !daSede.includes(id))) inconsistentes += 1;
+  }
+
+  const ganhos = [];
+  const perdas = [];
+  for (const u of ativos.filter(x => x.role === 'Gestor' || x.role === 'Usuario')) {
+    let ganha = 0;
+    let perde = 0;
+    for (const t of tickets) {
+      const antes = regraAteF37(u, t, regioes, sedes);
+      const agora = canUserAccessTicket(u, t, regioes, sedes);
+      if (agora && !antes) ganha += 1;
+      if (antes && !agora) perde += 1;
+    }
+    if (ganha) ganhos.push(ganha);
+    if (perde) perdas.push(perde);
+  }
+  const resumo = lista => (lista.length ? `${lista.length} pessoa(s), ${lista.reduce((s, n) => s + n, 0)} OS — por pessoa: [${lista.sort((a, b) => b - a).join(', ')}]` : '0');
+
+  console.log(`\nF3.8 — regra única do território (${ativos.length} cadastros ativos, ${tickets.length} OS):`);
+  console.log(`  cadastros com regioesInteiras gravado (os demais seguem a regra legada): ${comRegioesInteiras}`);
+  console.log(`  campo de território com tipo errado (a F3.8 FECHA tudo): ${tipoErrado}`);
+  console.log(`  sede marcada que não casa + alguma região no cadastro: ${marcaQueNaoCasaComRegiao}`);
+  console.log(`  sedes do catálogo com regionId que não resolve: ${sedesSemRegiao.length}; cadastros com uma delas marcada: ${comSedeDeRegiaoQueNaoResolve}`);
+  console.log(`  cadastros com região inativa: ${comRegiaoInativa}; com sede inativa: ${comSedeInativa} (A8: continuam valendo)`);
+  console.log(`  marcas que casam por código/nome e não por id: ${marcasSoPorCodigoOuNome} (em ${cadastrosComMarcaSoPorCodigoOuNome} cadastros)`);
+  console.log(`  sedes marcadas que casam com MAIS de uma sede (código repetido, ex.: BN): ${marcasEmVariasSedes} (em ${cadastrosComMarcaEmVariasSedes} cadastros)`);
+  console.log(`  códigos de sede repetidos no catálogo, fora a BN: ${repetidos.length} código(s), ${repetidos.reduce((s, [, n]) => s + n, 0)} sedes${repetidos.length ? ' — CORRIGIR ANTES DO DEPLOY' : ''}`);
+  console.log(`  OS com sede de uma região e região escrita de outra (A5, "a sede vale"): ${inconsistentes}`);
+  console.log(`  quem GANHA OS com a regra nova: ${resumo(ganhos)}`);
+  console.log(`  quem PERDE OS com a regra nova: ${resumo(perdas)}`);
 }
 
 main().catch(error => {

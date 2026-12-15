@@ -3,6 +3,38 @@
 Registro consolidado das mudanças. O histórico granular (com o "porquê") está
 nas mensagens de commit; este arquivo agrupa por tema para leitura rápida.
 
+## 2026-12-15 (F3.8: Configurações remodeladas e a regra de território "por região")
+
+- **Configurações na barra do topo** (`src/views/configuracoes/`, um arquivo por aba no lugar do
+  `SettingsView` de 2.055 linhas): Acessos · Território · Comunicação · Prioridades ·
+  Integrações · Auditoria. O Gestor vê só Território. Auditoria virou aba só do Admin
+  (`?view=audit-logs` e `email-health` abrem a aba certa); o Catálogo saiu (tela própria);
+  "Quem autoriza" foi para Comunicação, só Admin — também no servidor. Território pelo
+  protótipo aprovado (modal único de sede/região, código da sede obrigatório, "Quem passa a
+  ver"). Saíram `SettingsView`, `UsersView`, `AuditLogsView`, `EmailHealthView` e
+  `FeedbackBanner`.
+- **Regra "por região" (decisão do dono de 04/12) com a intenção EXPLÍCITA no cadastro**
+  (`regioesInteiras`): cada região é "inteira (inclui sedes futuras)" ou "só estas sedes".
+  Campo ausente = regra de antes (sem migração). Uma regra só (`buildAllowedScope` →
+  `canUserAccessTicket`), usada também pelos avisos de OS nova, resumo de visitas e alerta de
+  falta (antes comparavam texto cru). Sede marcada que não existe não abre região
+  (fail-closed); a sede vale sobre a região escrita na OS; desativar não muda acesso; tipo
+  errado fecha; Gestor só cria sede em região que tem inteira.
+- **BN = território compartilhado (dono, 15/12):** quem tem uma das duas BN vê e é avisado das
+  OS das duas (`fecharPorCodigo`). Código de sede repetido passa a ser RECUSADO (409) para Admin
+  e Gestor, com a BN como única exceção, numa transação com reserva `siteCodes/c_<código>`.
+- `/api/users` resolve e recusa marcas que não casam (400 com `naoResolvidas`); a aba Acessos
+  mostra essas marcas e o "Tirar". Backfill antigo não converte cadastro de tipo errado.
+- **Antes do deploy (dono):** rodar `node scripts/infra/medir-papeis-e-claims.mjs` em produção —
+  quem ganha/perde acesso (a BN pode dar ganho, esperado), OS sede×região inconsistentes,
+  marcas que não casam, tipo errado e códigos de sede repetidos fora a BN (corrigir antes).
+- `seguranca`: casos antes; BLOQUEOU pela BN; LIBERA COM RESSALVAS depois da decisão (pendência
+  baixa: a exceção da BN é pelo código, então o Admin criar uma 3ª sede "BN" a juntaria).
+  `auditor`: APROVADO COM RESSALVAS (duas rodadas; propriedade tela × servidor em 20.000
+  cadastros sem divergência). Verificado: tsc, build, vitest 2295, integração
+  `territorio-por-regiao` 119 + vizinhas, E2E completo 192 (antes da última rodada) e, no fim,
+  `configuracoes` + `catalogo` + `triagem` 25 + 1 flaky de carga.
+
 ## 2026-12-15 (F3.7: Catálogo técnico como tela própria; protótipos do Financeiro e dos Indicadores)
 
 - **Tela Catálogo** (`src/views/catalogo/`) na barra do topo, entre Terceiros e Configurações,

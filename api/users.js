@@ -13,6 +13,7 @@ import { writeAuditLog } from './_lib/auditLogs.js';
 import { enviarCodigoDeAcesso } from './_lib/passwordAccess.js';
 import { apagarCodigosDeAcesso, emitirCodigo } from './_lib/codigoDeAcesso.js';
 import { isValidEmail as isDeliverableEmail } from './_lib/email.js';
+import { fecharPorCodigo, resolverMarcas } from './_lib/ticketAccess.js';
 
 function normalizeUser(input) {
   const regionIds = Array.isArray(input?.regionIds)
@@ -85,6 +86,49 @@ function erroDoCadastro(entrada) {
     return 'Informe um e-mail completo, com domínio válido, por exemplo nome@empresa.com.br. E-mails internos como usuario@px não recebem convite de senha.';
   }
   return null;
+}
+
+/**
+ * O TERRITÓRIO DO CADASTRO, RESOLVIDO PARA ID (F3.8, A11). `regionIds`, `siteIds` e
+ * `regioesInteiras` chegam como id, código ou nome; gravam como os ids do catálogo
+ * COMPLETO (ativos e inativos), lido agora (sem o cache de 60 s: a sede recém-criada tem
+ * que poder ser dada na hora). O que não casa é RECUSADO, nunca descartado: tirar uma sede
+ * fantasma do legado faria a região voltar inteira (acesso a mais).
+ *
+ * `regioesInteiras` (adendo A2): AUSENTE no corpo = não mexe no que está gravado (tela
+ * antiga não apaga a intenção); `null` = volta à regra legada; lista = ids ⊆ `regionIds`.
+ * Devolve `{ erro }` (400, com `naoResolvidas` para a tela mostrar) ou `{ campos }`.
+ */
+async function territorioDoCorpo(db, entrada) {
+  const presentes = ['regionIds', 'siteIds', 'regioesInteiras'].filter(campo => entrada?.[campo] !== undefined && entrada?.[campo] !== null);
+  const tipoErrado = presentes.find(campo => !Array.isArray(entrada[campo]));
+  if (tipoErrado) return { erro: { error: `${tipoErrado} precisa ser uma lista.`, campo: tipoErrado, naoResolvidas: [] } };
+  const [regioesSnap, sedesSnap] = await Promise.all([db.collection('regions').get(), db.collection('sites').get()]);
+  const regioes = regioesSnap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+  const sedes = sedesSnap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+
+  const regionIds = resolverMarcas(entrada?.regionIds, regioes);
+  if (regionIds.naoResolvidas.length) {
+    return { erro: { error: `Região que não existe no catálogo: ${regionIds.naoResolvidas.join(', ')}. Tire do cadastro e salve de novo.`, campo: 'regionIds', naoResolvidas: regionIds.naoResolvidas } };
+  }
+  const siteIds = resolverMarcas(entrada?.siteIds, sedes);
+  if (siteIds.naoResolvidas.length) {
+    return { erro: { error: `Sede que não existe no catálogo: ${siteIds.naoResolvidas.join(', ')}. Tire do cadastro e salve de novo.`, campo: 'siteIds', naoResolvidas: siteIds.naoResolvidas } };
+  }
+  // ⚠️ Sede com código repetido grava TODAS as do código (decisão do dono, 15/12: "BN é os
+  // 2 em um lugar só"): marcar `bn` ou `bn-uni` grava as duas — o cadastro mostra o que a
+  // pessoa vê (`fecharPorCodigo`, a mesma da regra).
+  const campos = { regionIds: regionIds.ids, siteIds: fecharPorCodigo(siteIds.ids, sedes) };
+  if (entrada?.regioesInteiras === null) campos.regioesInteiras = null;
+  if (Array.isArray(entrada?.regioesInteiras)) {
+    const inteiras = resolverMarcas(entrada.regioesInteiras, regioes);
+    const fora = [...inteiras.naoResolvidas, ...inteiras.ids.filter(id => !regionIds.ids.includes(id))];
+    if (fora.length) {
+      return { erro: { error: `Região inteira que não está nas regiões do cadastro: ${fora.join(', ')}.`, campo: 'regioesInteiras', naoResolvidas: fora } };
+    }
+    campos.regioesInteiras = inteiras.ids;
+  }
+  return { campos };
 }
 
 async function contaPorUid(uid) {
@@ -452,6 +496,13 @@ async function salvarCadastro({ db, admin, actor, id, user, podeCriar }) {
     if (Boolean(antes) !== Boolean(visto) || (antes && normEmail(antes.email) !== normEmail(visto.email))) {
       throw new HttpError(409, MSG_CADASTRO_MUDOU);
     }
+    // ⚠️ CORPO SEM `regioesInteiras` NÃO RESSUSCITA REGIÃO (F3.8, `seguranca`). Ausente, o
+    // campo gravado ficava como estava mesmo com `regionIds` mudando: a região que saía do
+    // cadastro e voltava depois voltava INTEIRA, sem ninguém ter marcado. Fica a interseção
+    // do gravado com as regiões novas. Lido aqui, com a trava do cadastro na mão.
+    if (user.regioesInteiras === undefined && Array.isArray(antes?.regioesInteiras)) {
+      user = { ...user, regioesInteiras: antes.regioesInteiras.filter(regiao => user.regionIds.includes(regiao)) };
+    }
     if (!troca) return await editarSemTrocarEmail({ db, id, docRef, antes, user, actor });
     return await darContaNova({ db, id, docRef, antes, user, actor });
   } finally {
@@ -723,7 +774,9 @@ export default async function handler(req, res) {
       const body = await readJsonBody(req);
       const erro = erroDoCadastro(body?.user);
       if (erro) return sendJson(res, 400, { ok: false, error: erro });
-      const user = normalizeUser(body?.user);
+      const territorio = await territorioDoCorpo(db, body?.user);
+      if (territorio.erro) return sendJson(res, 400, { ok: false, ...territorio.erro });
+      const user = { ...normalizeUser(body?.user), ...territorio.campos };
       /**
        * ⚠️ O POST SÓ CRIA, E O ID É DO SERVIDOR (03/12/2026, decisão do Chefe).
        *
@@ -758,7 +811,9 @@ export default async function handler(req, res) {
       }
       const erro = erroDoCadastro(body?.updates);
       if (erro) return sendJson(res, 400, { ok: false, error: erro });
-      const user = normalizeUser(body?.updates);
+      const territorio = await territorioDoCorpo(db, body?.updates);
+      if (territorio.erro) return sendJson(res, 400, { ok: false, ...territorio.erro });
+      const user = { ...normalizeUser(body?.updates), ...territorio.campos };
       const resultado = await salvarCadastro({ db, admin, actor, id, user, podeCriar: false });
       return sendJson(res, 200, { ok: true, id, ...resultado });
     }

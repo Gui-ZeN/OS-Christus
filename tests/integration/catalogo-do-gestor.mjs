@@ -17,7 +17,7 @@ process.env.FIREBASE_AUTH_EMULATOR_HOST ||= '127.0.0.1:9099';
 process.env.FIREBASE_PROJECT_ID ||= 'os-christus';
 
 import { initializeApp } from 'firebase-admin/app';
-import { getFirestore } from 'firebase-admin/firestore';
+import { FieldValue, getFirestore } from 'firebase-admin/firestore';
 
 const results = [];
 function check(name, pass, detail = '') {
@@ -82,12 +82,34 @@ const ler = async (col, id) => (await db.collection(col).doc(id).get()).data();
 // ── o Gestor cria região e sede novas
 let r = await chamar('POST', gestor, { entity: 'regions', record: { id: REGIAO, code: 'RTG', name: 'Região de Teste' } });
 check('Gestor cria região', r.status === 200 && (await ler('regions', REGIAO))?.name === 'Região de Teste', `HTTP ${r.status} ${r.json?.error || ''}`);
+
+/**
+ * F3.8, A10 (decisão do dono): o Gestor só cria sede numa região que ele tem INTEIRA no
+ * cadastro. O gestor.e2e tem a universidade só pela PQL3 (parcial) e a região recém-criada
+ * nem está no cadastro dele: as duas recusam. Para as checagens de criação abaixo o teste
+ * lhe dá a região de teste inteira (o que o Admin faria) e devolve o cadastro no fim.
+ */
+const refGestor = (await db.collection('users').where('email', '==', 'gestor.e2e@test.local').limit(1).get()).docs[0].ref;
+const escopoOriginal = (await refGestor.get()).data();
+const comRegiaoInteira = () => refGestor.update({
+  regionIds: [...(escopoOriginal.regionIds || []), REGIAO], siteIds: escopoOriginal.siteIds || [], regioesInteiras: [REGIAO],
+});
+const escopoDeVolta = () => refGestor.update({
+  regionIds: escopoOriginal.regionIds || [], siteIds: escopoOriginal.siteIds || [], regioesInteiras: FieldValue.delete(),
+});
+r = await chamar('POST', gestor, { entity: 'sites', record: { code: 'TSTA10A', name: 'Fora do cadastro', regionId: REGIAO } });
+check('B16 Gestor NÃO cria sede em região que não está no cadastro dele', r.status === 403 && /inteira/.test(r.json?.error || ''), `HTTP ${r.status} ${r.json?.error || ''}`);
+r = await chamar('POST', gestor, { entity: 'sites', record: { code: 'TSTA10B', name: 'Região parcial', regionId: 'universidade' } });
+check('B16 Gestor NÃO cria sede na região que ele tem só por sede marcada', r.status === 403 && /inteira/.test(r.json?.error || ''), `HTTP ${r.status} ${r.json?.error || ''}`);
+await comRegiaoInteira();
+
 r = await chamar('POST', gestor, { entity: 'sites', record: { id: SEDE, code: 'TSTG', name: 'Sede de Teste', regionId: REGIAO } });
-check('Gestor cria sede', r.status === 200 && (await ler('sites', SEDE))?.regionId === REGIAO, `HTTP ${r.status} ${r.json?.error || ''}`);
+check('Gestor cria sede (na região que tem inteira)', r.status === 200 && (await ler('sites', SEDE))?.regionId === REGIAO, `HTTP ${r.status} ${r.json?.error || ''}`);
 r = await chamar('POST', gestor, { entity: 'sites', record: { code: 'TSTG2', name: 'Outra Sede de Teste', regionId: REGIAO } });
 const geradaId = r.json?.record?.id;
 check('Gestor cria sede sem mandar id (o servidor gera)', r.status === 200 && Boolean(geradaId), `HTTP ${r.status} ${r.json?.error || ''}`);
 if (geradaId) await db.collection('sites').doc(geradaId).delete();
+await escopoDeVolta();
 
 // ── o filtro da Caixa: sedes do território vêm do servidor (04/12/2026)
 r = await chamar('GET', admin);
@@ -100,8 +122,6 @@ r = await chamar('GET', null);
 check('sem login não recebe sedesDoEscopo', r.status === 200 && r.json?.sedesDoEscopo === undefined);
 // Gestor escopado por REGIÃO (sem sede fixa): a sede nova da região dele entra na lista
 // mesmo sem nenhuma OS — o caso "criei a sede e ela não aparece".
-const refGestor = (await db.collection('users').where('email', '==', 'gestor.e2e@test.local').limit(1).get()).docs[0].ref;
-const escopoOriginal = (await refGestor.get()).data();
 await refGestor.update({ regionIds: [REGIAO], siteIds: [] });
 r = await chamar('GET', gestor);
 check('Gestor por região: a sede recém-criada (sem OS) aparece na lista', r.status === 200 && (r.json?.sedesDoEscopo || []).includes(SEDE) && !(r.json?.sedesDoEscopo || []).includes('pql3'), JSON.stringify(r.json?.sedesDoEscopo));
@@ -128,7 +148,9 @@ check('Gestor NÃO renomeia sede existente', r.status === 403 && (await ler('sit
 r = await chamar('POST', gestor, { entity: 'sites', record: { id: SEDE, code: 'TSTG', name: 'Sede de Teste', regionId: REGIAO, active: false } });
 check('Gestor NÃO desativa nem a sede que ele criou', r.status === 403 && (await ler('sites', SEDE))?.active !== false, `HTTP ${r.status}`);
 
-// ── nova: nada que já aponte para território
+// ── nova: nada que já aponte para território (com a região de teste inteira, para a
+// recusa ser a da colisão e não a do A10)
+await comRegiaoInteira();
 r = await chamar('POST', gestor, { entity: 'sites', record: { code: 'P.Q.L 03', name: 'Clone', regionId: REGIAO } });
 check('NÃO cria sede com código que já existe (mesmo escrito diferente)', r.status === 403, `HTTP ${r.status}`);
 r = await chamar('POST', gestor, { entity: 'sites', record: { code: 'NOVA1', name: 'Sede Nova', regionId: REGIAO, aliases: ['D.L'] } });
@@ -143,6 +165,7 @@ r = await chamar('POST', gestor, { entity: 'sites', record: { code: 'NOVA2', nam
 check('NÃO cria sede em região que não existe', r.status === 403, `HTTP ${r.status}`);
 r = await chamar('POST', gestor, { entity: 'regions', record: { code: 'NOVAR', name: 'Região Inativa', active: false } });
 check('NÃO cria região desativada', r.status === 403, `HTTP ${r.status}`);
+await escopoDeVolta();
 
 // ── excluir e recriar o padrão continuam do Admin
 r = await chamar('DELETE', gestor, { entity: 'sites', id: SEDE });

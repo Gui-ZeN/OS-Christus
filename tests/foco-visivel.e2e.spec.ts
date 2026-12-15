@@ -62,7 +62,8 @@ const SONDA = `(() => {
 
 type Parada = { tag: string; via: string; razao: number; focusVisible: boolean; texto: string };
 
-for (const tela of ['Gestão de OS', 'Hoje', 'Caixa de Entrada']) {
+// Configurações (F3.8) entra: as abas e a lista de Acessos são da moldura nova.
+for (const tela of ['Gestão de OS', 'Hoje', 'Caixa de Entrada', 'Configurações']) {
   test(`quem navega ${tela} por teclado enxerga onde está`, async ({ page }) => {
     await loginWithPassword(page, loginEmail, loginPassword);
     await page.getByTitle(tela, { exact: true }).click();

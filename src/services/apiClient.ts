@@ -7,11 +7,14 @@ import { UserFacingError } from '../utils/errorMessage';
  */
 export class ApiError extends UserFacingError {
   readonly status: number;
+  /** O corpo da resposta de erro, para a tela que precisa de mais que a frase (ex.: `naoResolvidas` do /api/users). */
+  readonly dados: unknown;
 
-  constructor(message: string, status: number) {
+  constructor(message: string, status: number, dados?: unknown) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
+    this.dados = dados;
   }
 }
 
@@ -50,7 +53,7 @@ export async function expectApiJson<T = unknown>(
     );
   }
   if (!response.ok) {
-    throw new ApiError(resolveApiError(payload, fallbackMessage), response.status);
+    throw new ApiError(resolveApiError(payload, fallbackMessage), response.status, payload);
   }
   if (!payload) {
     throw new ApiError(`${fallbackMessage} (resposta inválida do servidor)`, response.status);

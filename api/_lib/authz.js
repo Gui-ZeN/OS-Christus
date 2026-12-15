@@ -97,8 +97,26 @@ async function resolveAuthenticatedUser(req) {
     emailDoCadastro: firstEmail(userDoc.email),
     name: userDoc.name || decoded.name || null,
     role: userDoc.role,
-    regionIds: Array.isArray(userDoc.regionIds) ? userDoc.regionIds : [],
-    siteIds: Array.isArray(userDoc.siteIds) ? userDoc.siteIds : [],
+    ...territorioDoCadastro(userDoc),
+  };
+}
+
+/**
+ * O território que segue para a regra (`buildAllowedScope`). ⚠️ TIPO ERRADO FECHA (F3.8,
+ * B12): antes, `siteIds: 'sede-dl'` (texto) virava `[]` aqui — "sem sede marcada" — e o
+ * cadastro ganhava a região inteira. Agora qualquer um dos três campos presente e fora de
+ * lista zera o território. `regioesInteiras` ausente/null segue ausente: é o cadastro
+ * legado, com a regra de antes (adendo A2).
+ */
+function territorioDoCadastro(userDoc) {
+  const campos = [userDoc.regionIds, userDoc.siteIds, userDoc.regioesInteiras];
+  if (!campos.every(valor => valor === undefined || valor === null || Array.isArray(valor))) {
+    return { regionIds: [], siteIds: [], regioesInteiras: [] };
+  }
+  return {
+    regionIds: userDoc.regionIds || [],
+    siteIds: userDoc.siteIds || [],
+    ...(Array.isArray(userDoc.regioesInteiras) ? { regioesInteiras: userDoc.regioesInteiras } : {}),
   };
 }
 

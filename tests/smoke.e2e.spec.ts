@@ -11,11 +11,13 @@ test('login e navegação principal do Admin', async ({ page }) => {
   await page.getByTitle('Caixa de Entrada').click();
   await expect(page.getByRole('heading', { name: 'Caixa de Entrada' })).toBeVisible();
 
+  // Configurações é remodelada (F3.8): abre na barra do topo, sem a lateral.
   await page.getByTitle('Configurações').click();
-  await expect(page.getByRole('heading', { name: 'Estrutura e governança' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Configurações', exact: true, level: 1 })).toBeVisible();
+  await expect(page.locator('aside')).toHaveCount(0);
 
-  // Terceiros já é remodelada (F3.1): abre na barra do topo, sem a lateral.
-  await page.getByTitle('Terceiros', { exact: true }).click();
+  // Terceiros também (F3.1): daqui, pelo menu do topo.
+  await irPara(page, 'Terceiros');
   await expect(page.getByRole('heading', { name: 'Terceiros', exact: true })).toBeVisible();
   await expect(menuDoTopo(page).getByRole('button', { name: 'Terceiros' })).toHaveAttribute('aria-current', 'page');
   await expect(page.locator('aside')).toHaveCount(0);

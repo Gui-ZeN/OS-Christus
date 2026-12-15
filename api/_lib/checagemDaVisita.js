@@ -1,4 +1,5 @@
 import { DEFAULT_TOLERANCE_MINUTES, prazoDaResposta } from './commitments.js';
+import { buildAllowedScope, canUserAccessTicket, resolveTicketSiteIds } from './ticketAccess.js';
 
 /**
  * O LAÇO QUE FECHA A CONFIRMAÇÃO.
@@ -83,7 +84,7 @@ export function precisaDeAlertaDeFalta(commitment) {
  * Devolve também `semDono`, para que sede sem responsável apareça num resumo
  * administrativo em vez de virar e-mail para todo Admin.
  */
-export function donoDoAlertaDeFalta(users, { siteId, regiao, responsavelDireto = null, plantao = null }) {
+export function donoDoAlertaDeFalta(users, { siteId, regiao, responsavelDireto = null, plantao = null, territorio = null }) {
   const ativos = (users || []).filter(
     u => String(u?.status || 'Ativo') === 'Ativo' && String(u?.email || '').trim()
   );
@@ -93,17 +94,26 @@ export function donoDoAlertaDeFalta(users, { siteId, regiao, responsavelDireto =
   if (direto) return { dono: direto, origem: 'responsavel-da-os', semDono: false };
 
   const gestoras = ativos.filter(u => String(u?.role || '') === 'Gestor');
-  const sede = String(siteId || '').trim();
-  const reg = String(regiao || '').trim();
 
-  const porSede = gestoras.find(
-    u => sede && (Array.isArray(u.siteIds) ? u.siteIds.map(String) : []).includes(sede)
-  );
+  /**
+   * ⚠️ PELA REGRA ÚNICA DO TERRITÓRIO (F3.8, A7). Antes a sede e a região eram comparadas
+   * cruas com `siteIds`/`regionIds`: a gestora que tem a região só por UMA sede marcada
+   * (região parcial) virava dona da falta de outra sede da região — uma sede que ela nem
+   * vê. Agora "da sede" é a sede marcada no cadastro (resolvida no catálogo) e "da região"
+   * é quem vê a sede pela região INTEIRA (`canUserAccessTicket`). Sem catálogo, ninguém
+   * casa e a falta segue para o plantão (fail-closed).
+   */
+  const { regions = [], sites = [] } = territorio || {};
+  const local = { siteId: String(siteId || '').trim() || null, regionId: String(regiao || '').trim() || null };
+  const sedesDoLocal = resolveTicketSiteIds(local, sites);
+
+  const porSede = gestoras.find(u => {
+    const marcadas = buildAllowedScope(u, regions, sites).explicitSiteIds;
+    return sedesDoLocal.some(id => marcadas.includes(id));
+  });
   if (porSede) return { dono: porSede, origem: 'escopo-de-sede', semDono: false };
 
-  const porRegiao = gestoras.find(
-    u => reg && (Array.isArray(u.regionIds) ? u.regionIds.map(String) : []).includes(reg)
-  );
+  const porRegiao = gestoras.find(u => canUserAccessTicket(u, local, regions, sites));
   if (porRegiao) return { dono: porRegiao, origem: 'escopo-de-regiao', semDono: false };
 
   // Último recurso: falta órfã é pior que falta no lugar errado, mas isto é
@@ -122,16 +132,20 @@ export function donoDoAlertaDeFalta(users, { siteId, regiao, responsavelDireto =
  * da gestora que toca uma operação inteira — ficava de fora dos resumos. Foi
  * exatamente o que um teste pegou: a gestora não recebia o "sem confirmação".
  *
- * Para decidir sobre uma OS, continua valendo `canUserAccessTicket`; esta função é
- * o recorte mais grosso, para quando só existe a sede.
+ * ⚠️ PELA REGRA ÚNICA DO TERRITÓRIO (F3.8, A7): a visita vira uma "OS" com a sede e a
+ * região dela, e quem decide é `canUserAccessTicket`. Antes a comparação era crua com
+ * `siteIds`/`regionIds`, e a gestora com a região só por uma sede marcada recebia o resumo
+ * das outras sedes da região, que ela não vê. Sem catálogo, ninguém casa (fail-closed).
  */
-export function cobreASede(user, { siteId, regiao }) {
-  const sede = String(siteId || '').trim();
-  const reg = String(regiao || '').trim();
-  const sedes = Array.isArray(user?.siteIds) ? user.siteIds.map(v => String(v || '').trim()).filter(Boolean) : [];
-  const regioes = Array.isArray(user?.regionIds) ? user.regionIds.map(v => String(v || '').trim()).filter(Boolean) : [];
-
-  // Admin sem escopo nenhum responde por tudo — é o que o resto do sistema já faz.
-  if (String(user?.role || '') === 'Admin' && sedes.length === 0 && regioes.length === 0) return true;
-  return (sede !== '' && sedes.includes(sede)) || (reg !== '' && regioes.includes(reg));
+export function cobreASede(user, { siteId, regiao }, territorio = null) {
+  const { regions = [], sites = [] } = territorio || {};
+  const local = { siteId: String(siteId || '').trim() || null, regionId: String(regiao || '').trim() || null };
+  if (String(user?.role || '') === 'Admin') {
+    const temEscopo = [user.siteIds, user.regionIds].some(lista => Array.isArray(lista) && lista.some(v => String(v || '').trim()));
+    // Admin sem escopo nenhum responde por tudo — é o que o resto do sistema já faz. Com
+    // escopo, recebe o do escopo, como antes (lido pela mesma regra de um Gestor).
+    if (!temEscopo) return true;
+    return canUserAccessTicket({ ...user, role: 'Gestor' }, local, regions, sites);
+  }
+  return canUserAccessTicket(user, local, regions, sites);
 }

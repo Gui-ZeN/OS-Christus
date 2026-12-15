@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { AlertaCirculoIcon, CarregandoIcon } from '../../components/icons/src';
-import { Dialogo } from '../../components/sv/Dialogo';
-import { acao, acaoPerigoCheia } from '../../components/sv/denso';
+import { AlertaCirculoIcon, CarregandoIcon } from '../icons/src';
+import { Dialogo } from './Dialogo';
+import { acao, acaoPerigoCheia } from './denso';
 
 /**
- * CONFIRMAÇÃO DO CATÁLOGO (F3.7): desativar macroserviço e excluir. O foco começa no
+ * CONFIRMAÇÃO DO CATÁLOGO (F3.7): desativar macroserviço e excluir. Subiu de
+ * `views/catalogo` na F3.8, quando Configurações passou a excluir sede, região e
+ * usuário pelo mesmo modal (uma view não importa da outra). O foco começa no
  * Cancelar — Enter num modal que tira coisa não pode tirar nada.
  *
  * Recusa do servidor (o 409 de "já tem OS classificadas") fica no próprio modal, com a

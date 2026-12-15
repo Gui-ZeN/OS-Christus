@@ -7,7 +7,7 @@ import type { Page } from '@playwright/test';
  * ícones. Cada uma oferece um caminho diferente para a mesma tela:
  *   · lateral: o ícone, achado pelo `title`;
  *   · topo: o item do menu "Telas", pelo texto;
- *   · topo, tela antiga sem lugar no menu (Caixa, Gestão de OS, Hoje, Auditoria): o menu
+ *   · topo, tela antiga sem lugar no menu (Caixa, Gestão de OS, Hoje): o menu
  *     da conta, seção "Telas antigas".
  * O auxiliar usa o caminho que a tela atual tem, como a pessoa faria.
  */

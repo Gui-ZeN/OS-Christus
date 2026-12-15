@@ -1306,16 +1306,14 @@ async function notifyScopedManagersNewInboundTicket(db, ticket, message) {
   );
 
   const users = await getCachedUsers(db);
+  // ⚠️ PELA REGRA ÚNICA DO TERRITÓRIO (F3.8, A7). Antes, sede e região da OS eram
+  // comparadas cruas com `siteIds`/`regionIds`: o Gestor com a região só por UMA sede
+  // marcada era avisado da OS nova de outra sede da região — uma OS que ele não abre.
+  const territory = await readTerritoryCatalog(db);
   const gestores = users
     .filter(user => isGestorRole(user.role))
     .filter(user => isActiveUser(user))
-    .filter(user => {
-      const userSiteIds = Array.isArray(user.siteIds) ? user.siteIds.map(value => String(value || '').trim()).filter(Boolean) : [];
-      const userRegionIds = Array.isArray(user.regionIds) ? user.regionIds.map(value => String(value || '').trim()).filter(Boolean) : [];
-      const matchesSite = siteId && userSiteIds.includes(siteId);
-      const matchesRegion = regionId && userRegionIds.includes(regionId);
-      return Boolean(matchesSite || matchesRegion);
-    })
+    .filter(user => canUserAccessTicket(user, ticket, territory.regions, territory.sites))
     .filter(user => {
       const email = firstEmail(user.email);
       if (!email) return false;
@@ -3892,6 +3890,7 @@ async function handleChecagemDasVisitas(req, res) {
         regiao,
         responsavelDireto: visita.responsavelEmail || null,
         plantao,
+        territorio,
       });
 
       /**
@@ -4202,7 +4201,7 @@ async function handleResumoDaOperacao(req, res) {
 
         const siteId = String(c.siteId || c.sede || '');
         const regiao = territorio.sites?.find?.(s => String(s?.id || '') === siteId)?.regionId || null;
-        return cobreASede(pessoa, { siteId, regiao });
+        return cobreASede(pessoa, { siteId, regiao }, territorio);
       });
       const minhasOs = tickets.filter(t => canUserAccessTicket(pessoa, t, territorio.regions, territorio.sites));
 

@@ -170,6 +170,17 @@ test('varredura WCAG em todas as telas do Admin', async ({ page }) => {
     achados.push(...(await varrer(page, tela)));
   }
 
+  // CONFIGURAÇÕES TEM ABAS (F3.8), e os menus só levam à primeira: varre as outras também.
+  await irPara(page, 'Configurações');
+  const secoes = page.getByRole('navigation', { name: 'Seções de Configurações' });
+  const abas = (await secoes.getByRole('button').allInnerTexts()).slice(1);
+  expect(abas.length, 'o Admin precisa ter abas além da primeira em Configurações').toBeGreaterThan(3);
+  for (const aba of abas) {
+    await secoes.getByRole('button', { name: aba, exact: true }).click();
+    await page.waitForLoadState('networkidle').catch(() => {});
+    achados.push(...(await varrer(page, `Configurações › ${aba}`)));
+  }
+
   // O menu da conta da barra do topo só existe aberto: varre também assim.
   await irPara(page, 'Gestão');
   await page.waitForLoadState('networkidle').catch(() => {});

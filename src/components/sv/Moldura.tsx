@@ -56,8 +56,9 @@ export interface MolduraProps {
   telas: TelaDaMoldura[];
   /**
    * ⚠️ TRANSITÓRIO, SAI NA F3.12 (a virada): as telas antigas que ainda não têm lugar no
-   * topo (Caixa, Gestão de OS, Hoje, Auditoria) precisam continuar alcançáveis a partir de
-   * uma tela remodelada até a virada (ADR-037, "cuidado de momento"). Moram no menu da
+   * topo (Caixa, Gestão de OS, Hoje) precisam continuar alcançáveis a partir de
+   * uma tela remodelada até a virada (ADR-037, "cuidado de momento"). A Auditoria saiu daqui
+   * na F3.8: virou aba de Configurações. Moram no menu da
    * conta para não disputar o topo com as telas que ficam.
    */
   telasAntigas: TelaDaMoldura[];

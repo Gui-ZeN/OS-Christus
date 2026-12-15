@@ -119,16 +119,26 @@ describe('o alerta de falta tem UM dono, não uma lista', () => {
   const admin = { email: 'admin@px.example', status: 'Ativo', role: 'Admin', siteIds: [], regionIds: [] };
   const plantonista = { email: 'plantao@px.example', status: 'Ativo', role: 'Gestor', siteIds: [], regionIds: [] };
   const todos = [larissa, thais, pablo, admin, plantonista];
+  // O catálogo entra desde a F3.8 (A7): "da sede" e "da região" saem da regra única do
+  // território, que resolve as marcas no catálogo — sem ele, ninguém casa (fail-closed).
+  const territorio = {
+    regions: [{ id: 'r-for', code: 'FOR', name: 'Fortaleza' }, { id: 'r-nenhuma', code: 'NEN', name: 'Sem dono' }],
+    sites: [
+      { id: 'SUL3', code: 'SUL3', name: 'Sul 3', regionId: 'r-for' },
+      { id: 'PQL1', code: 'PQL1', name: 'Parquelândia 1', regionId: 'r-for' },
+      { id: 'ORFA', code: 'ORFA', name: 'Órfã', regionId: 'r-nenhuma' },
+    ],
+  };
 
   it('a sede ganha da região — quem está mais perto responde', () => {
-    const r = donoDoAlertaDeFalta(todos, { siteId: 'SUL3', regiao: 'r-for' });
+    const r = donoDoAlertaDeFalta(todos, { siteId: 'SUL3', regiao: 'r-for', territorio });
     expect(r.dono?.email).toBe('thais@px.example');
     expect(r.origem).toBe('escopo-de-sede');
     expect(r.semDono).toBe(false);
   });
 
   it('sem gestora de sede, cai para a região', () => {
-    const r = donoDoAlertaDeFalta(todos, { siteId: 'PQL1', regiao: 'r-for' });
+    const r = donoDoAlertaDeFalta(todos, { siteId: 'PQL1', regiao: 'r-for', territorio });
     expect(r.dono?.email).toBe('larissa@px.example');
     expect(r.origem).toBe('escopo-de-regiao');
   });
@@ -138,13 +148,14 @@ describe('o alerta de falta tem UM dono, não uma lista', () => {
       siteId: 'SUL3',
       regiao: 'r-for',
       responsavelDireto: 'larissa@px.example',
+      territorio,
     });
     expect(r.dono?.email).toBe('larissa@px.example');
     expect(r.origem).toBe('responsavel-da-os');
   });
 
   it('ADMIN NÃO É MAIS FALLBACK — sede órfã não vira e-mail para todo Admin', () => {
-    const r = donoDoAlertaDeFalta([admin, pablo], { siteId: 'ORFA', regiao: 'r-nenhuma' });
+    const r = donoDoAlertaDeFalta([admin, pablo], { siteId: 'ORFA', regiao: 'r-nenhuma', territorio });
     expect(r.dono).toBeNull();
     expect(r.semDono).toBe(true);
   });
@@ -156,6 +167,7 @@ describe('o alerta de falta tem UM dono, não uma lista', () => {
       siteId: 'ORFA',
       regiao: 'r-nenhuma',
       plantao: 'plantao@px.example',
+      territorio,
     });
     expect(r.dono?.email).toBe('plantao@px.example');
     expect(r.origem).toBe('plantao');
@@ -163,13 +175,32 @@ describe('o alerta de falta tem UM dono, não uma lista', () => {
   });
 
   it('o coordenador da sede nunca é o dono — ele acabou de relatar', () => {
-    const r = donoDoAlertaDeFalta([pablo], { siteId: 'SUL3', regiao: 'r-for' });
+    const r = donoDoAlertaDeFalta([pablo], { siteId: 'SUL3', regiao: 'r-for', territorio });
     expect(r.dono).toBeNull();
   });
 
   it('inativo não vira dono', () => {
-    const r = donoDoAlertaDeFalta([{ ...thais, status: 'Inativo' }], { siteId: 'SUL3', regiao: 'r-for' });
+    const r = donoDoAlertaDeFalta([{ ...thais, status: 'Inativo' }], { siteId: 'SUL3', regiao: 'r-for', territorio });
     expect(r.dono).toBeNull();
+  });
+
+  it('B18: quem tem a região só por UMA sede não é dono da falta de outra sede da região', () => {
+    // F3.8, A7. Antes a região era comparada crua com `regionIds`, e a gestora que tem
+    // r-for só pela SUL3 virava dona da falta da PQL1 — uma sede que ela nem vê.
+    const parcial = { email: 'parcial@px.example', status: 'Ativo', role: 'Gestor', regionIds: ['r-for'], siteIds: ['SUL3'] };
+    expect(donoDoAlertaDeFalta([parcial], { siteId: 'PQL1', regiao: 'r-for', territorio }).dono).toBeNull();
+    // A da região inteira é.
+    expect(donoDoAlertaDeFalta([parcial, larissa], { siteId: 'PQL1', regiao: 'r-for', territorio }).dono?.email).toBe('larissa@px.example');
+  });
+
+  it('a sede marcada por CÓDIGO também é "da sede" (casada no catálogo, não por texto cru)', () => {
+    const porCodigo = { ...thais, siteIds: ['sul3'] };
+    expect(donoDoAlertaDeFalta([larissa, porCodigo], { siteId: 'SUL3', regiao: 'r-for', territorio }).dono?.email).toBe('thais@px.example');
+  });
+
+  it('sem catálogo, ninguém casa: vai ao plantão (fail-closed)', () => {
+    const r = donoDoAlertaDeFalta(todos, { siteId: 'SUL3', regiao: 'r-for', plantao: 'plantao@px.example' });
+    expect(r.origem).toBe('plantao');
   });
 });
 
@@ -180,22 +211,51 @@ describe('o escopo grosso, para quando só existe a sede', () => {
   // o resumo dela.
   const porRegiao = { email: 'larissa@px.example', status: 'Ativo', role: 'Gestor', regionIds: ['r-for'], siteIds: [] };
   const porSede = { email: 'thais@px.example', status: 'Ativo', role: 'Gestor', regionIds: [], siteIds: ['SUL3'] };
+  // Desde a F3.8 (A7) a decisão é a da regra única do território, com o catálogo.
+  const territorio = {
+    regions: [{ id: 'r-for', code: 'FOR', name: 'Fortaleza' }, { id: 'r-sobral', code: 'SOB', name: 'Sobral' }],
+    sites: [
+      { id: 'SUL3', code: 'SUL3', name: 'Sul 3', regionId: 'r-for' },
+      { id: 'BEN', code: 'BEN', name: 'Benfica', regionId: 'r-for' },
+      { id: 'PQL1', code: 'PQL1', name: 'Parquelândia 1', regionId: 'r-sobral' },
+    ],
+  };
 
   it('escopo por região alcança a sede da região', () => {
-    expect(cobreASede(porRegiao, { siteId: 'SUL3', regiao: 'r-for' })).toBe(true);
+    expect(cobreASede(porRegiao, { siteId: 'SUL3', regiao: 'r-for' }, territorio)).toBe(true);
   });
 
   it('escopo por sede alcança a própria sede', () => {
-    expect(cobreASede(porSede, { siteId: 'SUL3', regiao: 'r-for' })).toBe(true);
+    expect(cobreASede(porSede, { siteId: 'SUL3', regiao: 'r-for' }, territorio)).toBe(true);
   });
 
   it('não alcança sede de outra região', () => {
-    expect(cobreASede(porRegiao, { siteId: 'PQL1', regiao: 'r-sobral' })).toBe(false);
-    expect(cobreASede(porSede, { siteId: 'PQL1', regiao: 'r-for' })).toBe(false);
+    expect(cobreASede(porRegiao, { siteId: 'PQL1', regiao: 'r-sobral' }, territorio)).toBe(false);
+    expect(cobreASede(porSede, { siteId: 'PQL1', regiao: 'r-for' }, territorio)).toBe(false);
   });
 
-  it('sem região resolvida, ainda decide pela sede', () => {
-    expect(cobreASede(porSede, { siteId: 'SUL3', regiao: null })).toBe(true);
-    expect(cobreASede(porRegiao, { siteId: 'SUL3', regiao: null })).toBe(false);
+  it('sem a região junto, ela sai do catálogo pela sede', () => {
+    // Antes da F3.8, sem `regiao` o escopo por região não decidia (false); agora a região
+    // da sede vem do catálogo, como em toda decisão de OS.
+    expect(cobreASede(porSede, { siteId: 'SUL3', regiao: null }, territorio)).toBe(true);
+    expect(cobreASede(porRegiao, { siteId: 'SUL3', regiao: null }, territorio)).toBe(true);
+  });
+
+  it('B18: região só por UMA sede não alcança a outra sede da região', () => {
+    const parcial = { ...porSede, regionIds: ['r-for'] };
+    expect(cobreASede(parcial, { siteId: 'BEN', regiao: 'r-for' }, territorio)).toBe(false);
+    expect(cobreASede(parcial, { siteId: 'SUL3', regiao: 'r-for' }, territorio)).toBe(true);
+  });
+
+  it('sede fora do catálogo não é de ninguém, nem com o texto igual ao marcado', () => {
+    expect(cobreASede(porSede, { siteId: 'SUL9', regiao: null }, territorio)).toBe(false);
+    expect(cobreASede({ ...porSede, siteIds: ['SUL9'] }, { siteId: 'SUL9', regiao: null }, territorio)).toBe(false);
+  });
+
+  it('Admin sem escopo cobre tudo; com escopo, o do escopo', () => {
+    const admin = { role: 'Admin', siteIds: [], regionIds: [] };
+    expect(cobreASede(admin, { siteId: 'PQL1', regiao: 'r-sobral' }, territorio)).toBe(true);
+    expect(cobreASede({ ...admin, siteIds: ['SUL3'] }, { siteId: 'PQL1', regiao: 'r-sobral' }, territorio)).toBe(false);
+    expect(cobreASede({ ...admin, siteIds: ['SUL3'] }, { siteId: 'SUL3', regiao: 'r-for' }, territorio)).toBe(true);
   });
 });

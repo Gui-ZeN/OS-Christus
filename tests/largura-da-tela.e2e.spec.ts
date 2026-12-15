@@ -222,6 +222,28 @@ test('nada fica inalcançável fora da borda, em nenhuma largura', async ({ page
     medidas.push(linha);
   }
 
+  // CONFIGURAÇÕES TEM ABAS (F3.8), e os menus só levam à primeira: as outras são medidas
+  // aqui, cada uma como se fosse uma tela ("Configurações › Território"…).
+  await irPara(page, 'Configurações');
+  const secoes = page.getByRole('navigation', { name: 'Seções de Configurações' });
+  const abas = (await secoes.getByRole('button').allInnerTexts()).slice(1);
+  expect(abas.length, 'o Admin precisa ter abas além da primeira em Configurações').toBeGreaterThan(3);
+  for (const aba of abas) {
+    const linha: Record<string, string> = { tela: `Configurações › ${aba}` };
+    for (const { nome, largura, altura } of LARGURAS) {
+      await page.setViewportSize({ width: largura, height: altura });
+      await irPara(page, 'Configurações');
+      await secoes.getByRole('button', { name: aba, exact: true }).click();
+      await page.waitForLoadState('networkidle').catch(() => {});
+      await aguardarTelaMontada(page);
+      await aguardarAnimacoes(page);
+      const { sobra, culpado } = await medirEstouro(page);
+      linha[nome] = sobra > 0 ? `+${sobra}px` : 'ok';
+      if (sobra > 0) estouros.push({ tela: linha.tela, largura: nome, sobra, culpado });
+    }
+    medidas.push(linha);
+  }
+
   // A barra do topo com o menu da conta aberto: o painel pende do canto direito.
   const comMenu: Record<string, string> = { tela: 'Gestão › menu da conta' };
   for (const { nome, largura, altura } of LARGURAS) {
