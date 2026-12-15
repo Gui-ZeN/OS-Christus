@@ -3,6 +3,30 @@
 Registro consolidado das mudanças. O histórico granular (com o "porquê") está
 nas mensagens de commit; este arquivo agrupa por tema para leitura rápida.
 
+## 2026-12-15 (F3.7: Catálogo técnico como tela própria; protótipos do Financeiro e dos Indicadores)
+
+- **Tela Catálogo** (`src/views/catalogo/`) na barra do topo, entre Terceiros e Configurações,
+  para Admin e Gestor (mesmas flags da aba antiga; o servidor `api/catalog.js` não mudou).
+  Serviços agrupados por macroserviço, filtro múltiplo por macroserviço, busca no topo com
+  "parecidos" antes de criar; criar/editar em modal (com Excluir; 409 oferece "Desativar em vez
+  disso"); desativar serviço na hora com Desfazer (8 s), macroserviço com confirmação;
+  reativar serviço de macro desativado reativa o macro (o aviso diz se só o macro voltou).
+  Materiais escondidos, mas preservados ao editar/desativar (`code`, `suggestedMaterialIds`,
+  `active` voltam inteiros). Ação durante outra gravação não some calada ("Espere…").
+- Aviso do protótipo corrigido: renomear um macroserviço NÃO muda as OS já classificadas
+  (elas guardam o nome de quando foram classificadas).
+- A aba "Catálogo técnico" de Configurações continua até a F3.8. Achado para lá: editar nela um
+  item desativado o reativa sem aviso (não manda `active`).
+- `auditor`: APROVADO COM RESSALVAS (duas rodadas; restam duas lacunas pequenas de teste).
+  Verificado: tsc, build, vitest 2183, E2E completo 185 + 1 flaky de carga; depois das
+  correções, `catalogo` 5/5.
+- **Protótipos aprovados pelo dono:** `.impeccable/prototipo/financeiro.html` e
+  `indicadores.html` (F3.9/F3.10), com as decisões e os facilitadores do devlog de 15/12.
+  **Regra do dono: todo filtro é de múltipla escolha.**
+- **Medição** `scripts/infra/medir-legado-fin-ind.mjs` (só leitura), rodada em produção:
+  `finance.payment` na fila 0, "Aguardando pagamento" 0, garantia 0, "Aguardando aprovação da
+  manutenção" 1 — sai o `ticketId` do Financeiro e saem pagamento e garantia dos Indicadores.
+
 ## 2026-12-14 (F3.6: a Triagem — fila de e-mails soltos como tela própria)
 
 - **Tela Triagem** (`src/views/triagem/`) na barra do topo, para Admin e Gestor, com o número

@@ -19,8 +19,9 @@ const barraLateral = (page: Page) => page.locator('aside:has(nav button[title="H
 const menuDaConta = (page: Page) => page.getByRole('group', { name: 'Conta' });
 
 // A Triagem (F3.6) entra entre Indicadores e Terceiros. O número dela é desenhado pelo CSS
-// (`::after`), fora do texto do botão: a lista continua comparando só os nomes.
-const TELAS_DA_EQUIPE = ['Gestão', 'Financeiro', 'Indicadores', 'Triagem', 'Terceiros', 'Configurações'];
+// (`::after`), fora do texto do botão: a lista continua comparando só os nomes. O
+// Catálogo (F3.7) entra entre Terceiros e Configurações.
+const TELAS_DA_EQUIPE = ['Gestão', 'Financeiro', 'Indicadores', 'Triagem', 'Terceiros', 'Catálogo', 'Configurações'];
 
 async function abrirGestao(page: Page, email: string) {
   await loginWithPassword(page, email, password);
