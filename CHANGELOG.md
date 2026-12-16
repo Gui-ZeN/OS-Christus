@@ -3,6 +3,29 @@
 Registro consolidado das mudanças. O histórico granular (com o "porquê") está
 nas mensagens de commit; este arquivo agrupa por tema para leitura rápida.
 
+## 2026-12-16 (F3.11: Minhas solicitações, a tela do solicitante)
+
+- **Minhas solicitações na barra do topo** (`src/views/solicitante/` no lugar do ramo
+  `isRequester` do `HomeView`), pelo protótipo aprovado e com o `operacao` antes. Menu do
+  Usuario: Minhas solicitações · Indicadores; Sair no menu do nome.
+- Três defeitos de hoje, sem campo novo: a etapa aparece com o **nome público** (o mesmo do
+  acompanhamento; `getPublicStatusLabel` foi para `src/utils/etapaPublica.ts`), não o status
+  interno; **"há N dias" pela entrada na etapa** (a coluna "Atualizado" mostrava a data de
+  abertura); o **formulário logado** vem com nome e e-mail do cadastro (e-mail fixo, para a OS
+  não virar "só leitura" para quem a abriu) e "Voltar" volta à lista, com confirmação de
+  descarte e sem duplo envio. O formulário anônimo não mudou.
+- **"Precisa de você"** no topo, só com as OS dele: Validar a entrega e Avaliar (só até 30 dias
+  do encerramento — depois o link vence no servidor, e a OS passa a abrir pela leitura).
+  Paradas há mais tempo primeiro; filtros múltiplos (Quem abriu, Etapa, Sede se houver mais de
+  uma); busca por nº/assunto/local; "em espera até dd/mm" nas suspensas (sem o motivo).
+- Regra A5 intacta (chave `?tracking=` só na OS dele; colega em `?acompanhar=`, só leitura),
+  provada pelo JSON recebido. Helper de login dos E2E aceita o menu da conta da moldura.
+- `docs/onde-esta-cada-coisa.md`: mapa Antes → Agora por papel, para a virada.
+- `auditor`: REPROVADO (Avaliar com link vencido) → corrigido pela opção (a) do dono →
+  APROVADO COM RESSALVAS (ressalvas fechadas: paridade da regra de 30 dias com o servidor e o
+  texto da faixa "só leitura"). Sem `seguranca` (nada em `api/**`). Verificado: tsc, vitest
+  2368, E2E completo 236 + 1 falha de login lento que passou rodando sozinha (10/10).
+
 ## 2026-12-16 (F3.9 e F3.10: Financeiro e Indicadores remodelados)
 
 - **Financeiro na barra do topo** (`src/views/financeiro/FinanceiroView.tsx` no lugar do

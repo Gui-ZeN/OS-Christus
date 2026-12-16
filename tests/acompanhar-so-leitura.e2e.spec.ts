@@ -6,10 +6,11 @@ import { loginWithPassword } from './e2e/login';
 /**
  * O USUARIO AGE SÓ NAS OS QUE ELE ABRIU (A5, 04/12/2026).
  *
- * O Início do solicitante lista as OS da sede. Antes, o botão "Timeline" abria
- * `/?tracking=<chave>` em TODAS — e a chave é o que deixa validar a entrega, mandar
- * mensagem como solicitante e avaliar. Agora a chave só vem na OS dele (`minha`), e a
- * do colega abre `/?acompanhar=<ID>`: leitura com login, sem os botões de agir.
+ * "Minhas solicitações" (F3.11; antes, o Início do solicitante) lista as OS da sede.
+ * Antes da A5, o botão "Timeline" abria `/?tracking=<chave>` em TODAS — e a chave é o
+ * que deixa validar a entrega, mandar mensagem como solicitante e avaliar. Agora a chave
+ * só vem na OS dele (`minha`), e a do colega abre `/?acompanhar=<ID>`: leitura com
+ * login, sem os botões de agir.
  *
  * Roda contra o servidor de verdade (emulador + adaptador da API): a prova de que a
  * chave não chega é o JSON que a página recebeu, não o que a tela esconde.
@@ -104,14 +105,14 @@ function gravarRespostas(context: BrowserContext) {
   return respostas;
 }
 
-async function abrirPeloInicio(page: Page, osId: string, rotulo: RegExp, aba?: string, emCartao = false) {
-  if (aba) await page.getByRole('button', { name: new RegExp(`^${aba}`) }).click();
-  // Até `md` a lista é de cartões; o cartão é o `rounded-xl` mais interno com o ID
-  // (o painel em volta também é `rounded-xl`, e vem antes no documento).
-  const linha = emCartao
-    ? page.locator('div.rounded-xl').filter({ has: page.getByText(osId, { exact: true }) }).last()
-    : page.locator('table').getByRole('row').filter({ hasText: osId });
-  const botao = linha.getByRole('button', { name: rotulo });
+/**
+ * Abre a OS pelo botão da linha dela em "Minhas solicitações". A linha é a mesma na tabela
+ * (1366) e no cartão (390): abaixo de `md` o `tr` vira cartão. O nome do botão começa
+ * pelo que ele faz ("Validar a entrega", "Abrir", "Ver (só leitura)") e segue com a OS.
+ */
+async function abrirPeloInicio(page: Page, osId: string, rotulo: string) {
+  const linha = page.locator(`tr[data-os="${osId}"]`);
+  const botao = linha.getByRole('button', { name: new RegExp(`^${rotulo.replace(/[()]/g, '\\$&')}: ${osId},`) });
   await expect(botao).toBeVisible();
   const [aba2] = await Promise.all([page.context().waitForEvent('page'), botao.click()]);
   await aba2.waitForLoadState();
@@ -122,7 +123,7 @@ async function abrirPeloInicio(page: Page, osId: string, rotulo: RegExp, aba?: s
 
 test.describe('Usuario: agir só nas OS que ele abriu', () => {
   test.describe.configure({ mode: 'serial' });
-  // O alvo real: notebook 14". A tabela do Início só aparece de `md` para cima.
+  // O alvo real: notebook 14". A tabela só aparece de `md` para cima.
   test.use({ viewport: { width: 1366, height: 768 } });
 
   test.beforeAll(async () => {
@@ -137,7 +138,7 @@ test.describe('Usuario: agir só nas OS que ele abriu', () => {
 
   test('a OS que ele abriu: link com a chave e os botões de agir', async ({ page }) => {
     await loginWithPassword(page, usuarioEmail, password);
-    const aba = await abrirPeloInicio(page, OS_MINHA, /^Ver timeline$/);
+    const aba = await abrirPeloInicio(page, OS_MINHA, 'Validar a entrega');
 
     expect(new URL(aba.url()).searchParams.get('tracking')).toBe(CHAVE_MINHA);
     await expect(aba.getByRole('button', { name: 'Confirmar entrega da obra' })).toBeVisible();
@@ -148,7 +149,7 @@ test.describe('Usuario: agir só nas OS que ele abriu', () => {
   test('a OS do colega: só leitura, e a chave não chega a lugar nenhum', async ({ page }) => {
     const respostas = gravarRespostas(page.context());
     await loginWithPassword(page, usuarioEmail, password);
-    const aba = await abrirPeloInicio(page, OS_DO_COLEGA, /^Ver \(só leitura\)$/);
+    const aba = await abrirPeloInicio(page, OS_DO_COLEGA, 'Ver (só leitura)');
 
     const url = new URL(aba.url());
     expect(url.searchParams.get('acompanhar')).toBe(OS_DO_COLEGA);
@@ -156,7 +157,7 @@ test.describe('Usuario: agir só nas OS que ele abriu', () => {
 
     // A linha do tempo (mensagem pública e etapa) aparece; agir, não.
     await expect(aba.getByText(MENSAGEM_DO_COLEGA)).toBeVisible();
-    await expect(aba.getByText(/^Só leitura: apenas quem abriu a OS/)).toBeVisible();
+    await expect(aba.getByText(/^Só leitura: validar a entrega, responder e avaliar ficam com quem abriu a OS/)).toBeVisible();
     await expect(aba.getByRole('button', { name: 'Confirmar entrega da obra' })).toHaveCount(0);
     await expect(aba.getByRole('textbox', { name: 'Mensagem para a equipe' })).toHaveCount(0);
     await expect(aba.getByRole('button', { name: 'Enviar mensagem' })).toHaveCount(0);
@@ -181,28 +182,29 @@ test.describe('Usuario: agir só nas OS que ele abriu', () => {
   });
 
   test.describe('em 390 px (lista em cartões)', () => {
-    // O celular é o outro caminho até os mesmos botões: os cartões têm o próprio
-    // "Timeline", e foi por eles que o 1366 não passava (ressalva R2 do auditor).
+    // O celular é o outro caminho até os mesmos botões: os cartões têm os próprios, e
+    // foi por eles que o 1366 não passava (ressalva R2 do auditor).
     test.use({ viewport: { width: 390, height: 844 } });
 
     test('a OS dele abre com a chave; a do colega, só leitura e sem a chave', async ({ page }) => {
       const respostas = gravarRespostas(page.context());
       await loginWithPassword(page, usuarioEmail, password);
-      // A tabela não está na tela: o que se clica é o cartão.
-      await expect(page.locator('table').first()).toBeHidden();
+      // O cabeçalho da tabela não está na tela: o que se clica é o cartão.
+      await expect(page.locator('tr[data-os]').first()).toBeVisible({ timeout: 20000 });
+      await expect(page.locator('thead').first()).toBeHidden();
 
-      const minha = await abrirPeloInicio(page, OS_MINHA, /^Timeline$/, undefined, true);
+      const minha = await abrirPeloInicio(page, OS_MINHA, 'Validar a entrega');
       expect(new URL(minha.url()).searchParams.get('tracking')).toBe(CHAVE_MINHA);
       await expect(minha.getByRole('button', { name: 'Confirmar entrega da obra' })).toBeVisible();
       await expect(minha.getByRole('textbox', { name: 'Mensagem para a equipe' })).toBeVisible();
       await minha.close();
 
-      const doColega = await abrirPeloInicio(page, OS_DO_COLEGA, /^Ver \(só leitura\)$/, undefined, true);
+      const doColega = await abrirPeloInicio(page, OS_DO_COLEGA, 'Ver (só leitura)');
       const url = new URL(doColega.url());
       expect(url.searchParams.get('acompanhar')).toBe(OS_DO_COLEGA);
       expect(url.search).not.toContain('trk_');
       await expect(doColega.getByText(MENSAGEM_DO_COLEGA)).toBeVisible();
-      await expect(doColega.getByText(/^Só leitura: apenas quem abriu a OS/)).toBeVisible();
+      await expect(doColega.getByText(/^Só leitura: validar a entrega, responder e avaliar ficam com quem abriu a OS/)).toBeVisible();
       await expect(doColega.getByRole('button', { name: 'Confirmar entrega da obra' })).toHaveCount(0);
       await expect(doColega.getByRole('textbox', { name: 'Mensagem para a equipe' })).toHaveCount(0);
       await expect(doColega.getByRole('button', { name: 'Enviar mensagem' })).toHaveCount(0);
@@ -229,7 +231,8 @@ test.describe('Usuario: agir só nas OS que ele abriu', () => {
   test('a OS encerrada do colega: sem avaliar, e o link de avaliação não chega', async ({ page }) => {
     const respostas = gravarRespostas(page.context());
     await loginWithPassword(page, usuarioEmail, password);
-    const aba = await abrirPeloInicio(page, OS_DO_COLEGA_ENCERRADA, /^Ver \(só leitura\)$/, 'Histórico');
+    // Sem abas desde a F3.11: a encerrada está na mesma lista, no grupo "Encerradas".
+    const aba = await abrirPeloInicio(page, OS_DO_COLEGA_ENCERRADA, 'Ver (só leitura)');
 
     await expect(aba.getByText(/^Só leitura:/)).toBeVisible();
     await expect(aba.getByRole('link', { name: 'Avaliar o serviço' })).toHaveCount(0);
@@ -263,7 +266,7 @@ test.describe('Usuario: agir só nas OS que ele abriu', () => {
     await page.getByLabel('E-mail institucional').fill(usuarioEmail);
     await page.getByLabel('Senha').fill(password);
     await page.getByRole('button', { name: /acessar o sistema/i }).click();
-    await expect(page.getByRole('heading', { name: 'Painel de Tickets da Minha Estrutura' })).toBeVisible({ timeout: 20000 });
+    await expect(page.getByRole('heading', { name: 'Minhas solicitações', level: 1 })).toBeVisible({ timeout: 20000 });
 
     // Já logado, aberto direto: "OS não encontrada", sem perguntar ao servidor.
     await page.goto('/?acompanhar=https%3A%2F%2Fexemplo.invalido');

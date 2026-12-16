@@ -38,5 +38,10 @@ export async function loginWithPassword(
   // Timeout maior que o global (5s): este é o primeiro render pós-login e no CI ele
   // paga o cold start (bundle + Auth do emulador). Com 5s o spec de escopo de acesso
   // ficava flaky justamente por ser o primeiro a rodar.
-  await expect(page.getByTitle('Sair', { exact: true })).toBeVisible({ timeout: 20000 });
+  //
+  // ⚠️ DUAS MOLDURAS ATÉ A VIRADA (F3.12): quem cai numa tela remodelada (o Usuario, em
+  // "Minhas solicitações" desde a F3.11) tem o Sair dentro do menu da conta, sem `title`.
+  await expect(
+    page.getByTitle('Sair', { exact: true }).or(page.getByRole('button', { name: /, menu da conta$/ }))
+  ).toBeVisible({ timeout: 20000 });
 }

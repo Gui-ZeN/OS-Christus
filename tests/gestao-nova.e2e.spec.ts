@@ -136,8 +136,8 @@ test.describe('Gestão (nova)', () => {
 
   test('o Usuario deslogado que chega por um link da Gestão não cai nela depois do login', async ({ page }) => {
     await entrarPeloLink(page, '/?redirectView=gestao&os=OS-0007', usuarioEmail);
-    await expect(page.getByTitle('Sair', { exact: true })).toBeVisible({ timeout: 20000 });
-    await expect(page.getByRole('heading', { name: 'Painel de Tickets da Minha Estrutura' })).toBeVisible({ timeout: 20000 });
+    await expect(page.getByRole('button', { name: /, menu da conta$/ })).toBeVisible({ timeout: 20000 });
+    await expect(page.getByRole('heading', { name: 'Minhas solicitações', level: 1 })).toBeVisible({ timeout: 20000 });
     await expect(page.getByRole('heading', { name: 'Gestão', exact: true })).toHaveCount(0);
     await expect(page).not.toHaveURL(/[?&]os=/);
   });
@@ -191,10 +191,11 @@ test.describe('Gestão (nova)', () => {
   test('o Usuario não vê o item no menu e é mandado embora pela URL', async ({ page }) => {
     await loginWithPassword(page, usuarioEmail, password);
     await expect(page.getByTitle('Gestão', { exact: true })).toHaveCount(0);
-    await expect(page.getByRole('navigation', { name: 'Telas' })).toHaveCount(0);
+    // Desde a F3.11 o Usuario está na moldura do topo: o menu existe, sem a Gestão.
+    await expect(page.getByRole('navigation', { name: 'Telas' }).getByRole('button')).toHaveText(['Minhas solicitações', 'Indicadores']);
 
     await page.goto('/?view=gestao&os=OS-0007');
-    await expect(page.getByRole('heading', { name: 'Painel de Tickets da Minha Estrutura' })).toBeVisible({ timeout: 20000 });
+    await expect(page.getByRole('heading', { name: 'Minhas solicitações', level: 1 })).toBeVisible({ timeout: 20000 });
     await expect(page.getByRole('heading', { name: 'Gestão', exact: true })).toHaveCount(0);
     await expect(page).not.toHaveURL(/[?&]os=/);
   });

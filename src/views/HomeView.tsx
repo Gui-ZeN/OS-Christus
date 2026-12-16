@@ -12,10 +12,9 @@ import { TICKET_STATUS } from '../constants/ticketStatus';
 import { ETAPA } from '../../api/_lib/etapas.js';
 import { useApp } from '../context/AppContext';
 import { fetchCatalog, type CatalogRegion, type CatalogSite } from '../services/catalogApi';
-import { formatDateTimeSafe } from '../utils/date';
 import { getTicketRegionLabel, getTicketSiteLabel } from '../utils/ticketTerritory';
 import { bloqueioParaAvancar } from '../utils/statusChangeGuard';
-import type { OsBoardFilter, Ticket } from '../types';
+import type { OsBoardFilter } from '../types';
 
 function buildGreetingName(name: string | null | undefined, email: string) {
   if (name) return name;
@@ -27,31 +26,10 @@ function buildGreetingName(name: string | null | undefined, email: string) {
   );
 }
 
-/**
- * ⚠️ SÓ A OS QUE A PESSOA ABRIU VAI COM A CHAVE (A5, 04/12/2026).
- *
- * O link `?tracking=<chave>` deixa validar a entrega, mandar mensagem como solicitante
- * e avaliar. Antes, o Início abria esse link em TODA OS da sede — e a chave ficava no
- * histórico do navegador de quem clicou na OS do colega. Agora o servidor só manda a
- * chave nas OS em que `minha` é true; nas outras a página abre pela leitura com login
- * (`?acompanhar=<ID>`), só leitura. Sem chave não há o que abrir, mesmo com `minha`.
- */
-const podeAgirNaOs = (ticket: Ticket) => Boolean(ticket.minha && ticket.trackingToken);
-
-function abrirTimeline(ticket: Ticket) {
-  const url = podeAgirNaOs(ticket)
-    ? `/?tracking=${encodeURIComponent(ticket.trackingToken)}`
-    : `/?acompanhar=${encodeURIComponent(ticket.id)}`;
-  window.open(url, '_blank', 'noopener,noreferrer');
-}
-
-const AJUDA_SO_LEITURA = 'Só quem abriu a OS pode validar a entrega, responder ou avaliar.';
-
 export function HomeView() {
   const { navigateTo, setInboxFilter, setOsBoardFilter, tickets, currentUser, currentUserEmail } = useApp();
   const [selectedRegion, setSelectedRegion] = useState('all');
   const [selectedSite, setSelectedSite] = useState('all');
-  const [requesterTab, setRequesterTab] = useState<'open' | 'history'>('open');
   const [regions, setRegions] = useState<CatalogRegion[]>([]);
   const [sites, setSites] = useState<CatalogSite[]>([]);
   const greetingName = buildGreetingName(currentUser?.name, currentUserEmail);
@@ -59,7 +37,6 @@ export function HomeView() {
   const canApprove = currentUser?.role === 'Admin';
   const canOperate = currentUser?.role === 'Admin' || currentUser?.role === 'Gestor';
   const hasOperationalActions = canApprove || canOperate;
-  const isRequester = currentUser?.role === 'Usuario';
 
   const openInboxWithStatus = (statuses: string[]) => {
     setInboxFilter({ status: statuses, priority: [], region: [], site: [], type: [] });
@@ -246,15 +223,6 @@ export function HomeView() {
       .slice(0, 4);
   }, [canApprove, canOperate, hasOperationalActions, navigateTo, openInboxWithStatus, ticketsDosNumeros]);
 
-  const requesterOpenTickets = useMemo(
-    () => (isRequester ? scopedTickets.filter(ticket => isTicketOpen(ticket.status)).sort((a, b) => b.time.getTime() - a.time.getTime()) : []),
-    [isRequester, scopedTickets]
-  );
-
-  const requesterHistoryTickets = useMemo(
-    () => (isRequester ? scopedTickets.filter(ticket => !isTicketOpen(ticket.status)).sort((a, b) => b.time.getTime() - a.time.getTime()) : []),
-    [isRequester, scopedTickets]
-  );
 
   return (
     <div className="flex-1 overflow-y-auto bg-roman-bg p-4 md:p-5 xl:p-6 2xl:p-8">
@@ -262,19 +230,15 @@ export function HomeView() {
         {/* O cabeçalho também perdeu a moldura: ele não se clica, e a borda agora
             significa só isso. O que separa do resto é o espaço e a escala do nome. */}
         <header className="mb-6 px-1">
-          {/* Esta tela virou o PORTAL DO SOLICITANTE quando quem opera passou a entrar
-              direto na agenda. Chamar de "painel operacional" para quem só acompanha
-              as próprias solicitações é prometer uma tela que não é esta. */}
+          {/* O solicitante tem a tela dele desde a F3.11 (`solicitante/MinhasSolicitacoesView`). */}
           <div className="text-[11px] font-serif uppercase tracking-[0.24em] text-roman-text-sub">
-            {isRequester ? 'Minhas solicitações' : 'Painel operacional'}
+            Painel operacional
           </div>
           <h1 className="mt-2 text-[1.65rem] font-serif font-medium text-roman-text-main md:text-[2rem]">Olá, {greetingName}</h1>
           <p className="mt-2 text-sm text-roman-text-sub font-serif italic">
             {isExecutive
               ? 'Visão operacional consolidada por região e sede, com foco em fluxo, decisão e acompanhamento das OS.'
-              : isRequester
-                  ? 'Painel do solicitante com acompanhamento resumido das suas solicitações e do retorno da infraestrutura.'
-                  : 'Aqui está o resumo das suas responsabilidades operacionais de hoje.'}
+              : 'Aqui está o resumo das suas responsabilidades operacionais de hoje.'}
           </p>
         </header>
         {isExecutive ? (
@@ -310,10 +274,7 @@ export function HomeView() {
             É a mesma regra que a faixa de próxima ação já aplica (`NextActionStrip`):
             aviso que aparece sempre vira moldura; sumindo, o silêncio passa a
             significar "nada pendente", e isso é informação. */}
-        {/* Os gargalos são pergunta de quem OPERA a fila, e `abrirGestao` só existe
-            para Admin/Gestor. Para o solicitante eles chegavam sem clique — números
-            mortos na única tela dele, que é o defeito que passamos o dia tirando. */}
-        {isRequester ? null : gargalosVisiveis === 0 ? (
+        {gargalosVisiveis === 0 ? (
           <p className="mb-5 border-l-2 border-roman-primary/40 pl-4 font-serif italic text-roman-text-sub">
             Nenhum gargalo agora: nada aguardando parecer, travado, sem responsável ou por triar.
           </p>
@@ -367,188 +328,6 @@ export function HomeView() {
           </div>
         )}
 
-        {isRequester && (
-          <div className="mb-6 rounded-xl border border-roman-border bg-roman-surface p-4 md:p-5 shadow-sm">
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-roman-border pb-3">
-              <div>
-                <h2 className="font-serif text-lg font-medium text-roman-text-main">Painel de Tickets da Minha Estrutura</h2>
-                <p className="mt-1 text-sm text-roman-text-sub">Lista de tickets por sede/região com status atual e histórico.</p>
-              </div>
-              <div className="flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  onClick={() => navigateTo('public-form')}
-                  className="inline-flex items-center gap-2 rounded-full border border-roman-border bg-roman-bg px-4 py-1.5 text-sm font-medium text-roman-text-main transition-colors hover:border-roman-primary"
-                >
-                  <Plus size={14} className="text-roman-primary" />
-                  Nova Solicitação
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setRequesterTab('open')}
-                  className={`rounded-full px-4 py-1.5 text-sm font-medium transition-colors ${requesterTab === 'open' ? 'bg-roman-sidebar text-white' : 'border border-roman-border bg-roman-bg text-roman-text-main hover:border-roman-primary'}`}
-                >
-                  Abertos ({requesterOpenTickets.length})
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setRequesterTab('history')}
-                  className={`rounded-full px-4 py-1.5 text-sm font-medium transition-colors ${requesterTab === 'history' ? 'bg-roman-sidebar text-white' : 'border border-roman-border bg-roman-bg text-roman-text-main hover:border-roman-primary'}`}
-                >
-                  Histórico ({requesterHistoryTickets.length})
-                </button>
-              </div>
-            </div>
-
-            {requesterTab === 'open' ? (
-              requesterOpenTickets.length === 0 ? (
-                <p className="py-6 text-sm text-roman-text-sub font-serif italic">Nenhum ticket aberto para sua sede/região no momento.</p>
-              ) : (
-                <>
-                  <div className="mt-4 space-y-3 md:hidden">
-                    {requesterOpenTickets.map(ticket => (
-                      <div key={`open-mobile-${ticket.id}`} className="rounded-xl border border-roman-border bg-roman-bg p-3">
-                        <div className="flex items-start justify-between gap-3">
-                          <div>
-                            <div className="text-xs font-semibold text-roman-text-main">{ticket.id}</div>
-                            <div className="mt-1 text-sm text-roman-text-main">{ticket.subject || '-'}</div>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => abrirTimeline(ticket)}
-                            title={podeAgirNaOs(ticket) ? undefined : AJUDA_SO_LEITURA}
-                            className="shrink-0 text-xs font-medium text-roman-primary hover:underline"
-                          >
-                            {podeAgirNaOs(ticket) ? 'Timeline' : 'Ver (só leitura)'}
-                          </button>
-                        </div>
-                        <div className="mt-3 grid grid-cols-2 gap-2 text-xs">
-                          <div><span className="text-roman-text-sub">Sede:</span> {getTicketSiteLabel(ticket, sites)}</div>
-                          <div><span className="text-roman-text-sub">Região:</span> {getTicketRegionLabel(ticket, regions, sites)}</div>
-                          <div><span className="text-roman-text-sub">Prioridade:</span> {ticket.priority || '-'}</div>
-                          <div><span className="text-roman-text-sub">Status:</span> {ticket.status}</div>
-                        </div>
-                        <div className="mt-2 text-xs text-roman-text-sub">{formatDateTimeSafe(ticket.time)}</div>
-                      </div>
-                    ))}
-                  </div>
-                  <div className="mt-4 hidden overflow-x-auto md:block">
-                    <table className="w-full min-w-[880px] border-collapse text-left">
-                      <thead>
-                        <tr className="border-b border-roman-border bg-roman-bg/60 text-[11px] uppercase tracking-[0.2em] text-roman-text-sub">
-                          <th className="px-3 py-2">Ticket</th>
-                          <th className="px-3 py-2">Assunto</th>
-                          <th className="px-3 py-2">Sede</th>
-                          <th className="px-3 py-2">Região</th>
-                          <th className="px-3 py-2">Solicitante</th>
-                          <th className="px-3 py-2">Prioridade</th>
-                          <th className="px-3 py-2">Status atual</th>
-                          <th className="px-3 py-2">Atualizado</th>
-                          <th className="px-3 py-2">Timeline</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {requesterOpenTickets.map(ticket => (
-                          <tr key={`open-${ticket.id}`} className="border-b border-roman-border/70 hover:bg-roman-bg/50">
-                            <td className="px-3 py-2 font-semibold text-roman-text-main">{ticket.id}</td>
-                            <td className="px-3 py-2 text-roman-text-main">{ticket.subject || '-'}</td>
-                            <td className="px-3 py-2 text-roman-text-sub">{getTicketSiteLabel(ticket, sites)}</td>
-                            <td className="px-3 py-2 text-roman-text-sub">{getTicketRegionLabel(ticket, regions, sites)}</td>
-                            <td className="px-3 py-2 text-roman-text-sub">{ticket.requester || '-'}</td>
-                            <td className="px-3 py-2 text-roman-text-sub">{ticket.priority || '-'}</td>
-                            <td className="px-3 py-2 text-roman-text-main">{ticket.status}</td>
-                            <td className="px-3 py-2 text-roman-text-sub">{formatDateTimeSafe(ticket.time)}</td>
-                            <td className="px-3 py-2">
-                              <button
-                                type="button"
-                                onClick={() => abrirTimeline(ticket)}
-                                title={podeAgirNaOs(ticket) ? undefined : AJUDA_SO_LEITURA}
-                                className="whitespace-nowrap text-sm font-medium text-roman-primary hover:underline"
-                              >
-                                {podeAgirNaOs(ticket) ? 'Ver timeline' : 'Ver (só leitura)'}
-                              </button>
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                </>
-              )
-            ) : requesterHistoryTickets.length === 0 ? (
-              <p className="py-6 text-sm text-roman-text-sub font-serif italic">Nenhum ticket encerrado/cancelado no histórico da sua estrutura.</p>
-            ) : (
-              <>
-                <div className="mt-4 space-y-3 md:hidden">
-                  {requesterHistoryTickets.map(ticket => (
-                    <div key={`history-mobile-${ticket.id}`} className="rounded-xl border border-roman-border bg-roman-bg p-3">
-                      <div className="flex items-start justify-between gap-3">
-                        <div>
-                          <div className="text-xs font-semibold text-roman-text-main">{ticket.id}</div>
-                          <div className="mt-1 text-sm text-roman-text-main">{ticket.subject || '-'}</div>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => abrirTimeline(ticket)}
-                          title={podeAgirNaOs(ticket) ? undefined : AJUDA_SO_LEITURA}
-                          className="shrink-0 text-xs font-medium text-roman-primary hover:underline"
-                        >
-                          {podeAgirNaOs(ticket) ? 'Timeline' : 'Ver (só leitura)'}
-                        </button>
-                      </div>
-                      <div className="mt-3 grid grid-cols-2 gap-2 text-xs">
-                        <div><span className="text-roman-text-sub">Sede:</span> {getTicketSiteLabel(ticket, sites)}</div>
-                        <div><span className="text-roman-text-sub">Região:</span> {getTicketRegionLabel(ticket, regions, sites)}</div>
-                        <div><span className="text-roman-text-sub">Solicitante:</span> {ticket.requester || '-'}</div>
-                        <div><span className="text-roman-text-sub">Status:</span> {ticket.status}</div>
-                      </div>
-                      <div className="mt-2 text-xs text-roman-text-sub">{formatDateTimeSafe(ticket.time)}</div>
-                    </div>
-                  ))}
-                </div>
-                <div className="mt-4 hidden overflow-x-auto md:block">
-                  <table className="w-full min-w-[880px] border-collapse text-left">
-                    <thead>
-                      <tr className="border-b border-roman-border bg-roman-bg/60 text-[11px] uppercase tracking-[0.2em] text-roman-text-sub">
-                        <th className="px-3 py-2">Ticket</th>
-                        <th className="px-3 py-2">Assunto</th>
-                        <th className="px-3 py-2">Sede</th>
-                        <th className="px-3 py-2">Região</th>
-                        <th className="px-3 py-2">Solicitante</th>
-                        <th className="px-3 py-2">Status final</th>
-                        <th className="px-3 py-2">Último registro</th>
-                        <th className="px-3 py-2">Timeline</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {requesterHistoryTickets.map(ticket => (
-                        <tr key={`history-${ticket.id}`} className="border-b border-roman-border/70 hover:bg-roman-bg/50">
-                          <td className="px-3 py-2 font-semibold text-roman-text-main">{ticket.id}</td>
-                          <td className="px-3 py-2 text-roman-text-main">{ticket.subject || '-'}</td>
-                          <td className="px-3 py-2 text-roman-text-sub">{getTicketSiteLabel(ticket, sites)}</td>
-                          <td className="px-3 py-2 text-roman-text-sub">{getTicketRegionLabel(ticket, regions, sites)}</td>
-                          <td className="px-3 py-2 text-roman-text-sub">{ticket.requester || '-'}</td>
-                          <td className="px-3 py-2 text-roman-text-main">{ticket.status}</td>
-                          <td className="px-3 py-2 text-roman-text-sub">{formatDateTimeSafe(ticket.time)}</td>
-                          <td className="px-3 py-2">
-                            <button
-                              type="button"
-                              onClick={() => abrirTimeline(ticket)}
-                              title={podeAgirNaOs(ticket) ? undefined : AJUDA_SO_LEITURA}
-                              className="whitespace-nowrap text-sm font-medium text-roman-primary hover:underline"
-                            >
-                              {podeAgirNaOs(ticket) ? 'Ver timeline' : 'Ver (só leitura)'}
-                            </button>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </>
-            )}
-          </div>
-        )}
         {/* Seção sem moldura: o título e o espaço agrupam, a borda fica para o que se
             clica. Antes eram três níveis de borda encaixados — painel, botão e pílula. */}
         {hasOperationalActions && (

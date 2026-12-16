@@ -387,7 +387,7 @@ test.describe('Indicadores (F3.10)', () => {
 
   async function abrirComoUsuario(page: Page) {
     await loginWithPassword(page, usuarioEmail, password);
-    await page.getByTitle('Indicadores').click();
+    await menuDoTopo(page).getByRole('button', { name: 'Indicadores' }).click();
     await expect(page.getByRole('heading', { name: 'Indicadores', level: 1 })).toBeVisible();
     await expect(indicador(page, 'Abertas no período')).toBeVisible({ timeout: 20000 });
   }

@@ -25,6 +25,7 @@ import {
 } from '../services/ticketsApi';
 import type { HistoryItem, Ticket } from '../types';
 import { formatDateTimeSafe } from '../utils/date';
+import { getPublicStatusLabel } from '../utils/etapaPublica';
 import { cleanForwardedMessageText, normalizeText as stripAccents, repairMojibake } from '../utils/text';
 import { getTicketSiteLabel } from '../utils/ticketTerritory';
 
@@ -197,39 +198,6 @@ function isSensitiveText(normalizedText: string) {
     normalizedText.includes('parcela') ||
     normalizedText.includes('r$')
   );
-}
-
-function getPublicStatusLabel(status: string) {
-  const cleanStatus = repairMojibake(status);
-  switch (cleanStatus) {
-    case TICKET_STATUS.NEW:
-      return 'Solicitação registrada';
-    case TICKET_STATUS.WAITING_TECH_OPINION:
-      return 'Solicitação aceita para atendimento';
-    case TICKET_STATUS.WAITING_SOLUTION_APPROVAL:
-      return 'Plano técnico em avaliação';
-    case TICKET_STATUS.WAITING_BUDGET:
-    case TICKET_STATUS.WAITING_BUDGET_APPROVAL:
-    case TICKET_STATUS.WAITING_CONTRACT_UPLOAD:
-    case TICKET_STATUS.WAITING_CONTRACT_APPROVAL:
-      return 'Planejamento administrativo';
-    case TICKET_STATUS.WAITING_PRELIM_ACTIONS:
-      return 'Ações preliminares';
-    case TICKET_STATUS.WAITING_EXECUTION:
-      return 'Aguardando execução';
-    case TICKET_STATUS.IN_PROGRESS:
-      return 'Execução iniciada';
-    case TICKET_STATUS.WAITING_MAINTENANCE_APPROVAL:
-      return 'Execução concluída';
-    case TICKET_STATUS.WAITING_PAYMENT:
-      return 'Entrega validada';
-    case TICKET_STATUS.CLOSED:
-      return 'Obra concluída';
-    case TICKET_STATUS.CANCELED:
-      return 'Solicitação encerrada';
-    default:
-      return cleanStatus || 'Atualização';
-  }
 }
 
 function resolveStatusTimestamp(ticket: Ticket, status: TicketStatus): Date | null {
@@ -720,7 +688,10 @@ export function TrackingView({ ticketToken, osSomenteLeitura, onBack }: Tracking
 
       {somenteLeitura && (
         <p className="mt-5 border-l-2 border-sv-regua-forte pl-3 text-[15px] text-sv-tinta-2">
-          Só leitura: apenas quem abriu a OS pode validar a entrega, responder ou avaliar.
+          {/* ⚠️ Também chega aqui quem ABRIU a OS, depois que o link dele venceu (encerrada há mais de
+              30 dias, F3.11): o texto não pode dizer que só "quem abriu" age. */}
+          Só leitura: validar a entrega, responder e avaliar ficam com quem abriu a OS, pelo link
+          de acompanhamento, que vale até 30 dias depois do encerramento.
         </p>
       )}
 

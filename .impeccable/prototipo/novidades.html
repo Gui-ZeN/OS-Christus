@@ -1,0 +1,726 @@
+<!doctype html>
+<html lang="pt-BR" data-tema="claro">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Novidades por tela · Serv3 (protótipo)</title>
+<link rel="icon" href="favicon-serv3.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Condensed:wght@500;600;700;800&display=swap" rel="stylesheet">
+<style>
+  /* Tokens idênticos aos de inicio.html / minhas-solicitacoes.html (aprovados). */
+  :root, [data-tema="claro"] {
+    --chao: #F4F4F1; --placa: #FFFFFF; --tinta: #15171A; --tinta-2: #4E5258; --tinta-3: #6E7277;
+    --regua: #D6D6D1; --regua-forte: #15171A; --topo: #15171A; --topo-tinta: #F4F4F1;
+    --amarelo: #FFC400; --sobre-amarelo: #15171A;
+    --vermelho: #C8102E; --sobre-vermelho: #FFFFFF; --vermelho-texto: #C8102E;
+    --verde: #00843D; --verde-texto: #00843D; --sobre-verde: #FFFFFF;
+    --azul: #0057B8; --sobre-azul: #FFFFFF; --azul-claro: #E6EEF8;
+    --selecao: #FFE28A; --borda-topo: #4A4E55; --sombra: rgb(0 0 0 / .2);
+    --veu: rgb(21 23 26 / .45);
+  }
+  [data-tema="escuro"] {
+    --chao: #111315; --placa: #1A1D21; --tinta: #ECECE8; --tinta-2: #B9BCC0; --tinta-3: #969A9F;
+    --regua: #2C3036; --regua-forte: #ECECE8; --topo: #08090A; --topo-tinta: #ECECE8;
+    --amarelo: #FFC400; --sobre-amarelo: #15171A;
+    --vermelho: #E5384F; --sobre-vermelho: #FFFFFF; --vermelho-texto: #F0566A;
+    --verde: #2DB36A; --verde-texto: #3CC47A; --sobre-verde: #0B1A10;
+    --azul: #4D8DFF; --sobre-azul: #0A1424; --azul-claro: #1B2A42;
+    --selecao: #6B5200; --borda-topo: #4A4E55; --sombra: rgb(0 0 0 / .45);
+    --veu: rgb(0 0 0 / .6);
+  }
+  * { box-sizing: border-box; margin: 0; }
+  html, body { height: 100%; }
+  body { background: var(--chao); color: var(--tinta); font: 400 14px/1.45 "Barlow", sans-serif; overflow: hidden; }
+  ::selection { background: var(--selecao); color: var(--tinta); }
+  :focus-visible { outline: 3px solid var(--azul); outline-offset: 2px; }
+  * { scrollbar-width: thin; scrollbar-color: var(--regua) transparent; }
+  button { font: inherit; color: inherit; cursor: pointer; }
+  a { color: var(--azul); text-underline-offset: 3px; }
+  .num { font-variant-numeric: tabular-nums; }
+  svg.ic { width: 16px; height: 16px; flex: none; }
+  [hidden] { display: none !important; }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+  .app { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: 52px auto auto 1fr 30px; height: 100vh; height: 100dvh; }
+  .notas-topo { grid-row: 2; } .cab-tela { grid-row: 3; } .corpo { grid-row: 4; } .rodape { grid-row: 5; }
+
+  /* ── Topo (a Moldura) ───────────────────────────────────────────────────── */
+  .topo { display: flex; align-items: center; gap: 22px; padding: 0 18px; background: var(--topo); color: var(--topo-tinta); position: relative; z-index: 8; }
+  .topo :focus-visible { outline-color: var(--topo-tinta); }
+  .marca { display: inline-flex; align-items: center; gap: .06em; font: 800 26px/1 "Barlow Condensed", sans-serif; letter-spacing: .02em; color: var(--topo-tinta); user-select: none; }
+  .marca-placa { display: inline-flex; align-items: center; justify-content: center; height: 1.08em; min-width: .9em; padding: 0 .16em; background: var(--amarelo); color: var(--sobre-amarelo); border: 2px solid var(--sobre-amarelo); border-radius: 3px; }
+  .nav { display: flex; gap: 20px; }
+  .nav button { display: inline-flex; align-items: center; gap: 6px; min-height: 30px; color: var(--topo-tinta); opacity: .65; background: transparent; border: 0; border-bottom: 3px solid transparent; font-size: 15px; padding: 4px 0; white-space: nowrap; }
+  .nav button[aria-current] { opacity: 1; border-color: var(--amarelo); }
+  .nav button:hover { opacity: 1; }
+  .nav .conta-n { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 18px; padding: 0 5px; border-radius: 2px; background: var(--amarelo); color: var(--sobre-amarelo); font: 700 13px/1 "Barlow"; font-variant-numeric: tabular-nums; }
+  .nav button:has(.conta-n) { opacity: 1; }
+  .topo-dir { margin-left: auto; display: flex; gap: 8px; align-items: center; }
+  .botao-topo { display: inline-flex; align-items: center; gap: 6px; background: transparent; border: 1.5px solid var(--borda-topo); color: var(--topo-tinta); border-radius: 3px; height: 30px; padding: 0 10px; font-size: 13px; white-space: nowrap; }
+  .botao-topo:hover { border-color: var(--topo-tinta); }
+  .conta { position: relative; }
+  .conta-menu { position: absolute; right: 0; top: calc(100% + 6px); width: 250px; display: grid; gap: 2px; padding: 8px; background: var(--placa); color: var(--tinta); border: 2px solid var(--regua-forte); border-radius: 3px; box-shadow: 0 8px 20px var(--sombra); }
+  .conta-menu :focus-visible { outline-color: var(--azul); }
+  .conta-menu .quem { display: grid; gap: 2px; padding: 4px 8px 8px; border-bottom: 1px solid var(--regua); margin-bottom: 4px; }
+  .conta-menu .quem b { font-weight: 600; overflow-wrap: anywhere; }
+  .conta-menu .quem span { font-size: 13px; color: var(--tinta-2); overflow-wrap: anywhere; }
+  .conta-menu .sair { border-top: 1px solid var(--regua); padding-top: 6px; margin-top: 2px; }
+  .item-menu { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 32px; padding: 0 8px; border: 0; border-radius: 2px; background: transparent; text-align: left; font-size: 14px; font-weight: 600; }
+  .item-menu:hover { background: var(--chao); }
+  .item-menu svg { color: var(--tinta-2); }
+  .item-menu small { margin-left: auto; font: 400 12.5px "Barlow"; color: var(--tinta-2); font-variant-numeric: tabular-nums; }
+
+  /* ── Notas do protótipo ─────────────────────────────────────────────────── */
+  .notas-topo { background: var(--placa); border-bottom: 1.5px dashed var(--azul); max-height: 40vh; overflow: auto; }
+  .notas-topo summary { display: flex; align-items: center; gap: 10px; padding: 7px 18px; cursor: pointer; font-size: 13px; color: var(--tinta-2); list-style: none; }
+  .notas-topo summary::-webkit-details-marker { display: none; }
+  .notas-topo summary::before { content: "Protótipo"; font: 700 11px/18px "Barlow Condensed"; letter-spacing: .08em; text-transform: uppercase; color: var(--azul); }
+  .notas-topo summary b { color: var(--tinta); font-weight: 600; }
+  .notas-topo summary .seta { margin-left: auto; transition: transform .15s; }
+  .notas-topo[open] summary .seta { transform: rotate(180deg); }
+  .notas-grade { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px 28px; padding: 2px 18px 12px; font-size: 12.5px; color: var(--tinta-2); }
+  .notas-grade h3 { font: 700 13px "Barlow Condensed"; letter-spacing: .06em; text-transform: uppercase; color: var(--tinta); margin: 6px 0 3px; }
+  .notas-grade ul, .notas-grade ol { padding-left: 17px; display: grid; gap: 3px; }
+  .notas-grade b { color: var(--tinta); font-weight: 600; }
+  .notas-grade code, .nota-proto code { font: 600 12px "Barlow"; color: var(--tinta); overflow-wrap: anywhere; }
+  .guardado { display: block; margin-top: 4px; padding: 6px 8px; border: 1px solid var(--regua); border-radius: 3px; background: var(--chao); font: 500 12px/1.4 "Barlow"; color: var(--tinta); white-space: pre-wrap; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+  body.sem-notas .notas-topo, body.sem-notas .nota-proto { display: none; }
+  .nota-proto { display: block; padding: 6px 9px; border: 1.5px dashed var(--azul); border-radius: 3px; font-size: 12.5px; color: var(--tinta-2); overflow-wrap: anywhere; }
+  .nota-proto::before { content: "Protótipo"; display: inline-block; margin-right: 8px; font: 700 11px/18px "Barlow Condensed"; letter-spacing: .08em; text-transform: uppercase; color: var(--azul); }
+
+  /* ── A tela por trás (só fundo: a tela aprovada está no protótipo dela) ──── */
+  .cab-tela { display: flex; align-items: center; gap: 8px 16px; padding: 0 18px; min-height: 50px; background: var(--placa); border-bottom: 1px solid var(--regua); flex-wrap: wrap; }
+  .cab-tela h1 { font: 800 22px/1 "Barlow Condensed"; letter-spacing: .03em; text-transform: uppercase; }
+  .resumo { font-size: 14px; color: var(--tinta-2); }
+  .corpo { overflow: auto; min-height: 0; padding: 12px 18px 18px; display: grid; align-content: start; gap: 12px; }
+  .esq-placas { display: flex; flex-wrap: wrap; gap: 6px; }
+  .esq-placas i { display: block; width: 92px; height: 30px; border: 1.5px solid var(--regua); border-radius: 3px; background: var(--placa); }
+  .esq-placas i:nth-child(3n) { width: 120px; } .esq-placas i:nth-child(4n) { width: 76px; }
+  .esq-linhas { border-top: 2px solid var(--regua-forte); }
+  .esq-linhas div { display: grid; grid-template-columns: 64px minmax(0, 1fr) 120px; gap: 16px; align-items: center; height: 44px; border-bottom: 1px solid var(--regua); }
+  .esq-linhas i { display: block; height: 9px; border-radius: 2px; background: var(--regua); }
+  .esq-linhas div:nth-child(2n) i:nth-child(2) { width: 72%; } .esq-linhas div:nth-child(3n) i:nth-child(2) { width: 54%; }
+
+  /* ── Botões ──────────────────────────────────────────────────────────────── */
+  .acao { display: inline-flex; justify-content: center; align-items: center; gap: 6px; height: 34px; padding: 0 12px; border: 2px solid var(--regua-forte); background: var(--placa); color: var(--tinta); border-radius: 3px; font: 700 13px "Barlow Condensed"; letter-spacing: .05em; text-transform: uppercase; white-space: nowrap; text-decoration: none; }
+  .acao:hover { background: var(--chao); }
+  .acao:active { transform: translateY(1px); }
+  .acao.pri { background: var(--azul); border-color: var(--azul); color: var(--sobre-azul); }
+  .acao.pri:hover { filter: brightness(1.08); }
+  .acao.leve { border-color: transparent; background: transparent; }
+  .acao.leve:hover { background: var(--chao); }
+  .link-btn { border: 0; background: transparent; color: var(--azul); font-weight: 600; font-size: 13.5px; padding: 2px 0; min-height: 24px; text-decoration: underline; text-underline-offset: 3px; text-align: left; }
+
+  /* ── O quadro de novidades ──────────────────────────────────────────────── */
+  dialog { margin: auto; border: 2px solid var(--regua-forte); border-radius: 3px; background: var(--placa); color: var(--tinta); padding: 0; box-shadow: 0 18px 48px var(--sombra); width: min(560px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); }
+  dialog[open] { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; animation: entra .2s cubic-bezier(.16, 1, .3, 1); }
+  dialog::backdrop { background: var(--veu); }
+  @keyframes entra { from { opacity: 0; transform: translateY(8px); } }
+  .n-cab { display: flex; align-items: baseline; gap: 10px; padding: 14px 18px 10px; border-bottom: 2px solid var(--regua-forte); }
+  .n-cab h2 { font: 800 15px "Barlow Condensed"; letter-spacing: .05em; text-transform: uppercase; }
+  .n-cab .passo-n { margin-left: auto; font-size: 13px; color: var(--tinta-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .n-passo { overflow: auto; padding: 16px 18px 6px; display: grid; gap: 8px; grid-template-columns: minmax(0, 1fr); align-content: start; }
+  .n-passo h3 { font: 800 24px/1.05 "Barlow Condensed"; letter-spacing: .01em; text-wrap: balance; }
+  .n-passo > p { font-size: 15px; color: var(--tinta-2); max-width: 62ch; }
+  .n-passo > p b { color: var(--tinta); font-weight: 600; }
+  .n-passo .fig { margin-top: 6px; }
+  .progresso { display: flex; gap: 4px; padding: 0 18px; }
+  .progresso i { flex: 1; height: 4px; border-radius: 1px; background: var(--regua); }
+  .progresso i.on { background: var(--regua-forte); }
+  .n-rodape { display: grid; gap: 10px; padding: 12px 18px 14px; }
+  .n-botoes { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .n-botoes .dir { margin-left: auto; display: flex; gap: 8px; }
+
+  /* Figuras: o mesmo idioma da tela, em miniatura. Nunca imagem: texto que o leitor lê. */
+  .mini-antes-agora { display: grid; grid-template-columns: 54px minmax(0, 1fr); gap: 10px; align-items: stretch; }
+  .mini-lado { display: grid; gap: 6px; align-content: start; justify-items: center; padding: 8px 0; background: var(--topo); border-radius: 3px; opacity: .45; }
+  .mini-lado i { display: block; width: 22px; height: 22px; border: 1.5px solid var(--borda-topo); border-radius: 3px; }
+  .mini-rot { display: block; font-size: 12.5px; color: var(--tinta-2); margin-bottom: 4px; }
+  .mini-topo { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; padding: 8px 10px; background: var(--topo); color: var(--topo-tinta); border-radius: 3px; }
+  .mini-marca { display: inline-flex; align-items: center; font: 800 17px/1 "Barlow Condensed"; letter-spacing: .02em; }
+  .mini-marca span { display: inline-flex; align-items: center; justify-content: center; height: 1.1em; padding: 0 .16em; margin-left: .06em; background: var(--amarelo); color: var(--sobre-amarelo); border: 1.5px solid var(--sobre-amarelo); border-radius: 2px; }
+  /* Marca e conta na 1ª linha, telas na 2ª: com 8 telas a miniatura não cabe numa linha só. */
+  .mini-nav { order: 3; flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 2px 10px; font-size: 12.5px; }
+  .mini-nav span { opacity: .65; border-bottom: 2px solid transparent; padding-bottom: 1px; white-space: nowrap; }
+  .mini-nav span.on { opacity: 1; border-color: var(--amarelo); }
+  .mini-dir { margin-left: auto; display: flex; gap: 6px; font-size: 12px; }
+  .mini-dir span { border: 1.5px solid var(--borda-topo); border-radius: 2px; padding: 1px 6px; white-space: nowrap; }
+  .mini-dir span.on { border-color: var(--amarelo); }
+
+  table.depara, table.saiu { width: 100%; border-collapse: collapse; font-size: 14px; }
+  .depara th, .saiu th { text-align: left; font: 600 12.5px "Barlow"; color: var(--tinta-2); padding: 0 8px 4px 0; border-bottom: 1.5px solid var(--regua-forte); }
+  .depara td, .saiu td { padding: 5px 8px 5px 0; border-bottom: 1px solid var(--regua); vertical-align: top; }
+  .depara td:first-child { color: var(--tinta-2); width: 46%; }
+  .depara td:last-child { font-weight: 600; }
+  .depara td:last-child svg { width: 14px; height: 14px; margin-right: 6px; vertical-align: -2px; color: var(--tinta-2); }
+  .saiu td:last-child { color: var(--tinta-2); white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+  dl.teclas { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px 14px; }
+  dl.teclas div { display: flex; align-items: center; gap: 6px; min-width: 0; }
+  dl.teclas dt { display: inline-flex; gap: 3px; flex: none; }
+  dl.teclas dd { font-size: 13.5px; color: var(--tinta-2); }
+  kbd { display: inline-flex; align-items: center; justify-content: center; min-width: 22px; height: 22px; padding: 0 5px; border: 1.5px solid var(--tinta-3); border-bottom-width: 2.5px; border-radius: 2px; font: 700 12px "Barlow Condensed"; letter-spacing: .04em; color: var(--tinta); background: var(--placa); }
+
+  .mini-placas { display: flex; flex-wrap: wrap; gap: 6px; }
+  .mini-placa { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 9px; border: 1.5px solid var(--regua-forte); border-radius: 3px; font: 700 13px "Barlow Condensed"; letter-spacing: .04em; text-transform: uppercase; }
+  .mini-placa b { font-variant-numeric: tabular-nums; }
+  .mini-placa.vermelha { border-color: var(--vermelho); color: var(--vermelho-texto); }
+  .mini-placa.azul { border-color: var(--azul); color: var(--azul); }
+  .mini-placa.marcada { background: var(--tinta); border-color: var(--tinta); color: var(--chao); }
+
+  .mini-nums { border-top: 2px solid var(--regua-forte); }
+  .mini-nums div { display: grid; grid-template-columns: 48px minmax(0, 1fr) auto; gap: 0 12px; align-items: center; min-height: 40px; border-bottom: 1px solid var(--regua); }
+  .mini-nums b { font: 800 26px/1 "Barlow Condensed"; text-align: right; font-variant-numeric: tabular-nums; }
+  .mini-nums span { font-weight: 600; }
+  .mini-nums small { font-size: 12.5px; color: var(--tinta-2); white-space: nowrap; }
+
+  .mini-nome { display: grid; gap: 6px; }
+  .mini-nome div { display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: 8px; align-items: baseline; padding: 6px 0; border-bottom: 1px solid var(--regua); }
+  .mini-nome div span:first-child { font-size: 12.5px; color: var(--tinta-2); }
+  .mini-nome div span:last-child { font-weight: 600; overflow-wrap: anywhere; }
+
+  .mini-botoes { display: flex; flex-wrap: wrap; gap: 8px; }
+  .mini-botoes .acao { pointer-events: none; }
+
+  table.mini-fin { width: 100%; border-collapse: collapse; font-size: 13.5px; font-variant-numeric: tabular-nums; }
+  .mini-fin th { font: 600 12.5px "Barlow"; color: var(--tinta-2); text-align: right; padding: 0 0 4px 8px; border-bottom: 1.5px solid var(--regua-forte); }
+  .mini-fin th:first-child, .mini-fin td:first-child { text-align: left; padding-left: 0; }
+  .mini-fin td { text-align: right; padding: 5px 0 5px 8px; border-bottom: 1px solid var(--regua); white-space: nowrap; }
+  .mini-fin .acima { color: var(--vermelho-texto); font-weight: 600; }
+
+  .mini-meses { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .mini-meses span { display: inline-flex; align-items: center; height: 28px; padding: 0 10px; border: 1.5px solid var(--regua); border-radius: 3px; font-size: 13.5px; }
+  .mini-meses span.on { border-color: var(--tinta); background: var(--tinta); color: var(--chao); font-weight: 600; }
+  .mini-meses em { font-style: normal; color: var(--azul); font-weight: 600; font-size: 13.5px; }
+
+  .mini-zap { padding: 8px 10px; border: 1.5px solid var(--regua); border-radius: 3px; background: var(--chao); font-size: 13px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+
+  .mini-faixa { border: 2px solid var(--regua-forte); border-radius: 3px; }
+  .mini-faixa > b { display: block; padding: 6px 10px; font: 800 14px "Barlow Condensed"; letter-spacing: .05em; text-transform: uppercase; border-bottom: 1px solid var(--regua); }
+  .mini-faixa div { display: flex; align-items: center; gap: 10px; padding: 6px 10px; border-bottom: 1px solid var(--regua); font-size: 13.5px; }
+  .mini-faixa div:last-child { border-bottom: 0; }
+  .mini-faixa div span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .mini-faixa div .acao { margin-left: auto; height: 28px; pointer-events: none; }
+
+  .mini-abas { display: flex; flex-wrap: wrap; gap: 0 16px; border-bottom: 1px solid var(--regua); }
+  .mini-abas span { padding: 4px 0; border-bottom: 3px solid transparent; font-size: 14px; color: var(--tinta-2); white-space: nowrap; }
+  .mini-abas span.on { border-color: var(--amarelo); color: var(--tinta); font-weight: 600; }
+
+  /* ── O índice "Novidades" (menu do nome) ────────────────────────────────── */
+  #indice { width: min(620px, calc(100vw - 24px)); }
+  .i-corpo { overflow: auto; padding: 4px 18px 8px; display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr); align-content: start; }
+  .i-corpo > p { color: var(--tinta-2); font-size: 14px; padding-top: 10px; }
+  .i-corpo h3 { font: 800 15px "Barlow Condensed"; letter-spacing: .05em; text-transform: uppercase; padding-bottom: 4px; border-bottom: 1.5px solid var(--regua-forte); }
+  .i-telas { list-style: none; padding: 0; }
+  .i-telas button { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 40px; padding: 4px 6px; border: 0; border-bottom: 1px solid var(--regua); background: transparent; text-align: left; }
+  .i-telas button:hover { background: var(--chao); }
+  .i-telas b { font-weight: 600; font-size: 15px; }
+  .i-telas small { font-size: 13px; color: var(--tinta-2); font-variant-numeric: tabular-nums; }
+  .i-telas .dir { margin-left: auto; display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
+  .i-telas .dir svg:last-child { width: 14px; height: 14px; color: var(--tinta-2); }
+  .i-telas small.nao { color: var(--tinta); font-weight: 600; }
+  .i-religar { display: flex; align-items: flex-start; gap: 8px; font-size: 14px; }
+  .i-religar input { width: 18px; height: 18px; margin-top: 2px; accent-color: var(--azul); flex: none; }
+  .i-religar small { display: block; color: var(--tinta-2); font-size: 13px; }
+
+  /* ── Rodapé de cenários ─────────────────────────────────────────────────── */
+  .rodape { display: flex; align-items: center; gap: 16px; padding: 0 18px; border-top: 1px solid var(--regua); font-size: 12px; color: var(--tinta-2); white-space: nowrap; overflow: hidden; background: var(--chao); position: relative; z-index: 31; }
+  .rodape .estado { overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+  .rodape .cenario { margin-left: auto; display: inline-flex; gap: 8px; align-items: center; }
+  .rodape select { font-size: 12px; height: 24px; border: 1.5px solid var(--regua-forte); border-radius: 3px; background: var(--placa); color: var(--tinta); }
+  .rodape input[type="checkbox"] { width: 16px; height: 16px; accent-color: var(--azul); }
+  .rodape label { display: inline-flex; align-items: center; gap: 4px; min-height: 24px; }
+
+  .toast { position: fixed; left: 18px; bottom: 44px; z-index: 40; display: flex; align-items: center; gap: 10px; background: var(--tinta); color: var(--chao); padding: 10px 14px; border-radius: 3px; font-size: 14px; box-shadow: 0 6px 18px var(--sombra); transform: translateY(12px); opacity: 0; transition: transform .25s cubic-bezier(.16,1,.3,1), opacity .25s; pointer-events: none; max-width: min(640px, calc(100vw - 36px)); }
+  .toast.ver { transform: none; opacity: 1; }
+  .toast svg { color: var(--amarelo); }
+  @media (prefers-reduced-motion: reduce) { .toast, .notas-topo summary .seta { transition: none; } dialog[open] { animation: none; } }
+
+  @media (max-width: 1366px) { .nav { gap: 14px; } .nav button { font-size: 14px; } .topo { gap: 16px; } }
+  @media (max-width: 1200px) {
+    .notas-grade { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .nav { gap: 12px; } .nav button { font-size: 13.5px; }
+    .botao-topo .rot-tema { display: none; }
+    .rodape .estado { display: none; }
+  }
+  @media (max-width: 760px) {
+    body { overflow: auto; }
+    .app { height: auto; min-height: 100dvh; grid-template-rows: auto auto auto 1fr auto; }
+    .topo { flex-wrap: wrap; gap: 8px 14px; padding: 8px 12px; }
+    .nav { order: 3; flex-basis: 100%; flex-wrap: wrap; gap: 0 14px; }
+    .notas-grade { grid-template-columns: minmax(0, 1fr); }
+    .cab-tela, .corpo { padding-left: 12px; padding-right: 12px; }
+    .esq-linhas div { grid-template-columns: 40px minmax(0, 1fr); } .esq-linhas i:nth-child(3) { display: none; }
+    .n-cab, .n-passo, .n-rodape, .progresso { padding-left: 14px; padding-right: 14px; }
+    .n-passo h3 { font-size: 22px; }
+    .n-passo > p { font-size: 14.5px; }
+    dl.teclas { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .mini-antes-agora { grid-template-columns: 36px minmax(0, 1fr); }
+    .mini-nome div { grid-template-columns: minmax(0, 1fr); gap: 0; }
+    .n-botoes .dir { margin-left: 0; flex: 1; justify-content: flex-end; }
+    .rodape { padding: 6px 12px; flex-wrap: wrap; white-space: normal; }
+    .rodape .cenario { flex-wrap: wrap; margin-left: 0; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="topo">
+    <span class="marca" role="img" aria-label="Serv3, Grupo Christus">SERV<span class="marca-placa">3</span></span>
+    <nav class="nav" aria-label="Telas" id="nav"></nav>
+    <div class="topo-dir">
+      <button class="botao-topo" id="tema" type="button"></button>
+      <div class="conta" id="conta">
+        <button class="botao-topo" id="conta-btn" type="button" aria-expanded="false" aria-controls="conta-menu"><span id="conta-nome"></span><svg class="ic" aria-hidden="true" style="width:14px;height:14px"><use href="sprite.svg#seta-baixo"/></svg></button>
+        <div class="conta-menu" id="conta-menu" role="group" aria-label="Conta" hidden>
+          <div class="quem"><b id="conta-nome-2"></b><span id="conta-papel"></span><span id="conta-email"></span></div>
+          <button type="button" class="item-menu" id="abrir-indice"><svg class="ic" aria-hidden="true"><use href="sprite.svg#notificacao"/></svg>Novidades<small id="conta-vistas"></small></button>
+          <div class="sair"><button type="button" class="item-menu" id="sair">Sair</button></div>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <details class="notas-topo" id="notas-topo" open>
+    <summary><span><b>Novidades por tela (F3.12, a virada):</b> um quadro curto na primeira vez que a pessoa abre cada tela do seu papel. Só no navegador; nenhum campo novo no servidor.</span><svg class="ic seta" aria-hidden="true"><use href="sprite.svg#seta-baixo"/></svg></summary>
+    <div class="notas-grade">
+      <div>
+        <h3>Quando aparece</h3>
+        <ul>
+          <li>Na <b>primeira vez</b> que a pessoa abre uma tela do papel dela, <b>depois</b> que a tela carregou. Com a tela em carregando, em erro ou em acesso negado, o quadro não abre.</li>
+          <li>Não abre quando a tela veio de um <b>link direto para uma OS</b> (do e-mail, <code>?os=</code>): a pessoa chegou para fazer outra coisa. Aparece na próxima vez.</li>
+          <li>De <b>2 a 4 passos</b>: o que mudou de lugar, a melhoria que mais poupa tempo e um atalho. A tela de entrada (Início, ou Minhas solicitações para o Usuário) leva a visão geral da virada.</li>
+          <li><b>Pular</b> ou <b>Esc</b> fecha e conta como visto: o quadro daquela tela não volta. <b>Não mostrar de novo</b> desliga para todas as telas. Nos dois casos, um aviso diz onde rever.</li>
+          <li>Foco preso no quadro (Tab dá a volta); <b>← →</b> trocam de passo; ao fechar, o foco volta para onde estava. O passo novo é lido pelo leitor de tela.</li>
+          <li>Centralizado, sem holofote e sem setas apontando para a tela: nada de tour que tapa tudo.</li>
+        </ul>
+      </div>
+      <div>
+        <h3>Onde fica o “já vi”</h3>
+        <ul>
+          <li><code>localStorage</code>, chave <code>serv3-novidades:&lt;e-mail&gt;</code>, por pessoa, como os filtros lembrados (<code>indicadores/memoria.ts</code>): no computador da sala, cada um tem o seu.</li>
+          <li><b>Custo aceito:</b> em outro navegador ou computador, a pessoa vê os quadros de novo, uma vez. O servidor não sabe de nada.</li>
+          <li><code>leva</code> marca esta leva. Uma leva futura troca o valor, e só os quadros dela aparecem.</li>
+          <li>O que está guardado agora, para a pessoa deste cenário:<code class="guardado" id="guardado"></code></li>
+        </ul>
+        <h3>Como rever</h3>
+        <ul>
+          <li>Seu nome (no alto, à direita) › <b>Novidades</b>: as telas do papel, com a data em que cada uma foi vista, e “Onde foi parar”. Por ali também se religa o quadro.</li>
+          <li>O mapa completo para quem prefere ler: <code>docs/onde-esta-cada-coisa.md</code>.</li>
+        </ul>
+      </div>
+      <div>
+        <h3>Para o dono decidir</h3>
+        <ol>
+          <li><b>Pular</b> conta como visto (assim está) ou o quadro volta na próxima vez?</li>
+          <li>Admin e Gestor veem até <b>8 quadros</b>, um por tela, ao longo dos primeiros dias. Manter assim ou juntar tudo num só no primeiro login? (Recomendo assim: cada quadro chega quando a tela está na frente.)</li>
+          <li>O quadro antigo “O Serv3 está mudando” (<code>WhatsNewModal</code>, leva 2026.08.3) anuncia o Cobrar e a Hoje, que saem: <b>aposentar na virada</b>.</li>
+        </ol>
+        <h3>Por papel</h3>
+        <ul>
+          <li><b>Admin:</b> 8 quadros, 22 passos. <b>Gestor:</b> 8 quadros, 22 passos (Configurações só com Território). <b>Usuário:</b> 2 quadros, 6 passos.</li>
+          <li><b>Diretor:</b> o papel sai na virada (0 de 33 cadastros em 04/12); o login é recusado e nenhum quadro aparece.</li>
+        </ul>
+        <h3>Cenários</h3>
+        <ul><li>Rodapé ou URL (<code>?perfil=Gestor&amp;situacao=algumas&amp;tela=gestao&amp;tema=escuro&amp;notas=0</code>). Clique nas telas do topo para ver cada quadro. Tudo fictício.</li></ul>
+      </div>
+    </div>
+  </details>
+
+  <div class="cab-tela">
+    <h1 id="titulo-tela"></h1>
+    <span class="resumo" id="resumo"></span>
+  </div>
+
+  <main class="corpo" id="corpo"></main>
+
+  <footer class="rodape">
+    <span class="estado" id="estado"></span>
+    <span class="cenario">
+      <label><input type="checkbox" id="notas" checked>Notas</label>
+      <label for="perfil">Perfil</label>
+      <select id="perfil"><option value="Admin">Admin</option><option value="Gestor">Gestor</option><option value="Usuario">Usuário</option></select>
+      <label for="situacao">Protótipo · dados fictícios · já vistas</label>
+      <select id="situacao">
+        <option value="primeira">Primeira vez (nada visto)</option>
+        <option value="algumas">Já viu a entrada e a Gestão</option>
+        <option value="todas">Já viu todas</option>
+        <option value="desligadas">Escolheu “Não mostrar de novo”</option>
+      </select></span>
+  </footer>
+</div>
+
+<dialog id="nov" aria-labelledby="nov-tela" aria-describedby="nov-texto">
+  <div class="n-cab"><h2 id="nov-tela"></h2><span class="passo-n" id="nov-n"></span></div>
+  <div class="n-passo" id="nov-passo"></div>
+  <div class="n-rodape">
+    <div class="progresso" id="nov-prog" aria-hidden="true" style="padding:0"></div>
+    <div class="n-botoes">
+      <button type="button" class="link-btn" id="nov-nunca">Não mostrar de novo</button>
+      <span class="dir">
+        <button type="button" class="acao leve" id="nov-pular">Pular</button>
+        <button type="button" class="acao" id="nov-voltar"><svg class="ic" aria-hidden="true"><use href="sprite.svg#seta-esquerda"/></svg>Voltar</button>
+        <button type="button" class="acao pri" id="nov-prox"></button>
+      </span>
+    </div>
+  </div>
+  <span class="sr" aria-live="polite" id="nov-anuncio"></span>
+</dialog>
+
+<dialog id="indice" aria-labelledby="i-titulo">
+  <div class="n-cab"><h2 id="i-titulo">Novidades da atualização</h2></div>
+  <div class="i-corpo" id="i-corpo"></div>
+  <div class="n-rodape"><div class="n-botoes"><span class="dir"><button type="button" class="acao" id="i-fechar">Fechar</button></span></div></div>
+</dialog>
+
+<div class="toast" id="toast" role="status"><svg class="ic" aria-hidden="true"><use href="sprite.svg#notificacao"/></svg><span></span></div>
+
+<script>
+  const ic = n => `<svg class="ic" aria-hidden="true"><use href="sprite.svg#${n}"/></svg>`;
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const plural = (n, um, varios) => `${n} ${n === 1 ? um : varios}`;
+
+  // ── Quem está logado (fictício) e as telas de cada papel, na ordem do topo (App.tsx) ──
+  const PESSOAS = {
+    Admin: { nome: 'Helena Vasconcelos', email: 'helena.vasconcelos@test.local', papel: 'Admin', triagem: 4 },
+    Gestor: { nome: 'Joana Prado', email: 'joana.prado@test.local', papel: 'Gestor', triagem: 2 },
+    Usuario: { nome: 'Marina Teixeira', email: 'marina.teixeira@test.local', papel: 'Usuário', triagem: 0 },
+  };
+  const OPERA = ['inicio', 'gestao', 'financeiro', 'indicadores', 'triagem', 'terceiros', 'catalogo', 'configuracoes'];
+  const TELAS_DO_PAPEL = { Admin: OPERA, Gestor: OPERA, Usuario: ['minhas', 'indicadores'] };
+  const NOME = { inicio: 'Início', gestao: 'Gestão', financeiro: 'Financeiro', indicadores: 'Indicadores', triagem: 'Triagem', terceiros: 'Terceiros', catalogo: 'Catálogo', configuracoes: 'Configurações', minhas: 'Minhas solicitações' };
+  // O título do quadro. A tela de entrada leva a visão geral da virada, daí "no Serv3".
+  const NA_TELA = { inicio: 'no Serv3', minhas: 'no Serv3', gestao: 'na Gestão', financeiro: 'no Financeiro', indicadores: 'nos Indicadores', triagem: 'na Triagem', terceiros: 'em Terceiros', catalogo: 'no Catálogo', configuracoes: 'nas Configurações' };
+  const ARQUIVO = { inicio: 'inicio.html', gestao: 'gestao.html', financeiro: 'financeiro.html', indicadores: 'indicadores.html', triagem: 'triagem.html', terceiros: 'terceiros.html', catalogo: 'catalogo.html', configuracoes: 'territorio.html', minhas: 'minhas-solicitacoes.html' };
+
+  // ── As figuras (miniaturas no idioma da tela) ──────────────────────────────────
+  function figTopo(papel, destaque) {
+    const itens = TELAS_DO_PAPEL[papel].map(t => `<span class="${destaque.includes(t) ? 'on' : ''}">${NOME[t]}</span>`).join('');
+    const primeiro = PESSOAS[papel].nome.split(' ')[0];
+    return `<div class="fig mini-antes-agora" aria-hidden="true">
+      <div><span class="mini-rot">Antes</span><div class="mini-lado"><i></i><i></i><i></i><i></i><i></i></div></div>
+      <div><span class="mini-rot">Agora</span><div class="mini-topo"><span class="mini-marca">SERV<span>3</span></span><span class="mini-nav">${itens}</span><span class="mini-dir"><span>Escuro</span><span class="on">${primeiro} ▾</span></span></div></div>
+    </div>`;
+  }
+  const figDePara = linhas => `<table class="fig depara"><thead><tr><th scope="col">Antes</th><th scope="col">Agora</th></tr></thead><tbody>${linhas.map(([a, b]) => `<tr><td>${a}</td><td>${ic('seta-longa-direita')}${b}</td></tr>`).join('')}</tbody></table>`;
+  const figTeclas = lista => `<dl class="fig teclas" aria-label="Atalhos">${lista.map(([ks, o]) => `<div><dt>${ks.map(k => `<kbd>${k}</kbd>`).join('')}</dt><dd>${o}</dd></div>`).join('')}</dl>`;
+  const figSaiu = linhas => `<table class="fig saiu"><thead><tr><th scope="col">O que saiu</th><th scope="col">Uso medido</th></tr></thead><tbody>${linhas.map(([a, b]) => `<tr><td>${a}</td><td>${b}</td></tr>`).join('')}</tbody></table>`;
+
+  // ── O conteúdo: um quadro por tela, de 2 a 4 passos ─────────────────────────────
+  // {t: título do passo, x: texto (HTML curto), f: figura}
+  function passos(tela, papel) {
+    const admin = papel === 'Admin';
+    const usuario = papel === 'Usuario';
+    switch (tela) {
+      case 'inicio': return [
+        { t: 'As telas agora ficam no alto', x: 'A barra de ícones da esquerda saiu. Cada tela tem o nome escrito aqui em cima. À direita ficam o tema e o seu nome; o <b>Sair</b> está no menu do seu nome.', f: figTopo(papel, ['inicio']) },
+        { t: 'Onde foi parar', x: 'Nada do que acontece com a OS mudou: as etapas, os e-mails e o link de acompanhamento são os mesmos. Mudou o lugar das coisas.', f: figDePara([
+          ['Hoje', 'Início (esta tela)'],
+          ['Caixa de Entrada', 'Gestão, no painel da OS'],
+          ['Gestão de OS', 'Gestão'],
+          ['E-mails sem OS, no topo da Caixa', 'Triagem'],
+          ['Terceiros e Catálogo, em Configurações', 'Terceiros e Catálogo, no alto'],
+        ].concat(admin ? [['Auditoria', 'Configurações › Auditoria']] : [])) },
+        { t: 'O Início mostra o que precisa de você', x: 'Cada número abre a <b>Gestão já filtrada</b>. Número zerado não aparece. As próximas ações (vencidas, hoje e esta semana) ficam na coluna da direita, com o tempo de Fortaleza.', f: `<div class="fig mini-nums" aria-hidden="true">${(admin ? [[6, 'Nova OS para triar', 'Gestão › Nova OS'], [11, 'Sem responsável', 'Gestão › Sem responsável'], [23, 'Sem andamento', 'Gestão · estas OS']] : [[3, 'Nova OS para triar', 'Gestão › Nova OS'], [5, 'Sem responsável', 'Gestão › Sem responsável'], [9, 'Sem andamento', 'Gestão · estas OS']]).map(([n, o, d]) => `<div><b>${n}</b><span>${o}</span><small>${d}</small></div>`).join('')}</div>` },
+        { t: 'O que saiu, porque ninguém usava', x: 'Medido em produção nos últimos 60 dias. A lista e a @menção no texto continuam.', f: figSaiu([
+          ['Cobrar e “o fornecedor apareceu?”', '0 cobranças'],
+          ['Sino de notificações', '1 clique'],
+          ['Duplicar OS', '0 vezes'],
+          ['Negrito, itálico e foto no texto', '0 em 712 textos'],
+          ['Editar a hora de um registro', '0 em 828'],
+          ['Aguardo retorno', '0 vezes'],
+        ]) },
+      ];
+      case 'gestao': return [
+        { t: 'A Caixa e a Gestão de OS viraram uma tela só', x: 'Clique numa OS e o <b>painel abre ao lado</b>: conversa, nota interna, resposta ao solicitante, anexos, cópias e as ações. A lista não sai do lugar.', f: figDePara([
+          ['Caixa de Entrada: conversa e propriedades', 'Painel da OS'],
+          ['Gestão de OS: a tabela', 'A lista, à esquerda'],
+          ['Aceitar OS', 'Triar'],
+          ['Duplicar OS', 'Saiu (0 vezes em 60 dias)'],
+        ]) },
+        { t: 'Placas no lugar dos filtros', x: 'O número de cada placa aparece antes do clique. <b>Sedes</b>, <b>Minhas</b> e <b>Concluídas</b> completam o recorte, e todo filtro aceita várias opções.', f: `<div class="fig mini-placas" aria-hidden="true"><span class="mini-placa marcada">Todas <b>${admin ? 208 : 96}</b></span><span class="mini-placa">Nova OS <b>${admin ? 6 : 3}</b></span><span class="mini-placa vermelha">Travadas <b>${admin ? 18 : 7}</b></span><span class="mini-placa">Suspensas <b>${admin ? 7 : 2}</b></span><span class="mini-placa azul">Goteira <b>${admin ? 6 : 3}</b></span><span class="mini-placa">Sem responsável <b>${admin ? 11 : 5}</b></span></div>` },
+        { t: 'Sem tirar a mão do teclado', x: 'A busca (<b>Ctrl K</b>) procura em <b>todas</b> as OS, mesmo fora dos filtros. A lista de atalhos fica sempre no pé da tela.', f: figTeclas([
+          [['Ctrl', 'K'], 'busca em tudo'], [['J', 'K'], 'anda na lista'], [['Enter'], 'abre a OS'],
+          [['E'], 'troca a etapa'], [['1–6'], 'escolhe a etapa'], [['A'], 'atribui'],
+          [['P'], 'edita a OS'], [['R'], 'escreve'], [['Ctrl', 'Enter'], 'envia'],
+        ]) },
+        { t: 'Nova OS se aceita no Triar', x: 'Na OS em Nova OS, o <b>Triar</b> (tecla T) pede equipe, urgência, ambiente e andar de uma vez. Recusar não pede ambiente nem andar. Depois do aceite, a OS ganha um nome que diz onde é:', f: `<div class="fig mini-nome"><div><span>Antes do Triar</span><span>DL - Torneira do banheiro quebrada</span></div><div><span>Depois</span><span>DL - Banheiro - 2º - Torneira do banheiro quebrada</span></div><div><span>No e-mail</span><span>O assunto não muda, para a conversa não se partir.</span></div></div>` },
+      ];
+      case 'financeiro': return [
+        { t: 'As mesmas contas, com filtros que lembram de você', x: 'Orçado, realizado e diferença seguem as regras de antes. Os filtros aceitam várias opções e ficam guardados para a próxima visita. <b>Vermelho só quando o realizado passou do orçado.</b>', f: `<table class="fig mini-fin"><thead><tr><th scope="col">OS</th><th scope="col">Orçado</th><th scope="col">Realizado</th><th scope="col">Diferença</th></tr></thead><tbody><tr><td>OS-0287</td><td>R$ 4.800,00</td><td>R$ 5.150,00</td><td class="acima">+R$ 350,00</td></tr><tr><td>OS-0264</td><td>R$ 2.300,00</td><td>R$ 2.100,00</td><td>−R$ 200,00</td></tr></tbody></table>` },
+        { t: 'Salvar e próxima', x: 'Ao salvar um orçado ou um realizado, a <b>próxima OS que ainda não tem aquele valor</b> já abre, na ordem da tela. Uma fila de notas se lança sem voltar à lista.', f: `<div class="fig mini-botoes" aria-hidden="true"><span class="acao">Salvar</span><span class="acao pri">Salvar e próxima${ic('seta-direita')}</span></div>` },
+        { t: 'Solte o PDF na linha', x: 'Arraste o PDF da nota até a linha da OS: o Realizado abre com a nota anexada. Para achar uma OS, digite o número (287, 0287 ou OS-0287), mesmo fora dos filtros. Clicar no número abre a OS na Gestão.', f: figTeclas([[['J', 'K'], 'anda na lista'], [['Enter'], 'abre a OS'], [['Esc'], 'fecha']]) },
+      ];
+      case 'indicadores': return [
+        { t: 'Fila agora e No período', x: 'Em cima, como a fila está neste momento. Embaixo, o que aconteceu nos meses marcados: clicar num mês <b>troca</b> o período, e “+ juntar outro mês” soma.', f: `<div class="fig mini-meses" aria-hidden="true"><span>out/2026</span><span>nov/2026</span><span class="on">dez/2026</span><em>+ juntar outro mês</em></div>` },
+        usuario
+          ? { t: 'Filtros de várias opções, guardados para você', x: 'Os seis filtros aceitam várias opções e mostram quantas OS há em cada uma. Ficam guardados para a próxima visita. O PDF sai com os mesmos números da tela.', f: '' }
+          : { t: 'Clique no número e veja as OS', x: 'Um número, uma barra ou um nome abre a <b>Gestão só com aquelas OS</b>. Os filtros aceitam várias opções e ficam guardados. O PDF sai com os mesmos números da tela.', f: `<div class="fig mini-nums" aria-hidden="true"><div><b>${admin ? 23 : 9}</b><span>Paradas há mais de 30 dias</span><small>abre a Gestão · estas OS</small></div></div>` },
+        { t: 'Saiu o que sempre dava zero', x: 'Medido em produção em 15/12, nas 521 OS.', f: figSaiu([
+          ['Painel de cobrança', '0 cobranças em 60 dias'],
+          ['Aguardando pagamento', '0 OS'],
+          ['Em garantia', '0 OS'],
+        ]) },
+      ];
+      case 'triagem': return [
+        { t: 'E-mails sem OS têm tela própria', x: 'O número ao lado de <b>Triagem</b>, no alto, diz quantas mensagens esperam decisão. Dá para ver sem abrir a tela.', f: figDePara([['Faixa no topo da Caixa de Entrada', `Triagem, no alto, com o número`]]) },
+        { t: 'Vincular, Criar OS ou Descartar', x: 'Cada mensagem sugere <b>até 5 OS</b> para vincular. Se outra pessoa resolveu a mesma mensagem antes, aparece “Fechar e ir para a próxima”.', f: `<div class="fig mini-botoes" aria-hidden="true"><span class="acao pri">${ic('vincular')}Vincular</span><span class="acao">${ic('criar-os')}Criar OS</span><span class="acao">${ic('lixeira')}Descartar</span></div>` },
+      ];
+      case 'terceiros': return [
+        { t: 'Terceiros saiu de Configurações', x: 'Lista à esquerda e ficha ao lado, com as <b>OS abertas</b> de cada terceiro, as próximas visitas e o contato.', f: figDePara([['Configurações › Catálogo técnico › Terceiros', 'Terceiros, no alto']]) },
+        { t: 'A lista pronta para o WhatsApp', x: 'Na ficha, copie as OS abertas do terceiro num texto pronto para colar na conversa. O terceiro não recebe e-mail do Serv3.', f: `<div class="fig mini-zap">*OS abertas com Refrigeração Aldeota* (2) · 16/12/2026
+OS-0291 · DL, Sala · Em execução
+OS-0305 · EUS, Piscina · Em orçamento</div>` + figTeclas([[['N'], 'novo terceiro'], [['Ctrl', 'K'], 'busca'], [['J', 'K'], 'anda']]) },
+      ];
+      case 'catalogo': return [
+        { t: 'O catálogo tem tela própria', x: 'Os serviços ficam agrupados por macroserviço, com filtro de várias opções e a busca no alto.', f: figDePara([['Configurações › Catálogo técnico', 'Catálogo, no alto']]) },
+        { t: 'Parecidos antes de criar, Desfazer depois de desativar', x: 'Ao digitar um serviço novo, os <b>parecidos</b> aparecem antes, para não nascer repetido. Desativar um serviço tem <b>Desfazer</b> por 8 segundos. Renomear um macroserviço não muda as OS já classificadas.', f: '' },
+      ];
+      case 'configuracoes': return admin ? [
+        { t: 'Seis abas, uma por assunto', x: 'A <b>Auditoria</b> virou a última aba. A Saúde do E-mail está em Integrações, e “Quem autoriza” em Comunicação. Catálogo e Terceiros saíram daqui: têm tela própria.', f: `<div class="fig mini-abas" aria-hidden="true"><span class="on">Acessos</span><span>Território</span><span>Comunicação</span><span>Prioridades</span><span>Integrações</span><span>Auditoria</span></div>` },
+        { t: 'Território: inteira ou só estas sedes', x: 'Cada região de uma pessoa é “<b>inteira</b> (inclui sedes futuras)” ou “<b>só estas sedes</b>”. Antes de salvar, o quadro “Quem passa a ver” mostra quem ganha acesso.', f: '' },
+      ] : [
+        { t: 'Aqui fica o Território', x: 'Você cria sedes e regiões. Editar e excluir ficam com o Admin. Catálogo e Terceiros saíram daqui e têm tela própria no alto.', f: `<div class="fig mini-abas" aria-hidden="true"><span class="on">Território</span></div>` },
+        { t: 'Sede nova, só onde a região é sua inteira', x: 'Você cria sede nas regiões que tem <b>inteiras</b> (as que incluem sedes futuras). A busca procura em código, nome, apelido e região, por cima dos filtros.', f: '' },
+      ];
+      case 'minhas': return [
+        { t: 'As telas agora ficam no alto', x: '<b>Minhas solicitações</b> e <b>Indicadores</b> ficam aqui em cima. O <b>Sair</b> está no menu do seu nome, à direita.', f: figTopo(papel, ['minhas']) },
+        { t: 'Precisa de você', x: 'Quando uma entrega espera a sua validação, ou uma OS concluída espera a sua avaliação, ela aparece <b>primeiro</b>, com o botão pronto.', f: `<div class="fig mini-faixa" aria-hidden="true"><b>Precisa de você (2)</b><div><span><b>OS-0291</b> · Ar da sala 204 pingando</span><span class="acao pri">Validar</span></div><div><span><b>OS-0270</b> · Lâmpadas do corredor queimadas</span><span class="acao">Avaliar</span></div></div>` },
+        { t: 'Uma lista só', x: 'As abertas vêm primeiro, com as paradas há mais tempo no topo. A etapa tem o mesmo nome do link de acompanhamento. <b>Nova solicitação</b> já vem com seu nome e e-mail e volta para esta lista.', f: '' },
+      ];
+    }
+    return [];
+  }
+
+  // ── O "já vi": localStorage, por pessoa, sem campo no servidor ─────────────────
+  // ⚠️ POR PESSOA: no computador da sala, quem entra depois não herda o "já vi" de quem
+  // saiu. Mesmo desenho de `src/views/indicadores/memoria.ts`.
+  const LEVA = '2026-12-virada';
+  const chave = () => `serv3-novidades:${PESSOAS[papel].email.trim().toLowerCase()}`;
+  const semStorage = {};   // o navegador recusou o localStorage: vale só nesta aba
+  function lerMemoria() {
+    try {
+      const m = JSON.parse(localStorage.getItem(chave()) || 'null');
+      if (m && m.leva === LEVA && m.vistas && typeof m.vistas === 'object') return m;
+    } catch { /* cai na memória da aba */ }
+    return semStorage[chave()] || { leva: LEVA, vistas: {}, desligadas: false };
+  }
+  function gravarMemoria(m) {
+    semStorage[chave()] = m;
+    try { localStorage.setItem(chave(), JSON.stringify(m)); } catch { /* fica só na aba */ }
+    mostrarGuardado();
+  }
+  // Data e hora LOCAIS (Fortaleza), nunca o toISOString, que é o instante em UTC.
+  const doisDig = n => String(n).padStart(2, '0');
+  function agoraLocal() { const d = new Date(); return `${d.getFullYear()}-${doisDig(d.getMonth() + 1)}-${doisDig(d.getDate())}T${doisDig(d.getHours())}:${doisDig(d.getMinutes())}`; }
+  const dataHora = iso => `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}, ${iso.slice(11, 16)}`;
+
+  // ── Estado ──────────────────────────────────────────────────────────────────────
+  let papel = 'Admin', tela = 'inicio';
+  let aberto = null;   // { tela, i, lista, origem, volta }
+  let espera;
+
+  function entrada() { return TELAS_DO_PAPEL[papel][0]; }
+
+  function desenharTopo() {
+    const p = PESSOAS[papel];
+    $('nav').innerHTML = TELAS_DO_PAPEL[papel].map(t => {
+      const n = t === 'triagem' ? p.triagem : 0;
+      return `<button type="button" data-tela="${t}" ${t === tela ? 'aria-current="page"' : ''} ${n ? `aria-description="${n} mensagens esperando decisão"` : ''}>${NOME[t]}${n ? `<span class="conta-n" aria-hidden="true">${n}</span>` : ''}</button>`;
+    }).join('');
+    $('conta-nome').textContent = p.nome;
+    $('conta-btn').setAttribute('aria-label', `${p.nome}, menu da conta`);
+    $('conta-nome-2').textContent = p.nome;
+    $('conta-papel').textContent = p.papel;
+    $('conta-email').textContent = p.email;
+  }
+  function desenharTela() {
+    $('titulo-tela').textContent = NOME[tela];
+    $('resumo').textContent = `${PESSOAS[papel].nome} · ${PESSOAS[papel].papel}`;
+    const placas = ['gestao', 'minhas', 'financeiro', 'terceiros', 'catalogo', 'triagem'].includes(tela) ? `<div class="esq-placas" aria-hidden="true">${'<i></i>'.repeat(6)}</div>` : '';
+    $('corpo').innerHTML = `<p class="nota-proto">Fundo ilustrativo. A tela ${esc(NOME[tela])} aprovada está em <a href="${ARQUIVO[tela]}">${ARQUIVO[tela]}</a>. Clique em outra tela no alto para ver o quadro dela na primeira visita.</p>
+      ${placas}<div class="esq-linhas" aria-hidden="true">${'<div><i></i><i></i><i></i></div>'.repeat(11)}</div>`;
+  }
+  function mostrarGuardado() {
+    const m = lerMemoria();
+    $('guardado').textContent = `${chave()}\n${JSON.stringify(m, null, 1)}`;
+    const total = TELAS_DO_PAPEL[papel].length;
+    const vistas = TELAS_DO_PAPEL[papel].filter(t => m.vistas[t]).length;
+    $('estado').textContent = m.desligadas ? `Novidades desligadas por ${PESSOAS[papel].nome.split(' ')[0]} · ${vistas} de ${total} telas vistas` : `${vistas} de ${total} telas vistas · chave ${chave()}`;
+    $('conta-vistas').textContent = `${vistas} de ${total} vistas`;
+  }
+
+  // ── Abrir uma tela: o quadro só na primeira vez, e só depois que ela carregou ──
+  function irPara(t, { focarNav = false } = {}) {
+    clearTimeout(espera);
+    tela = t;
+    desenharTopo(); desenharTela(); mostrarGuardado();
+    if (focarNav) document.querySelector(`#nav [data-tela="${t}"]`)?.focus();
+    const m = lerMemoria();
+    if (m.desligadas || m.vistas[t]) return;
+    // No app: abre quando a carga da tela termina (estado "ok"). Aqui, um respiro de 300 ms.
+    espera = setTimeout(() => abrirNovidades(t, 'primeira'), 300);
+  }
+
+  function abrirNovidades(t, origem) {
+    const lista = passos(t, papel);
+    if (!lista.length) return;
+    aberto = { tela: t, i: 0, lista, origem, volta: document.activeElement };
+    $('nov-tela').textContent = `O que mudou ${NA_TELA[t]}`;
+    desenharPasso(false);
+    $('nov').showModal();
+    $('nov-prox').focus();
+  }
+  function desenharPasso(anunciar = true) {
+    const { i, lista } = aberto;
+    const p = lista[i];
+    const ultimo = i === lista.length - 1;
+    $('nov-passo').innerHTML = `<h3 id="nov-titulo">${p.t}</h3><p id="nov-texto">${p.x}</p>${p.f}`;
+    $('nov-n').textContent = `${i + 1} de ${lista.length}`;
+    $('nov-prog').innerHTML = lista.map((_, k) => `<i class="${k <= i ? 'on' : ''}"></i>`).join('');
+    $('nov-voltar').hidden = i === 0;
+    $('nov-pular').hidden = ultimo;
+    $('nov-prox').innerHTML = ultimo ? `${ic('ok')}Entendi` : `Próximo${ic('seta-direita')}`;
+    $('nov-passo').scrollTop = 0;
+    if (anunciar) $('nov-anuncio').textContent = `Passo ${i + 1} de ${lista.length}: ${p.t}`;
+  }
+  function andar(passo) {
+    if (!aberto) return;
+    const i = aberto.i + passo;
+    if (i < 0) return;
+    if (i >= aberto.lista.length) { fechar('fim'); return; }
+    aberto.i = i;
+    desenharPasso();
+    // O botão que tinha o foco pode ter sumido (Voltar no 1º passo, Pular no último).
+    if (document.activeElement?.hidden || !$('nov').contains(document.activeElement)) $('nov-prox').focus();
+  }
+  function fechar(motivo) {
+    if (!aberto) return;
+    const { tela: t, volta, origem } = aberto;
+    const m = lerMemoria();
+    m.vistas[t] = m.vistas[t] || agoraLocal();   // a 1ª data fica: é quando a pessoa viu
+    if (motivo === 'nunca') m.desligadas = true;
+    gravarMemoria(m);
+    aberto = null;
+    $('nov').close();
+    if (origem === 'indice') $('conta-btn').focus();
+    else if (volta && document.contains(volta) && volta !== document.body) volta.focus();
+    else document.querySelector(`#nav [data-tela="${t}"]`)?.focus();
+    if (motivo === 'nunca') avisar('Novidades desligadas. Para rever ou religar: seu nome › Novidades.');
+    else if (motivo !== 'fim' && origem === 'primeira') avisar('Para rever depois: seu nome › Novidades.');
+  }
+
+  $('nov-prox').addEventListener('click', () => andar(1));
+  $('nov-voltar').addEventListener('click', () => andar(-1));
+  $('nov-pular').addEventListener('click', () => fechar('pular'));
+  $('nov-nunca').addEventListener('click', () => fechar('nunca'));
+  // Esc: o navegador dispara "cancel" no <dialog>; conta como Pular.
+  $('nov').addEventListener('cancel', ev => { ev.preventDefault(); fechar('esc'); });
+  $('nov').addEventListener('keydown', ev => {
+    if (ev.key === 'ArrowRight') { ev.preventDefault(); andar(1); return; }
+    if (ev.key === 'ArrowLeft') { ev.preventDefault(); andar(-1); return; }
+    prenderFoco(ev, $('nov'));
+  });
+  // ⚠️ O showModal já deixa o resto da página inerte, mas o Tab ainda sai para a barra do
+  // navegador. Aqui ele dá a volta dentro do quadro.
+  function prenderFoco(ev, caixa) {
+    if (ev.key !== 'Tab') return;
+    const focaveis = [...caixa.querySelectorAll('button, a[href], input, select, [tabindex]:not([tabindex="-1"])')].filter(el => !el.hidden && !el.disabled && el.offsetParent !== null);
+    if (!focaveis.length) return;
+    const primeiro = focaveis[0], ultimo = focaveis[focaveis.length - 1];
+    if (ev.shiftKey && document.activeElement === primeiro) { ev.preventDefault(); ultimo.focus(); }
+    else if (!ev.shiftKey && document.activeElement === ultimo) { ev.preventDefault(); primeiro.focus(); }
+  }
+
+  // ── O índice "Novidades", no menu do nome ───────────────────────────────────────
+  const ONDE_FOI = {
+    opera: [['Hoje', 'Início'], ['Caixa de Entrada', 'Gestão › painel da OS'], ['Gestão de OS', 'Gestão'], ['Aceitar OS', 'Gestão › Triar'], ['E-mails sem OS', 'Triagem'], ['Sair', 'seu nome › Sair']],
+    Usuario: [['Início (Painel de Tickets)', 'Minhas solicitações'], ['Validar e avaliar', 'Minhas solicitações › Precisa de você'], ['Sair', 'seu nome › Sair']],
+  };
+  function abrirIndice() {
+    fecharConta(false);
+    const m = lerMemoria();
+    const telas = TELAS_DO_PAPEL[papel];
+    $('i-corpo').innerHTML = `<p>Escolha uma tela para rever o que mudou nela.</p>
+      <ul class="i-telas">${telas.map(t => `<li><button type="button" data-rever="${t}"><b>${NOME[t]}</b><span class="dir">${m.vistas[t] ? `<small>visto em ${dataHora(m.vistas[t])}</small>` : '<small class="nao">ainda não visto</small>'}${ic('seta-direita')}</span></button></li>`).join('')}</ul>
+      <label class="i-religar"><input type="checkbox" id="i-mostrar" ${m.desligadas ? '' : 'checked'}><span>Mostrar o quadro na primeira vez que eu abrir cada tela<small>Desmarcado, nenhum quadro abre sozinho. Esta lista continua aqui.</small></span></label>
+      <h3>Onde foi parar</h3>
+      ${figDePara((ONDE_FOI[papel] || ONDE_FOI.opera).concat(papel === 'Admin' ? [['Auditoria', 'Configurações › Auditoria']] : []))}`;
+    $('indice').showModal();
+    $('i-corpo').querySelector('[data-rever]')?.focus();
+  }
+  $('i-corpo').addEventListener('click', ev => {
+    const b = ev.target.closest('[data-rever]');
+    if (!b) return;
+    $('indice').close();
+    abrirNovidades(b.dataset.rever, 'indice');
+  });
+  $('i-corpo').addEventListener('change', ev => {
+    if (ev.target.id !== 'i-mostrar') return;
+    const m = lerMemoria(); m.desligadas = !ev.target.checked; gravarMemoria(m);
+    avisar(ev.target.checked ? 'Quadros religados: aparecem nas telas que você ainda não viu.' : 'Quadros desligados. A lista de Novidades continua no menu do seu nome.');
+  });
+  $('i-fechar').addEventListener('click', () => $('indice').close());
+  $('indice').addEventListener('close', () => { if (!aberto) $('conta-btn').focus(); });
+  $('indice').addEventListener('keydown', ev => prenderFoco(ev, $('indice')));
+
+  // ── Menu da conta: nome, papel, e-mail, Novidades e Sair ───────────────────────
+  function fecharConta(focar) { $('conta-menu').hidden = true; $('conta-btn').setAttribute('aria-expanded', 'false'); if (focar) $('conta-btn').focus(); }
+  $('conta-btn').addEventListener('click', () => {
+    const abrir = $('conta-menu').hidden;
+    $('conta-menu').hidden = !abrir; $('conta-btn').setAttribute('aria-expanded', String(abrir));
+  });
+  $('conta').addEventListener('keydown', ev => { if (ev.key === 'Escape' && !$('conta-menu').hidden) { ev.stopPropagation(); fecharConta(true); } });
+  $('conta').addEventListener('focusout', ev => { if (ev.relatedTarget && !$('conta').contains(ev.relatedTarget)) fecharConta(false); });
+  document.addEventListener('mousedown', ev => { if (!$('conta-menu').hidden && !$('conta').contains(ev.target)) fecharConta(false); });
+  $('abrir-indice').addEventListener('click', abrirIndice);
+  $('sair').addEventListener('click', () => { fecharConta(false); avisar('Sairia da conta. O “já vi” fica guardado para quando voltar.'); });
+
+  $('nav').addEventListener('click', ev => {
+    const b = ev.target.closest('[data-tela]');
+    if (b) irPara(b.dataset.tela, { focarNav: true });
+  });
+
+  // ── Tema, aviso, notas e cenários ───────────────────────────────────────────────
+  let tempoAviso;
+  function avisar(texto) {
+    $('toast').querySelector('span').textContent = texto;
+    $('toast').classList.add('ver');
+    clearTimeout(tempoAviso); tempoAviso = setTimeout(() => $('toast').classList.remove('ver'), 4200);
+  }
+  function aplicarTema(escuro) {
+    document.documentElement.dataset.tema = escuro ? 'escuro' : 'claro';
+    $('tema').innerHTML = `${ic(escuro ? 'sol' : 'lua')}<span class="rot-tema">${escuro ? 'Claro' : 'Escuro'}</span>`;
+    $('tema').setAttribute('aria-label', `Mudar para o tema ${escuro ? 'claro' : 'escuro'}`);
+  }
+  $('tema').addEventListener('click', () => aplicarTema(document.documentElement.dataset.tema !== 'escuro'));
+  $('notas').addEventListener('change', ev => document.body.classList.toggle('sem-notas', !ev.target.checked));
+
+  function situacao(s, telaPedida) {
+    $('situacao').value = s;
+    const todas = TELAS_DO_PAPEL[papel];
+    const quando = '2026-12-16T08:05';
+    const vistas = {};
+    if (s === 'algumas') [entrada(), 'gestao'].filter(t => todas.includes(t)).forEach(t => { vistas[t] = quando; });
+    if (s === 'todas') todas.forEach(t => { vistas[t] = quando; });
+    if (s === 'desligadas') vistas[entrada()] = quando;
+    gravarMemoria({ leva: LEVA, vistas, desligadas: s === 'desligadas' });
+    if (aberto) { aberto = null; $('nov').close(); }
+    if ($('indice').open) $('indice').close();
+    irPara(todas.includes(telaPedida) ? telaPedida : entrada());
+    if (s === 'todas' || s === 'desligadas') avisar(s === 'todas' ? 'Nenhum quadro abre: todas as telas já foram vistas. Rever: seu nome › Novidades.' : 'Nenhum quadro abre sozinho. Rever ou religar: seu nome › Novidades.');
+  }
+  $('situacao').addEventListener('change', ev => situacao(ev.target.value, tela));
+  $('perfil').addEventListener('change', ev => { papel = ev.target.value; situacao($('situacao').value, entrada()); });
+
+  const qs = new URLSearchParams(location.search);
+  if (['Gestor', 'Usuario'].includes(qs.get('perfil'))) { papel = qs.get('perfil'); $('perfil').value = papel; }
+  if (qs.get('notas') === '0') { $('notas').checked = false; document.body.classList.add('sem-notas'); }
+  if (qs.get('fechar-notas') === '1') $('notas-topo').open = false;
+  aplicarTema(qs.get('tema') === 'escuro');
+  situacao(['algumas', 'todas', 'desligadas'].includes(qs.get('situacao')) ? qs.get('situacao') : 'primeira', qs.get('tela'));
+</script>
+</body>
+</html>

@@ -89,6 +89,7 @@ const RevisaoSemanalView = lazyWithAutoRecovery(() => import('./views/RevisaoSem
 const AvaliacaoView = lazyWithAutoRecovery(() => import('./views/AvaliacaoView'));
 const FinanceiroView = lazyWithAutoRecovery(async () => ({ default: (await import('./views/financeiro/FinanceiroView')).FinanceiroView }));
 const HomeView = lazyWithAutoRecovery(async () => ({ default: (await import('./views/HomeView')).HomeView }));
+const MinhasSolicitacoesView = lazyWithAutoRecovery(async () => ({ default: (await import('./views/solicitante/MinhasSolicitacoesView')).MinhasSolicitacoesView }));
 const InboxView = lazyWithAutoRecovery(async () => ({ default: (await import('./views/InboxView')).InboxView }));
 const OsBoardView = lazyWithAutoRecovery(async () => ({ default: (await import('./views/OsBoardView')).OsBoardView }));
 const GestaoView = lazyWithAutoRecovery(async () => ({ default: (await import('./views/gestao/GestaoView')).GestaoView }));
@@ -269,6 +270,7 @@ export default function App() {
    * não há menu do topo) e fora da própria Triagem, que devolve o número da lista dela.
    */
   const telaComMenuDoTopo =
+    (currentView === VIEWS.HOME && isRequesterRole) ||
     currentView === VIEWS.GESTAO ||
     currentView === VIEWS.KPI ||
     currentView === VIEWS.FINANCE ||
@@ -585,7 +587,8 @@ export default function App() {
   const conteudo = (
     <ErrorBoundary resetKey={currentView}>
       <Suspense fallback={<ViewLoader />}>
-        {currentView === VIEWS.HOME && <HomeView />}
+        {/* O Usuario tem a tela dele desde a F3.11; o Início antigo fica para os outros até a F3.12. */}
+        {currentView === VIEWS.HOME && (isRequesterRole ? <MinhasSolicitacoesView /> : <HomeView />)}
         {currentView === VIEWS.TODAY && canAccessToday && <TodayView />}
         {currentView === VIEWS.INBOX && canAccessInbox && <InboxView />}
         {currentView === VIEWS.OS_BOARD && canAccessOsBoard && <OsBoardView />}
@@ -609,6 +612,7 @@ export default function App() {
    * Nada é publicado antes do fim do remodelamento: a mistura só existe em desenvolvimento.
    */
   const usaMoldura =
+    (currentView === VIEWS.HOME && isRequesterRole) ||
     currentView === VIEWS.GESTAO ||
     currentView === VIEWS.KPI ||
     currentView === VIEWS.FINANCE ||

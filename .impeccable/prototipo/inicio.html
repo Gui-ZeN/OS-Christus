@@ -1,0 +1,578 @@
+<!doctype html>
+<html lang="pt-BR" data-tema="claro">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Início · Serv3 (protótipo)</title>
+<link rel="icon" href="favicon-serv3.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Condensed:wght@500;600;700;800&display=swap" rel="stylesheet">
+<style>
+  /* Tokens idênticos aos de financeiro.html / indicadores.html (aprovados). */
+  :root, [data-tema="claro"] {
+    --chao: #F4F4F1; --placa: #FFFFFF; --tinta: #15171A; --tinta-2: #4E5258; --tinta-3: #6E7277;
+    --regua: #D6D6D1; --regua-forte: #15171A; --topo: #15171A; --topo-tinta: #F4F4F1;
+    --amarelo: #FFC400; --sobre-amarelo: #15171A;
+    --vermelho: #C8102E; --sobre-vermelho: #FFFFFF; --vermelho-texto: #C8102E;
+    --verde: #00843D; --verde-texto: #00843D; --sobre-verde: #FFFFFF;
+    --azul: #0057B8; --sobre-azul: #FFFFFF; --azul-claro: #E6EEF8;
+    --selecao: #FFE28A; --borda-topo: #4A4E55; --sombra: rgb(0 0 0 / .2);
+  }
+  [data-tema="escuro"] {
+    --chao: #111315; --placa: #1A1D21; --tinta: #ECECE8; --tinta-2: #B9BCC0; --tinta-3: #969A9F;
+    --regua: #2C3036; --regua-forte: #ECECE8; --topo: #08090A; --topo-tinta: #ECECE8;
+    --amarelo: #FFC400; --sobre-amarelo: #15171A;
+    --vermelho: #E5384F; --sobre-vermelho: #FFFFFF; --vermelho-texto: #F0566A;
+    --verde: #2DB36A; --verde-texto: #3CC47A; --sobre-verde: #0B1A10;
+    --azul: #4D8DFF; --sobre-azul: #0A1424; --azul-claro: #1B2A42;
+    --selecao: #6B5200; --borda-topo: #4A4E55; --sombra: rgb(0 0 0 / .45);
+  }
+  * { box-sizing: border-box; margin: 0; }
+  html, body { height: 100%; }
+  body { background: var(--chao); color: var(--tinta); font: 400 14px/1.45 "Barlow", sans-serif; overflow: hidden; }
+  ::selection { background: var(--selecao); color: var(--tinta); }
+  :focus-visible { outline: 3px solid var(--azul); outline-offset: 2px; }
+  * { scrollbar-width: thin; scrollbar-color: var(--regua) transparent; }
+  button { font: inherit; color: inherit; cursor: pointer; }
+  .num { font-variant-numeric: tabular-nums; }
+  svg.ic { width: 16px; height: 16px; flex: none; }
+  [hidden] { display: none !important; }
+
+  .app { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: 52px auto auto 1fr 30px; height: 100vh; height: 100dvh; }
+  .notas-topo { grid-row: 2; } .cab-tela { grid-row: 3; } .corpo { grid-row: 4; } .rodape { grid-row: 5; }
+
+  /* ── Topo ───────────────────────────────────────────────────────────────── */
+  .topo { display: flex; align-items: center; gap: 22px; padding: 0 18px; background: var(--topo); color: var(--topo-tinta); position: relative; z-index: 8; }
+  .topo :focus-visible { outline-color: var(--topo-tinta); }
+  .marca { display: inline-flex; align-items: center; gap: .06em; font: 800 26px/1 "Barlow Condensed", sans-serif; letter-spacing: .02em; color: var(--topo-tinta); user-select: none; }
+  .marca-placa { display: inline-flex; align-items: center; justify-content: center; height: 1.08em; min-width: .9em; padding: 0 .16em; background: var(--amarelo); color: var(--sobre-amarelo); border: 2px solid var(--sobre-amarelo); border-radius: 3px; }
+  .nav { display: flex; gap: 20px; }
+  .nav a { display: inline-flex; align-items: center; gap: 6px; color: var(--topo-tinta); opacity: .6; text-decoration: none; font-size: 15px; padding: 4px 0; border-bottom: 3px solid transparent; white-space: nowrap; }
+  .nav a[aria-current] { opacity: 1; border-color: var(--amarelo); }
+  .nav a:hover { opacity: 1; }
+  .nav a .conta-n { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 18px; padding: 0 5px; border-radius: 2px; background: var(--amarelo); color: var(--sobre-amarelo); font: 700 13px/1 "Barlow"; font-variant-numeric: tabular-nums; }
+  .nav a:has(.conta-n) { opacity: 1; }
+  .topo-dir { margin-left: auto; display: flex; gap: 8px; align-items: center; }
+  .botao-topo { display: inline-flex; align-items: center; gap: 6px; background: transparent; border: 1.5px solid var(--borda-topo); color: var(--topo-tinta); border-radius: 3px; height: 30px; padding: 0 10px; font-size: 13px; white-space: nowrap; }
+  .botao-topo:hover { border-color: var(--topo-tinta); }
+
+  /* ── Notas do protótipo ─────────────────────────────────────────────────── */
+  .notas-topo { background: var(--placa); border-bottom: 1.5px dashed var(--azul); max-height: 38vh; overflow: auto; }
+  .notas-topo summary { display: flex; align-items: center; gap: 10px; padding: 7px 18px; cursor: pointer; font-size: 13px; color: var(--tinta-2); list-style: none; }
+  .notas-topo summary::-webkit-details-marker { display: none; }
+  .notas-topo summary::before { content: "Protótipo"; font: 700 11px/18px "Barlow Condensed"; letter-spacing: .08em; text-transform: uppercase; color: var(--azul); }
+  .notas-topo summary b { color: var(--tinta); font-weight: 600; }
+  .notas-topo summary .seta { margin-left: auto; transition: transform .15s; }
+  .notas-topo[open] summary .seta { transform: rotate(180deg); }
+  .notas-grade { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px 28px; padding: 2px 18px 12px; font-size: 12.5px; color: var(--tinta-2); }
+  .notas-grade h3 { font: 700 13px "Barlow Condensed"; letter-spacing: .06em; text-transform: uppercase; color: var(--tinta); margin: 6px 0 3px; }
+  .notas-grade ul, .notas-grade ol { padding-left: 17px; display: grid; gap: 3px; }
+  .notas-grade b { color: var(--tinta); font-weight: 600; }
+  .notas-grade code, .nota-proto code { font: 600 12px "Barlow"; color: var(--tinta); }
+  body.sem-notas .notas-topo, body.sem-notas .nota-proto { display: none; }
+  .nota-proto { display: block; padding: 6px 9px; border: 1.5px dashed var(--azul); border-radius: 3px; font-size: 12.5px; color: var(--tinta-2); overflow-wrap: anywhere; }
+  .nota-proto::before { content: "Protótipo"; display: inline-block; margin-right: 8px; font: 700 11px/18px "Barlow Condensed"; letter-spacing: .08em; text-transform: uppercase; color: var(--azul); }
+
+  /* ── Cabeçalho ─────────────────────────────────────────────────────────── */
+  .cab-tela { display: flex; align-items: center; gap: 8px 16px; padding: 0 18px; min-height: 50px; background: var(--placa); border-bottom: 1px solid var(--regua); flex-wrap: wrap; }
+  .cab-tela h1 { font: 800 22px/1 "Barlow Condensed"; letter-spacing: .03em; text-transform: uppercase; }
+  .resumo { font-size: 14px; color: var(--tinta-2); }
+  .resumo b { color: var(--tinta); font-weight: 600; }
+  .cab-tela .acao { margin-left: auto; }
+
+  /* ── Corpo: o que precisa de você (largo) + próximas ações (estreito) ────── */
+  .corpo { display: grid; grid-template-columns: minmax(0, 1fr) 360px; min-height: 0; }
+  .corpo.sem-agenda { grid-template-columns: minmax(0, 1fr); }
+  .principal { overflow: auto; min-height: 0; padding-bottom: 18px; }
+  .principal > .nota-proto { margin: 10px 18px 0; }
+  .bloco h2 { display: flex; align-items: baseline; gap: 10px; padding: 14px 18px 6px; font: 800 15px "Barlow Condensed"; letter-spacing: .05em; text-transform: uppercase; border-bottom: 2px solid var(--regua-forte); }
+  .bloco h2 small { font: 400 13px "Barlow"; letter-spacing: 0; text-transform: none; color: var(--tinta-2); }
+  .itens { list-style: none; padding: 0; }
+  .item { display: grid; grid-template-columns: 92px minmax(0, 1fr) auto; gap: 2px 16px; align-items: center; width: 100%; min-height: 62px; padding: 6px 18px; border: 0; border-bottom: 1px solid var(--regua); background: transparent; text-align: left; }
+  .item:hover { background: var(--placa); }
+  .item:hover .destino { color: var(--tinta); }
+  .item:active { transform: translateY(1px); }
+  .item .n { font: 800 36px/1 "Barlow Condensed"; letter-spacing: .01em; font-variant-numeric: tabular-nums; text-align: right; }
+  .item .o-que { display: grid; gap: 1px; min-width: 0; }
+  .item .o-que b { display: inline-flex; align-items: center; gap: 8px; font-size: 16px; font-weight: 600; }
+  .item .o-que b svg { color: var(--tinta-2); }
+  .item .o-que > span { padding-left: 24px; }
+  .bloco h2 svg, .agenda > h2 svg { align-self: center; }
+
+  /* O tempo, ligado ao trabalho (TempoEmFortaleza.tsx): seco fala baixo, chuva fala alto. */
+  .clima-caixa { padding: 10px 16px; border-bottom: 1px solid var(--regua); }
+  .principal > .clima-caixa { padding: 14px 18px 0; border: 0; }
+  .clima.seco { display: flex; align-items: center; gap: 10px; color: var(--tinta-2); font-size: 14px; }
+  .clima.seco .temp { font: 700 20px "Barlow Condensed"; color: var(--tinta); font-variant-numeric: tabular-nums; }
+  .clima.seco span:last-child { display: inline-flex; align-items: center; gap: 6px; }
+  .clima.chuva { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 8px 10px 8px 12px; border: 1.5px solid var(--azul); border-radius: 3px; background: var(--azul-claro); }
+  .clima.chuva > svg { width: 20px; height: 20px; color: var(--azul); }
+  .clima.chuva .txt { line-height: 1.2; }
+  .clima.chuva .txt b { font: 700 19px "Barlow Condensed"; font-variant-numeric: tabular-nums; }
+  .clima.chuva .txt small { display: block; font-size: 12.5px; color: var(--tinta-2); font-variant-numeric: tabular-nums; }
+  .goteira { margin-left: auto; display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 4px 10px; border: 1.5px solid var(--azul); border-radius: 3px; background: var(--placa); text-align: left; }
+  .goteira:hover { background: var(--chao); }
+  .goteira > svg:first-child { color: var(--azul); }
+  .goteira > svg:last-child { width: 14px; height: 14px; color: var(--azul); }
+  /* ≥ 90%: gotas caindo DENTRO do bloco, atrás do texto. É desenho de previsão, não de
+     observação: o texto nunca diz "chovendo". Com movimento reduzido, as gotas ficam paradas. */
+  .clima.quase { position: relative; overflow: hidden; isolation: isolate; }
+  .gotas { position: absolute; inset: 0; z-index: -1; pointer-events: none; }
+  .gotas i { position: absolute; top: -14px; left: var(--x); width: 1.5px; height: 11px; border-radius: 1px; background: var(--azul); opacity: .35; animation: cair 1.15s linear var(--d) infinite; }
+  @keyframes cair { to { transform: translateY(78px); } }
+  @media (prefers-reduced-motion: reduce) { .gotas i { animation: none; top: var(--y); } }
+  .goteira b { display: block; font: 700 17px/1 "Barlow Condensed"; font-variant-numeric: tabular-nums; }
+  .goteira small { display: block; font-size: 12px; color: var(--tinta-2); white-space: nowrap; }
+  .clima.chuva .txt b { display: flex; flex-wrap: wrap; column-gap: .3em; }
+  .clima.chuva .txt b span { white-space: nowrap; }
+  .item .o-que span { font-size: 13.5px; color: var(--tinta-2); }
+  .item .destino { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--tinta-2); white-space: nowrap; }
+  .em-dia { display: grid; gap: 6px; justify-items: start; padding: 22px 18px 8px; color: var(--tinta-2); font-size: 15px; max-width: 72ch; }
+  .em-dia b { display: inline-flex; gap: 10px; align-items: center; color: var(--tinta); font-size: 19px; }
+  .em-dia b svg { width: 20px; height: 20px; color: var(--verde-texto); }
+
+  .agenda-linha { display: flex; align-items: center; gap: 10px; margin: 18px 18px 0; padding: 8px 12px; border: 1.5px solid var(--regua); border-radius: 3px; background: var(--placa); font-size: 14px; color: var(--tinta-2); }
+  .agenda-linha svg { color: var(--tinta-2); }
+  .agenda-linha b { color: var(--tinta); font-weight: 600; }
+
+  /* A agenda: coluna estreita, secundária. Nada nela cobra nem confirma visita. */
+  .agenda { overflow: auto; min-height: 0; background: var(--placa); border-left: 1px solid var(--regua); }
+  .agenda > h2 { display: flex; align-items: baseline; gap: 8px; padding: 14px 16px 6px; font: 800 15px "Barlow Condensed"; letter-spacing: .05em; text-transform: uppercase; border-bottom: 1px solid var(--regua-forte); position: sticky; top: 0; background: var(--placa); z-index: 1; }
+  .agenda > h2 small { font: 400 13px "Barlow"; letter-spacing: 0; text-transform: none; color: var(--tinta-2); }
+  .agenda h3 { display: flex; gap: 6px; align-items: baseline; padding: 10px 16px 4px; font: 600 13px "Barlow"; color: var(--tinta-2); }
+  .agenda h3 .n { font-variant-numeric: tabular-nums; color: var(--tinta); }
+  .agenda h3.vencidas { color: var(--vermelho-texto); }
+  .agenda h3.vencidas .n { color: var(--vermelho-texto); }
+  .acoes { list-style: none; padding: 0; }
+  .acao-ag { display: grid; grid-template-columns: 54px minmax(0, 1fr); gap: 0 10px; width: 100%; padding: 6px 16px; border: 0; border-bottom: 1px solid var(--regua); background: transparent; text-align: left; }
+  .acao-ag:hover { background: var(--chao); }
+  .acao-ag .quando { font: 700 14px/1.3 "Barlow Condensed"; letter-spacing: .02em; font-variant-numeric: tabular-nums; }
+  .acao-ag .quando small { display: block; font: 400 12px "Barlow"; color: var(--tinta-2); letter-spacing: 0; }
+  .acao-ag .quando.venceu, .acao-ag .quando.venceu small { color: var(--vermelho-texto); }
+  .acao-ag .que { font-size: 14px; overflow-wrap: anywhere; }
+  .acao-ag .os { display: block; font-size: 12.5px; color: var(--tinta-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .acao-ag .os .id { font: 700 13px "Barlow Condensed"; letter-spacing: .02em; color: var(--tinta); }
+  .mais { padding: 6px 16px 8px; }
+  .link-btn { border: 0; background: transparent; color: var(--azul); font-weight: 600; padding: 2px 0; min-height: 24px; text-decoration: underline; text-underline-offset: 3px; }
+
+  .acao { display: inline-flex; justify-content: center; align-items: center; gap: 6px; height: 34px; padding: 0 12px; border: 2px solid var(--regua-forte); background: var(--placa); color: var(--tinta); border-radius: 3px; font: 700 13px "Barlow Condensed"; letter-spacing: .05em; text-transform: uppercase; white-space: nowrap; text-decoration: none; }
+  .acao:hover { background: var(--chao); }
+  .acao:active { transform: translateY(1px); }
+  .acao.pri { background: var(--azul); border-color: var(--azul); color: var(--sobre-azul); }
+  .acao.pri:hover { filter: brightness(1.08); }
+
+  .vazio { padding: 40px 24px; color: var(--tinta-2); font-size: 15px; max-width: 72ch; display: grid; gap: 6px; justify-items: start; align-content: start; }
+  .vazio b { display: inline-flex; gap: 10px; align-items: center; color: var(--tinta); font-size: 19px; }
+  .vazio b svg { width: 20px; height: 20px; }
+  .vazio .acao { margin-top: 8px; }
+  .erro-carga b { color: var(--vermelho-texto); }
+  .carregando svg { animation: girar 1s linear infinite; }
+  @keyframes girar { to { transform: rotate(360deg); } }
+
+  /* ── "Sem tela inicial": a Gestão, como seria depois do login ───────────── */
+  .direto { position: fixed; inset: 0 0 30px 0; z-index: 30; background: var(--chao); display: grid; grid-template-rows: auto 1fr; }
+  .direto p { padding: 7px 18px; font-size: 13px; color: var(--tinta-2); border-bottom: 1.5px dashed var(--azul); background: var(--placa); }
+  .direto p b { color: var(--tinta); }
+  .direto iframe { width: 100%; height: 100%; border: 0; }
+
+  .rodape { display: flex; align-items: center; gap: 16px; padding: 0 18px; border-top: 1px solid var(--regua); font-size: 12px; color: var(--tinta-2); white-space: nowrap; overflow: hidden; background: var(--chao); position: relative; z-index: 31; }
+  .rodape .custo { overflow: hidden; text-overflow: ellipsis; }
+  .rodape .cenario { margin-left: auto; display: inline-flex; gap: 8px; align-items: center; }
+  .rodape select { font-size: 12px; height: 24px; border: 1.5px solid var(--regua-forte); border-radius: 3px; background: var(--placa); color: var(--tinta); }
+  .rodape input[type="checkbox"] { width: 16px; height: 16px; accent-color: var(--azul); }
+  .rodape label { display: inline-flex; align-items: center; gap: 4px; min-height: 24px; }
+
+  .toast { position: fixed; left: 18px; bottom: 44px; z-index: 40; display: flex; align-items: center; gap: 10px; background: var(--tinta); color: var(--chao); padding: 10px 14px; border-radius: 3px; font-size: 14px; box-shadow: 0 6px 18px var(--sombra); transform: translateY(12px); opacity: 0; transition: transform .25s cubic-bezier(.16,1,.3,1), opacity .25s; pointer-events: none; max-width: min(640px, calc(100vw - 36px)); }
+  .toast.ver { transform: none; opacity: 1; }
+  .toast svg { color: var(--amarelo); }
+  @media (prefers-reduced-motion: reduce) { .toast, .notas-topo summary .seta { transition: none; } .carregando svg { animation: none; } }
+
+  @media (max-width: 1366px) { .nav { gap: 14px; } .nav a { font-size: 14px; } .topo { gap: 16px; } }
+  @media (max-width: 1200px) {
+    .corpo { grid-template-columns: minmax(0, 1fr) 300px; }
+    .item { grid-template-columns: 76px minmax(0, 1fr); }
+    .item .n { font-size: 30px; }
+    .item .destino { grid-column: 2; }
+    .notas-grade { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .nav { gap: 12px; } .nav a { font-size: 13.5px; }
+    .rodape .custo { display: none; }
+  }
+  @media (max-width: 760px) {
+    body { overflow: auto; }
+    .app { height: auto; min-height: 100dvh; grid-template-rows: auto auto auto auto auto; }
+    .topo { flex-wrap: wrap; gap: 8px 14px; padding: 8px 12px; }
+    .nav { order: 3; flex-basis: 100%; flex-wrap: wrap; gap: 4px 14px; }
+    .botao-topo span { display: none; }
+    .notas-grade { grid-template-columns: minmax(0, 1fr); }
+    .cab-tela { padding: 8px 12px; }
+    .cab-tela .acao { margin-left: 0; }
+    .corpo, .corpo.sem-agenda { grid-template-columns: minmax(0, 1fr); }
+    .principal, .agenda { overflow: visible; }
+    .agenda { border-left: 0; border-top: 2px solid var(--regua-forte); }
+    .item { padding: 6px 12px; grid-template-columns: 58px minmax(0, 1fr); }
+    .item .n { font-size: 28px; }
+    .bloco h2 { padding: 14px 12px 6px; }
+    .rodape { padding: 6px 12px; flex-wrap: wrap; white-space: normal; }
+    .rodape .cenario { flex-wrap: wrap; margin-left: 0; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="topo">
+    <span class="marca" role="img" aria-label="Serv3, Grupo Christus">SERV<span class="marca-placa">3</span></span>
+    <nav class="nav" aria-label="Telas" id="nav"></nav>
+    <div class="topo-dir">
+      <button class="botao-topo" id="tema" type="button"></button>
+      <button class="botao-topo" id="conta" type="button" aria-expanded="false"><span id="conta-nome"></span><svg class="ic" aria-hidden="true" style="width:14px;height:14px"><use href="sprite.svg#seta-baixo"/></svg></button>
+    </div>
+  </header>
+
+  <details class="notas-topo" id="notas-topo" open>
+    <summary><span><b>Início (para decidir):</b> vale uma tela entre o login e a Gestão? Só com dados que já existem; a Hoje e a cobrança continuam saindo.</span><svg class="ic seta" aria-hidden="true"><use href="sprite.svg#seta-baixo"/></svg></summary>
+    <div class="notas-grade">
+      <div>
+        <h3>A pergunta</h3>
+        <ul>
+          <li>Na virada (F3.12) a <b>Hoje</b> sai (18 próximas ações em 60 dias por 2 pessoas, 0 cobranças) e o plano é <b>entrar direto na Gestão</b>.</li>
+          <li>Esta tela é a alternativa: <b>o que precisa de você</b> em poucos números, cada um abre a Gestão já filtrada. Número zerado não aparece (regra que o Início de hoje já segue).</li>
+          <li><b>Custo:</b> um clique a mais por dia para quem só quer a lista. Compare no cenário <b>“Sem tela inicial”</b>.</li>
+        </ul>
+        <h3>De onde vem cada número (nada novo)</h3>
+        <ul>
+          <li><b>E-mails soltos:</b> o contador da Triagem (F3.6), o mesmo do menu.</li>
+          <li><b>Nova OS, Sem responsável, Travadas, Suspensas:</b> as placas da Gestão (<code>fila.ts</code>), com o mesmo número que a placa mostra.</li>
+          <li><b>Sem andamento:</b> <code>semAndamento</code> da linha (calculado no servidor).</li>
+          <li><b>Esperando o solicitante validar:</b> status “Aguardando aprovação da manutenção”. Abre a Gestão pelo <code>?recorte=</code> de IDs, o mesmo caminho dos Indicadores.</li>
+          <li><b>Sob sua responsabilidade:</b> a Gestão com <b>Minhas</b> ligado.</li>
+        </ul>
+      </div>
+      <div>
+        <h3>Próximas ações (secundária)</h3>
+        <ul>
+          <li>Coluna estreita à direita: <b>Vencidas · Hoje · Esta semana</b>, lidas de <code>nextAction</code> (o que, quando, quem). Cada item abre a OS na Gestão.</li>
+          <li>Vazia, vira <b>uma linha</b> debaixo dos números e a coluna some.</li>
+          <li>Sem “Cobrar”, sem “Confirmar visita”, sem “Sem próxima ação”: saem com a Hoje. Visita de fornecedor aparece como qualquer ação, só para ler.</li>
+          <li>Vermelho só em <b>vencida</b>, que é atraso.</li>
+        </ul>
+        <h3>O tempo (o bloco da Hoje, acima da agenda)</h3>
+        <ul>
+          <li>Open-Meteo no navegador (<code>weatherApi.ts</code>): temperatura agora + a maior chance de chuva nas próximas 8 h e em quantas horas é o pico. Aqui, fixo (rodapé “Tempo”).</li>
+          <li><b>&lt; 40%:</b> uma linha discreta. <b>40–89%:</b> “Pode chover · 60% em 3 h”, com fundo e ícone parado. <b>≥ 90%</b> (novo, pedido do dono): “Chuva quase certa”, com gotas caindo dentro do bloco; com movimento reduzido, paradas.</li>
+          <li>Com chuva relevante e OS de água abertas, o botão “N de goteira” abre a Gestão na placa Goteira, como na Hoje.</li>
+          <li>Falhou, <b>o bloco some</b>, sem tarja. E nunca escreve “chovendo”: é previsão de modelo, que já errou nos dois sentidos.</li>
+        </ul>
+        <h3>Do Início de hoje (<code>HomeView</code>, “Painel operacional”)</h3>
+        <ul>
+          <li><b>Fica:</b> zero não aparece; número abre a Gestão filtrada, limpando o resto do filtro; suspensa vigente fora dos números.</li>
+          <li><b>Sai:</b> “Olá”, subtítulo, região/sede em select (o território já vem do servidor), “Próximas decisões” (Liberar pagamentos vai ao Financeiro, que tem a própria régua) e o trio de entrega.</li>
+        </ul>
+      </div>
+      <div>
+        <h3>Por papel</h3>
+        <ul>
+          <li><b>Admin e Gestor:</b> triar e distribuir + acompanhar, e a agenda.</li>
+          <li><b>Diretor:</b> não tria nem distribui; vê só “Para acompanhar” e a agenda do território, para ler.</li>
+        </ul>
+        <h3>Para o dono decidir</h3>
+        <ol>
+          <li>Ter a tela inicial, ou entrar direto na Gestão?</li>
+          <li>Se tiver: a agenda mostra as ações de todo o território (como aqui, com o nome de quem responde) ou só as suas?</li>
+          <li>“Esperando o solicitante validar” entra? É espera do outro lado, não trabalho seu; está aqui porque ninguém mais olha.</li>
+        </ol>
+        <h3>Cenários</h3>
+        <ul><li>Rodapé ou URL (<code>?cenario=agenda-cheia&amp;perfil=Diretor&amp;tema=escuro&amp;notas=0</code>). Hoje = terça, 16/12/2026; tudo fictício.</li></ul>
+      </div>
+    </div>
+  </details>
+
+  <div class="cab-tela" id="cab">
+    <h1>Início</h1>
+    <span class="resumo" id="resumo"></span>
+    <a class="acao pri" href="gestao.html" id="ir-gestao"><svg class="ic" aria-hidden="true"><use href="sprite.svg#quadro"/></svg>Ir para a Gestão</a>
+  </div>
+
+  <main class="corpo" id="corpo"></main>
+
+  <footer class="rodape">
+    <span class="custo">Custo da tela inicial: um clique a mais por dia para quem só quer a lista.</span>
+    <span class="cenario">
+      <label><input type="checkbox" id="notas" checked>Notas</label>
+      <label for="perfil">Perfil</label>
+      <select id="perfil"><option>Admin</option><option>Gestor</option><option>Diretor</option></select>
+      <label for="clima-sel">Tempo</label>
+      <select id="clima-sel">
+        <option value="92">92%: chuva quase certa (gotas)</option>
+        <option value="60">60%: pode chover</option>
+        <option value="20">20%: sem chuva (uma linha)</option>
+        <option value="indisponivel">indisponível (bloco some)</option>
+      </select>
+      <label for="cenario">Protótipo · dados fictícios · cenário</label>
+      <select id="cenario">
+        <option value="normal">Com o que fazer (o normal)</option>
+        <option value="agenda-cheia">Agenda cheia</option>
+        <option value="agenda-vazia">Agenda vazia (vira uma linha)</option>
+        <option value="em-dia">Nada esperando por você</option>
+        <option value="direto">Sem tela inicial (login entra na Gestão)</option>
+        <option value="carregando">Carregando</option>
+        <option value="falha">Erro ao carregar</option>
+      </select></span>
+  </footer>
+</div>
+
+<div class="toast" id="toast" role="status"><svg class="ic" aria-hidden="true"><use href="sprite.svg#seta-longa-direita"/></svg><span></span></div>
+
+<script>
+  const ic = n => `<svg class="ic" aria-hidden="true"><use href="sprite.svg#${n}"/></svg>`;
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const plural = (n, um, varios) => `${n} ${n === 1 ? um : varios}`;
+  const HOJE = '2026-12-16';
+  const SEMANA = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
+  const dias = iso => Math.round((Date.parse(HOJE) - Date.parse(iso.slice(0, 10))) / 864e5);
+  const dataCurta = iso => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
+  const diaDaSemana = iso => SEMANA[new Date(iso.slice(0, 10) + 'T12:00:00').getDay()];
+
+  // ── Quem está logado e o território (fictício) ─────────────────────────────
+  const PESSOAS = {
+    Admin: { nome: 'Helena Vasconcelos', sedes: 'todas as 11 sedes', abertas: 208 },
+    Gestor: { nome: 'Joana Prado', sedes: '5 sedes do seu território', abertas: 96 },
+    Diretor: { nome: 'Otávio Rezende', sedes: '3 sedes da sua diretoria', abertas: 41 },
+  };
+
+  // ── Os números: cada um é uma porta para a Gestão (ou a Triagem) filtrada ───
+  // [chave, grupo, rótulo, detalhe, destino, valores por papel]
+  const NUMEROS = [
+    ['soltos', 'triar', 'E-mails soltos na Triagem', 'chegaram sem virar OS; esperam decisão', 'Triagem', { Admin: 4, Gestor: 2, Diretor: null }],
+    ['nova', 'triar', 'Nova OS para triar', d => `a mais antiga chegou há ${d.nova} dias`, 'Gestão › Nova OS', { Admin: 6, Gestor: 3, Diretor: null }],
+    ['semResp', 'triar', 'Sem responsável', 'ninguém responde por elas não pararem', 'Gestão › Sem responsável', { Admin: 11, Gestor: 5, Diretor: null }],
+    ['travadas', 'triar', 'Travadas', 'falta classificar para a etapa avançar', 'Gestão › Travadas', { Admin: 18, Gestor: 7, Diretor: null }],
+    ['minhas', 'acompanhar', 'Sob sua responsabilidade', 'abertas com você como responsável', 'Gestão › Minhas', { Admin: 9, Gestor: 14, Diretor: null }],
+    ['semAnd', 'acompanhar', 'Sem andamento', d => `a mais antiga parada há ${d.semAnd} dias na etapa`, 'Gestão · estas OS', { Admin: 23, Gestor: 9, Diretor: 6 }],
+    ['validar', 'acompanhar', 'Esperando o solicitante validar', d => `execução concluída; ${d.validar} há mais de 7 dias`, 'Gestão · estas OS', { Admin: 5, Gestor: 3, Diretor: 2 }],
+    ['susp', 'acompanhar', 'Suspensas', 'com motivo e data de revisão; fora dos outros números', 'Gestão › Suspensas', { Admin: 7, Gestor: 2, Diretor: 1 }],
+  ];
+  const ICONE = { soltos: 'email-solto', nova: 'triar', semResp: 'pessoa', travadas: 'cadeado', minhas: 'maleta', semAnd: 'ampulheta', validar: 'ok-duplo', susp: 'pausa' };
+  const ICONE_DO_GRUPO = { triar: 'caixas', acompanhar: 'atividade' };
+  // O tempo de Fortaleza: no app vem do Open-Meteo, no navegador (weatherApi.ts). Aqui, fixo por cenário.
+  const CLIMA = {
+    20: { temperatura: 31.2, chanceDeChuva: 20, horasAteOPico: 5 },
+    60: { temperatura: 29.4, chanceDeChuva: 60, horasAteOPico: 3 },
+    92: { temperatura: 27.8, chanceDeChuva: 92, horasAteOPico: 2 },
+    indisponivel: null,
+  };
+  const CHANCE_RELEVANTE = 40;      // o mesmo corte de TempoEmFortaleza.tsx
+  const CHANCE_QUASE_CERTA = 90;    // novo, a pedido do dono: daqui para cima o bloco ganha gotas
+  const OS_DE_AGUA = { Admin: 6, Gestor: 3, Diretor: 1 };
+  let climaAtual = '92';
+  const DETALHES = { Admin: { nova: 3, semAnd: 112, validar: 2 }, Gestor: { nova: 2, semAnd: 64, validar: 1 }, Diretor: { nova: 0, semAnd: 47, validar: 1 } };
+
+  // ── Próximas ações: nextAction {what, dueAt, ownerName} das OS do território ─
+  const ACOES_NORMAL = [
+    ['2026-12-12', '', 'Receber a proposta do vidro', 'OS-0274', 'Vidro da porta do auditório trincado', 'PQL3', 'Joana Prado'],
+    ['2026-12-16', '09:30', 'Visita do fornecedor para medir a laje', 'OS-0295', 'Impermeabilização da laje do bloco A', 'PQL3', 'Joana Prado'],
+    ['2026-12-16', '14:00', 'Equipe troca o disjuntor do quadro', 'OS-0219', 'Quadro elétrico do bloco B desarmando', 'DL', 'Caio Ferraz'],
+    ['2026-12-17', '', 'Mandar o contrato para assinatura', 'OS-0223', 'Infiltração na laje da biblioteca', 'DL', 'Joana Prado'],
+    ['2026-12-18', '08:00', 'Início da pintura da fachada', 'OS-0236', 'Pintura da fachada principal', 'BN', 'Caio Ferraz'],
+    ['2026-12-22', '', 'Rever orçamento da bomba', 'OS-0305', 'Troca da bomba da piscina', 'EUS', 'Joana Prado'],
+  ];
+  const ACOES_EXTRA = [
+    ['2026-12-08', '', 'Cotar telhas com o segundo fornecedor', 'OS-0204', 'Troca do telhado da quadra coberta', 'SUL3', 'Caio Ferraz'],
+    ['2026-12-10', '', 'Retorno do síndico sobre o acesso', 'OS-0244', 'Muro do estacionamento com rachadura', 'SUL1', 'Joana Prado'],
+    ['2026-12-15', '', 'Fotos do depois para encerrar', 'OS-0238', 'Troca de luminárias do corredor', 'PSUL', 'Caio Ferraz'],
+    ['2026-12-16', '16:30', 'Vistoria do forro com a coordenação', 'OS-0312', 'Forro solto na biblioteca', 'DL', 'Joana Prado'],
+    ['2026-12-17', '10:00', 'Desentupimento com hidrojato', 'OS-0240', 'Rede da cantina entupida', 'SUL3', 'Caio Ferraz'],
+    ['2026-12-18', '', 'Aprovar orçamento do drywall', 'OS-0264', 'Divisória drywall da coordenação', 'DL', 'Joana Prado'],
+    ['2026-12-19', '07:30', 'Roçagem do terreno lateral', 'OS-0308', 'Roçagem do terreno lateral', 'SUL1', 'Caio Ferraz'],
+    ['2026-12-21', '', 'Comprar torneiras', 'OS-0310', 'Torneira do banheiro masculino quebrada', 'ALD', 'Joana Prado'],
+    ['2026-12-22', '09:00', 'Visita do eletricista ao laboratório', 'OS-0258', 'Tomadas sem energia no laboratório 2', 'PE', 'Caio Ferraz'],
+  ];
+
+  // ── Estado ──────────────────────────────────────────────────────────────────
+  let perfil = 'Admin', carga = 'ok', cenarioAtual = 'normal';
+  let acoes = [], zerado = false, semanaAberta = false;
+
+  function desenharTopo() {
+    const contaTriagem = zerado ? 0 : NUMEROS[0][5][perfil] || 0;
+    const telas = perfil === 'Diretor'
+      ? [['Início', 'inicio.html'], ['Gestão', 'gestao.html'], ['Indicadores', 'indicadores.html']]
+      : [['Início', 'inicio.html'], ['Gestão', 'gestao.html'], ['Financeiro', 'financeiro.html'], ['Indicadores', 'indicadores.html'], ['Triagem', 'triagem.html'], ['Terceiros', 'terceiros.html'], ['Catálogo', 'catalogo.html']].concat(perfil === 'Admin' ? [['Configurações', 'territorio.html']] : []);
+    $('nav').innerHTML = telas.map(([t, h]) => `<a href="${h}" ${t === 'Início' ? 'aria-current="page"' : ''} ${t === 'Triagem' && contaTriagem ? `aria-description="${contaTriagem} mensagens esperando decisão"` : ''}>${t}${t === 'Triagem' && contaTriagem ? `<span class="conta-n" aria-hidden="true">${contaTriagem}</span>` : ''}</a>`).join('');
+    $('conta-nome').textContent = PESSOAS[perfil].nome;
+    $('conta').setAttribute('aria-label', `${PESSOAS[perfil].nome}, menu da conta`);
+  }
+  function desenharCab() {
+    const p = PESSOAS[perfil];
+    $('resumo').innerHTML = carga === 'ok'
+      ? `<span>Terça, 16/12/2026</span> · ${p.sedes} · <b class="num">${p.abertas} OS abertas</b>`
+      : '';
+  }
+
+  function valor(n) { return zerado ? 0 : n[5][perfil]; }
+  function itemHtml(n) {
+    const v = valor(n);
+    const det = typeof n[3] === 'function' ? n[3](DETALHES[perfil]) : n[3];
+    return `<li><button type="button" class="item" data-num="${n[0]}" aria-label="${v} ${n[2]}: ${det}. Abre ${n[4].replace('›', ',')}">
+      <span class="n">${v}</span>
+      <span class="o-que"><b>${ic(ICONE[n[0]])}${n[2]}</b><span>${det}</span></span>
+      <span class="destino">${n[4]}${ic('seta-direita')}</span></button></li>`;
+  }
+  function blocos() {
+    const grupos = [['triar', 'Para triar e distribuir'], ['acompanhar', 'Para acompanhar']];
+    const html = grupos.map(([g, rot]) => {
+      const lista = NUMEROS.filter(n => n[1] === g && valor(n) !== null && valor(n) > 0);
+      if (!lista.length) return '';
+      return `<section class="bloco" aria-labelledby="h-${g}"><h2 id="h-${g}">${ic(ICONE_DO_GRUPO[g])}${rot}</h2><ul class="itens">${lista.map(itemHtml).join('')}</ul></section>`;
+    }).join('');
+    return html || `<div class="em-dia"><b>${ic('ok-circulo')}Nada esperando por você agora.</b><span>Nenhuma OS nova, travada ou sem responsável; nada parado sem andamento. A lista completa continua na Gestão.</span><a class="acao pri" href="gestao.html">${ic('quadro')}Ir para a Gestão</a></div>`;
+  }
+
+  // ── O tempo (TempoEmFortaleza.tsx), com a faixa ≥ 90% pedida pelo dono ─────────
+  // ⚠️ PREVISÃO, NUNCA "CHOVENDO": a fonte é um modelo de grade larga que já errou nos dois
+  // sentidos (weatherApi.ts). Quem diz se está chovendo é o METAR/CEMADEN do aviso por e-mail.
+  function climaHtml() {
+    const t = CLIMA[climaAtual];
+    if (!t) return '';                                      // falhou: o bloco some, sem tarja
+    const graus = `${Math.round(t.temperatura)}°`;
+    if (t.chanceDeChuva < CHANCE_RELEVANTE) {
+      return `<div class="clima-caixa"><div class="clima seco"><span class="temp">${graus}</span><span class="num">${ic('chuva')}${t.chanceDeChuva}% de chuva nas próximas horas</span></div></div>`;
+    }
+    const quase = t.chanceDeChuva >= CHANCE_QUASE_CERTA;
+    const quando = t.horasAteOPico === 0 ? 'nesta hora' : `em ${t.horasAteOPico} h`;
+    const agua = zerado ? 0 : OS_DE_AGUA[perfil];
+    const gotas = quase ? `<span class="gotas" aria-hidden="true">${[6, 14, 23, 31, 40, 49, 57, 66, 74, 83, 91].map((x, i) => `<i style="--x:${x}%;--d:${-((i * 0.37) % 1.15).toFixed(2)}s;--y:${(i * 23) % 60}px"></i>`).join('')}</span>` : '';
+    return `<div class="clima-caixa"><div class="clima chuva ${quase ? 'quase' : ''}">${gotas}${ic('chuva')}
+      <div class="txt"><b><span>${quase ? 'Chuva quase certa' : 'Pode chover'}</span><span class="num">· ${t.chanceDeChuva}% ${quando}</span></b><small>${graus} agora · previsão</small></div>
+      ${agua > 0 ? `<button type="button" class="goteira" data-agua aria-label="${plural(agua, 'OS de goteira aberta', 'OS de goteira abertas')}: abre a Gestão só com as de água">${ic('agua')}<span><b>${agua}</b><small>de goteira</small></span>${ic('seta-direita')}</button>` : ''}
+    </div></div>`;
+  }
+
+  function agrupar() {
+    const vencidas = [], hoje = [], semana = [];
+    for (const a of acoes) {
+      const d = dias(a[0]);
+      if (d > 0) vencidas.push(a); else if (d === 0) hoje.push(a); else if (d >= -7) semana.push(a);
+    }
+    vencidas.sort((x, y) => x[0].localeCompare(y[0]));
+    hoje.sort((x, y) => (x[1] || '99').localeCompare(y[1] || '99'));
+    semana.sort((x, y) => (x[0] + x[1]).localeCompare(y[0] + y[1]));
+    return { vencidas, hoje, semana };
+  }
+  function acaoHtml(a, tipo) {
+    const [data, hora, que, id, assunto, sede, dono] = a;
+    const eu = dono === PESSOAS[perfil].nome;
+    const quando = tipo === 'vencidas'
+      ? `<span class="quando venceu">${dataCurta(data)}<small>há ${plural(dias(data), 'dia', 'dias')}</small></span>`
+      : tipo === 'hoje'
+        ? `<span class="quando">${hora || 'hoje'}<small>${hora ? 'hoje' : 'sem hora'}</small></span>`
+        : `<span class="quando">${dataCurta(data)}<small>${diaDaSemana(data)}${hora ? ` ${hora}` : ''}</small></span>`;
+    return `<li><button type="button" class="acao-ag" data-os="${id}" aria-label="${esc(que)}, ${tipo === 'vencidas' ? `venceu em ${dataCurta(data)}` : tipo === 'hoje' ? `hoje${hora ? ` às ${hora}` : ''}` : `${diaDaSemana(data)} ${dataCurta(data)}`}. ${id}, ${esc(assunto)}, ${sede}. ${eu ? 'Você responde' : `${esc(dono)} responde`}. Abre a OS na Gestão">
+      ${quando}<span><span class="que">${esc(que)}</span><span class="os"><span class="id num">${id}</span> · ${esc(assunto)} · ${sede}</span><span class="os">${eu ? 'Você' : esc(dono)}</span></span></button></li>`;
+  }
+  function agendaHtml() {
+    const g = agrupar();
+    const total = g.vencidas.length + g.hoje.length + g.semana.length;
+    if (!total) return null;
+    const LIMITE = 4;
+    const sem = semanaAberta ? g.semana : g.semana.slice(0, LIMITE);
+    const sec = (tipo, rot, lista, resto = 0) => lista.length || resto ? `<h3 class="${tipo}" id="ag-${tipo}">${rot} <span class="n">${lista.length + resto}</span></h3><ul class="acoes" aria-labelledby="ag-${tipo}">${lista.map(a => acaoHtml(a, tipo)).join('')}</ul>` : '';
+    return `<aside class="agenda" aria-labelledby="h-agenda">
+      ${climaHtml()}
+      <h2 id="h-agenda">${ic('calendario')}Próximas ações <small class="num">${plural(total, 'com data', 'com data')}</small></h2>
+      ${sec('vencidas', 'Vencidas', g.vencidas)}
+      ${sec('hoje', 'Hoje', g.hoje)}
+      ${g.semana.length ? `<h3 id="ag-semana">Esta semana <span class="n">${g.semana.length}</span></h3><ul class="acoes" aria-labelledby="ag-semana">${sem.map(a => acaoHtml(a, 'semana')).join('')}</ul>${g.semana.length > LIMITE ? `<div class="mais"><button type="button" class="link-btn" id="ver-semana" aria-expanded="${semanaAberta}">${semanaAberta ? 'Mostrar menos' : `Mostrar mais ${g.semana.length - LIMITE}`}</button></div>` : ''}` : ''}
+    </aside>`;
+  }
+
+  function desenhar() {
+    desenharTopo(); desenharCab();
+    const c = $('corpo');
+    c.setAttribute('aria-busy', carga === 'carregando');
+    $('ir-gestao').hidden = carga !== 'ok';
+    if (carga === 'carregando') { c.className = 'corpo sem-agenda'; c.innerHTML = `<div class="vazio carregando" aria-live="polite"><span style="display:inline-flex;gap:8px;align-items:center">${ic('carregando')}Contando as OS do seu território…</span></div>`; return; }
+    if (carga === 'falha') { c.className = 'corpo sem-agenda'; c.innerHTML = `<div class="vazio erro-carga" role="alert"><b>${ic('alerta-circulo')}Os números não carregaram.</b><span>Nada foi alterado. A Gestão abre independente desta tela; dá para seguir por ela.</span><div style="display:flex;gap:6px;flex-wrap:wrap"><button class="acao" id="tentar">${ic('atualizar')}Tentar de novo</button><a class="acao pri" href="gestao.html">${ic('quadro')}Ir para a Gestão</a></div></div>`; return; }
+    const agenda = agendaHtml();
+    c.className = agenda ? 'corpo' : 'corpo sem-agenda';
+    const linhaVazia = `<p class="agenda-linha">${ic('calendario')}<span><b>Próximas ações:</b> nenhuma vencida, para hoje ou para esta semana.</span></p>`;
+    c.innerHTML = `<div class="principal">
+      ${perfil === 'Diretor' ? '<p class="nota-proto">Diretor: não tria nem distribui, então “Para triar e distribuir” não aparece. A agenda é a do território dele, só para ler.</p>' : ''}
+      ${blocos()}
+      ${agenda ? '' : climaHtml() + linhaVazia}
+    </div>${agenda || ''}`;
+  }
+
+  // ── Eventos ─────────────────────────────────────────────────────────────────
+  let tempo;
+  function avisar(texto) {
+    $('toast').querySelector('span').textContent = texto;
+    $('toast').classList.add('ver');
+    clearTimeout(tempo); tempo = setTimeout(() => $('toast').classList.remove('ver'), 3400);
+  }
+  $('corpo').addEventListener('click', ev => {
+    const b = ev.target.closest('button'); if (!b) return;
+    if (b.dataset.num) {
+      const n = NUMEROS.find(x => x[0] === b.dataset.num);
+      const v = valor(n);
+      avisar(n[4] === 'Triagem' ? `Abriria a Triagem com as ${v} mensagens.` : n[4].startsWith('Gestão ›')
+        ? `Abriria a Gestão com “${n[4].split('› ')[1]}” marcado e o resto do filtro limpo: ${plural(v, 'OS', 'OS')}.`
+        : `Abriria a Gestão só com estas ${plural(v, 'OS', 'OS')} (?recorte=), como os Indicadores.`);
+      return;
+    }
+    if (b.hasAttribute('data-agua')) { avisar(`Abriria a Gestão só com as OS de água (placa Goteira): ${plural(OS_DE_AGUA[perfil], 'OS', 'OS')}.`); return; }
+    if (b.dataset.os) { avisar(`Abriria a ${b.dataset.os} na Gestão, com o painel da OS aberto.`); return; }
+    if (b.id === 'ver-semana') { semanaAberta = !semanaAberta; desenhar(); $('ver-semana')?.focus(); return; }
+    if (b.id === 'tentar') cenario('normal');
+  });
+  $('conta').addEventListener('click', () => avisar('O menu da conta (nome, papel e Sair) é o mesmo de minhas-solicitacoes.html.'));
+
+  function aplicarTema(escuro) {
+    document.documentElement.dataset.tema = escuro ? 'escuro' : 'claro';
+    $('tema').innerHTML = `${ic(escuro ? 'sol' : 'lua')}<span>${escuro ? 'Claro' : 'Escuro'}</span>`;
+    $('tema').title = `Mudar para o tema ${escuro ? 'claro' : 'escuro'}`;
+    atualizarDireto();
+  }
+  $('tema').addEventListener('click', () => aplicarTema(document.documentElement.dataset.tema !== 'escuro'));
+  $('notas').addEventListener('change', ev => document.body.classList.toggle('sem-notas', !ev.target.checked));
+
+  // ── "Sem tela inicial": a Gestão aprovada, como seria logo depois do login ──
+  let direto = null;
+  function atualizarDireto() {
+    if (cenarioAtual !== 'direto') { direto?.remove(); direto = null; return; }
+    if (!direto) {
+      direto = document.createElement('div'); direto.className = 'direto';
+      direto.innerHTML = `<p><b>Sem tela inicial:</b> o login entra direto na Gestão (abaixo, o protótipo aprovado). Os números do Início continuam lá como placas: Travadas, Sem responsável, Suspensas, a etapa Nova OS, e a Triagem pelo contador do menu. Perde-se “Sem andamento”, “Esperando validar” e a agenda reunidos num lugar só. Ganha-se um clique por dia.</p><iframe title="Gestão, como abre sem tela inicial"></iframe>`;
+      document.body.appendChild(direto);
+    }
+    const src = `gestao.html?tema=${document.documentElement.dataset.tema}&notas=0`;
+    const f = direto.querySelector('iframe');
+    if (!f.src.endsWith(src)) f.src = src;
+  }
+
+  function cenario(c) {
+    cenarioAtual = c; $('cenario').value = c;
+    carga = ['carregando', 'falha'].includes(c) ? c : 'ok';
+    zerado = c === 'em-dia';
+    semanaAberta = false;
+    acoes = c === 'agenda-vazia' ? [] : c === 'agenda-cheia' ? ACOES_NORMAL.concat(ACOES_EXTRA) : ACOES_NORMAL.slice();
+    // A agenda do Diretor é a do território dele: um recorte menor.
+    if (perfil === 'Diretor') acoes = acoes.filter(a => ['PQL3', 'DL', 'BN'].includes(a[5]));
+    if (perfil === 'Gestor') acoes = acoes.filter(a => ['PQL3', 'DL', 'SUL1', 'SUL3', 'PSUL'].includes(a[5]));
+    desenhar(); atualizarDireto();
+  }
+  $('cenario').addEventListener('change', ev => cenario(ev.target.value));
+  $('perfil').addEventListener('change', ev => { perfil = ev.target.value; cenario($('cenario').value); });
+
+  $('clima-sel').addEventListener('change', ev => { climaAtual = ev.target.value; desenhar(); });
+
+  const qs = new URLSearchParams(location.search);
+  if (qs.get('tempo') in CLIMA) { climaAtual = qs.get('tempo'); $('clima-sel').value = climaAtual; }
+  if (['Gestor', 'Diretor'].includes(qs.get('perfil'))) { perfil = qs.get('perfil'); $('perfil').value = perfil; }
+  if (qs.get('notas') === '0') { $('notas').checked = false; document.body.classList.add('sem-notas'); }
+  if (qs.get('fechar-notas') === '1') $('notas-topo').open = false;
+  cenarioAtual = '';
+  aplicarTema(qs.get('tema') === 'escuro');
+  cenario(qs.get('cenario') || 'normal');
+</script>
+</body>
+</html>

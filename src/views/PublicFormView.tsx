@@ -1,6 +1,8 @@
 ﻿import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AdicionarIcon,
   AvisoIcon,
+  CadeadoIcon,
   CarregandoIcon,
   FecharIcon,
   ImagemIcon,
@@ -9,6 +11,7 @@ import {
   SetaLongaDireitaIcon,
   SetaLongaEsquerdaIcon,
 } from '../components/icons/src';
+import { ModalConfirmar } from '../components/sv/ModalConfirmar';
 import { PaginaPublica, Aviso } from '../components/sv/PaginaPublica';
 import { botaoAcao, botaoApoio, botaoTexto, campo, campoComErro, foco, rotulo } from '../components/sv/estilos';
 import { useApp } from '../context/AppContext';
@@ -27,33 +30,53 @@ import {
   parseEmailList,
   selecionarImagens,
 } from './publicForm/regras';
-interface PublicFormViewProps {
-  onBack: () => void;
+/**
+ * QUEM ESTÁ LOGADO (F3.11, "Minhas solicitações"): o mesmo formulário, com nome e e-mail
+ * do cadastro. O nome pode mudar; o e-mail vem FIXO, porque é ele que liga a OS à pessoa
+ * (`minha`, no servidor) — com outro e-mail a OS dela chegaria como "só leitura" para ela.
+ * Travar é conforto da tela: o servidor continua aceitando o envio público como antes.
+ */
+export interface SolicitanteLogado {
+  nome: string;
+  email: string;
+  siteIds?: string[];
+  regionIds?: string[];
 }
 
+interface PublicFormViewProps {
+  /** No modo logado, depois de registrar, recebe o número da OS nova (para destacá-la na lista). */
+  onBack: (criada?: string) => void;
+  logado?: SolicitanteLogado;
+}
 
-export function PublicFormView({ onBack }: PublicFormViewProps) {
-  const { addTicket } = useApp();
+const FORM_VAZIO = {
+  name: '',
+  email: '',
+  interestedEmails: '',
+  subject: '',
+  description: '',
+  type: '',
+  macroServiceId: '',
+  serviceCatalogId: '',
+  sector: '',
+  location: '',
+  region: '',
+  sede: '',
+};
+
+export function PublicFormView({ onBack, logado }: PublicFormViewProps) {
+  const { addTicket, refreshTickets } = useApp();
   const [isSubmitted, setIsSubmitted] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  // O estado só muda no render seguinte: o segundo clique do duplo clique ainda o veria falso.
+  const enviandoRef = useRef(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [createdId, setCreatedId] = useState('');
   const [createdToken, setCreatedToken] = useState('');
+  const [confirmarDescarte, setConfirmarDescarte] = useState(false);
 
-  const [formData, setFormData] = useState({
-    name: '',
-    email: '',
-    interestedEmails: '',
-    subject: '',
-    description: '',
-    type: '',
-    macroServiceId: '',
-    serviceCatalogId: '',
-    sector: '',
-    location: '',
-    region: '',
-    sede: '',
-  });
+  const formLogado = () => ({ ...FORM_VAZIO, name: logado?.nome || '', email: logado?.email || '' });
+  const [formData, setFormData] = useState(() => (logado ? formLogado() : FORM_VAZIO));
   const [files, setFiles] = useState<File[]>([]);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -104,6 +127,46 @@ export function PublicFormView({ onBack }: PublicFormViewProps) {
     };
   }, [catalogReloadKey]);
 
+  /**
+   * Região e sede do cadastro, quando o escopo tem UMA (logado). Por região sem sede
+   * (território "por região", F3.8), todas as sedes dela; com várias, só a região vem.
+   * Continuam trocáveis, como no formulário público.
+   */
+  const escopoDoCadastro = useMemo(() => {
+    if (!logado) return null;
+    const siteIds = logado.siteIds || [];
+    const regionIds = logado.regionIds || [];
+    const sitesDoEscopo = siteIds.length
+      ? catalogSites.filter(site => siteIds.includes(site.id))
+      : catalogSites.filter(site => regionIds.includes(site.regionId));
+    const regioes = [...new Set(siteIds.length ? sitesDoEscopo.map(site => site.regionId) : regionIds)];
+    const regiao = regioes.length === 1 ? catalogRegions.find(region => region.id === regioes[0]) : undefined;
+    if (!regiao) return null;
+    return { region: regiao.name, sede: sitesDoEscopo.length === 1 ? sitesDoEscopo[0].code : '' };
+  }, [logado, catalogRegions, catalogSites]);
+
+  const preencheuEscopo = useRef(false);
+  useEffect(() => {
+    if (!escopoDoCadastro || preencheuEscopo.current) return;
+    preencheuEscopo.current = true;
+    setFormData(atual => (atual.region ? atual : { ...atual, ...escopoDoCadastro }));
+  }, [escopoDoCadastro]);
+
+  /** Logado: há algo que se perderia voltando? (Nome trocado conta; região e sede, não.) */
+  const temRascunho =
+    Boolean(logado) &&
+    (formData.name !== (logado?.nome || '') ||
+      files.length > 0 ||
+      (['interestedEmails', 'subject', 'description', 'sector', 'location', 'type', 'macroServiceId', 'serviceCatalogId'] as const).some(
+        chave => formData[chave].trim() !== ''
+      ));
+
+  const voltar = () => {
+    if (logado && isSubmitting) return;
+    if (temRascunho && !isSubmitted) setConfirmarDescarte(true);
+    else onBack(isSubmitted ? createdId : undefined);
+  };
+
   const selectedRegion = useMemo(
     () => catalogRegions.find(region => region.name === formData.region),
     [catalogRegions, formData.region]
@@ -134,6 +197,10 @@ export function PublicFormView({ onBack }: PublicFormViewProps) {
     if (!formData.name.trim()) newErrors.name = 'Nome é obrigatório';
     if (!formData.email.trim()) newErrors.email = 'E-mail é obrigatório';
     else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formData.email)) newErrors.email = 'E-mail inválido';
+    // Logado, o e-mail vem do cadastro e não se edita: o erro diz a quem pedir a correção.
+    if (logado && newErrors.email) {
+      newErrors.email = 'Seu cadastro está sem um e-mail válido, e é por ele que a OS fica ligada a você. Peça a quem administra o Serv3 para corrigir o cadastro.';
+    }
     const invalidInterestedEmail = parseEmailList(formData.interestedEmails).invalid[0];
     if (invalidInterestedEmail) newErrors.interestedEmails = `E-mail inválido: ${invalidInterestedEmail}`;
     // O servidor recusa mais de 10 (api/tickets.js, decisão do dono 09/12/2026): avisar
@@ -148,7 +215,8 @@ export function PublicFormView({ onBack }: PublicFormViewProps) {
     if (!formData.region) newErrors.region = 'Selecione a região';
     if (!formData.sede) newErrors.sede = 'Selecione a sede';
     setErrors(newErrors);
-    const firstInvalidField = Object.keys(newErrors)[0];
+    // ⚠️ Logado, o foco não vai para o e-mail: o campo é só leitura, e o erro dele é anunciado em texto.
+    const firstInvalidField = Object.keys(newErrors).find(campo => !(logado && campo === 'email'));
     if (firstInvalidField) {
       const fieldId: Record<string, string> = {
         name: 'pf-name',
@@ -167,8 +235,9 @@ export function PublicFormView({ onBack }: PublicFormViewProps) {
   };
 
   const handleSubmit = async () => {
-    if (isSubmitting) return;
+    if (enviandoRef.current) return;
     if (!validateForm()) return;
+    enviandoRef.current = true;
     setIsSubmitting(true);
     setSubmitError(null);
     try {
@@ -210,24 +279,16 @@ export function PublicFormView({ onBack }: PublicFormViewProps) {
       setCreatedToken(createdTicket.trackingToken);
       setIsSubmitting(false);
       setIsSubmitted(true);
-      setFormData({
-        name: '',
-        email: '',
-        interestedEmails: '',
-        subject: '',
-        description: '',
-        type: '',
-        macroServiceId: '',
-        serviceCatalogId: '',
-        sector: '',
-        location: '',
-        region: '',
-        sede: '',
-      });
+      setFormData(logado ? { ...formLogado(), ...(escopoDoCadastro || {}) } : FORM_VAZIO);
       setFiles([]);
+      // A resposta da criação é a OS inteira, sem `minha`: a lista do Usuario precisa da
+      // versão do servidor (projetada) para mostrar "Você" e o Abrir com a chave.
+      if (logado) void refreshTickets({ silent: true });
     } catch (error) {
       setSubmitError(getPublicFormSubmitError(mensagemDeErro(error, '')));
       setIsSubmitting(false);
+    } finally {
+      enviandoRef.current = false;
     }
   };
 
@@ -280,17 +341,65 @@ export function PublicFormView({ onBack }: PublicFormViewProps) {
     });
   };
 
-  return (
-    <PaginaPublica>
-      <button type="button" onClick={onBack} className={`${botaoTexto} mb-3`}>
-        <SetaLongaEsquerdaIcon size={18} /> Voltar
-      </button>
-      <h1 className="text-[28px] font-semibold leading-tight sm:text-[32px]">Nova Ordem de Serviço</h1>
-      <p className="mt-1.5 text-[16px] text-sv-tinta-2">
-        Preencha os dados abaixo para solicitar uma manutenção.
-      </p>
+  const conteudo = (
+    <>
+      {logado ? (
+        <>
+          <button type="button" data-voltar-do-formulario onClick={voltar} disabled={isSubmitting} className={`${botaoTexto} mb-3 disabled:cursor-not-allowed disabled:opacity-45`}>
+            <SetaLongaEsquerdaIcon size={18} /> Minhas solicitações
+          </button>
+          <h1 className="text-[28px] font-semibold leading-tight sm:text-[32px]">Nova solicitação</h1>
+          <p className="mt-1.5 max-w-[64ch] text-[16px] text-sv-tinta-2">
+            Um problema por solicitação. A manutenção responde no seu e-mail, e a OS aparece na sua lista como aberta por você.
+          </p>
+        </>
+      ) : (
+        <>
+          <button type="button" onClick={() => onBack()} className={`${botaoTexto} mb-3`}>
+            <SetaLongaEsquerdaIcon size={18} /> Voltar
+          </button>
+          <h1 className="text-[28px] font-semibold leading-tight sm:text-[32px]">Nova Ordem de Serviço</h1>
+          <p className="mt-1.5 text-[16px] text-sv-tinta-2">
+            Preencha os dados abaixo para solicitar uma manutenção.
+          </p>
+        </>
+      )}
 
-      {isSubmitted ? (
+      {isSubmitted && logado ? (
+        <section aria-labelledby="pf-sucesso" className="mt-8 rounded-[3px] border-2 border-sv-verde bg-sv-placa p-5 sm:p-6">
+          <div className="flex items-start gap-3">
+            <OkCirculoIcon size={28} className="shrink-0 text-sv-verde" />
+            <h2
+              id="pf-sucesso"
+              ref={tituloDoSucessoRef}
+              tabIndex={-1}
+              className="text-[22px] font-semibold leading-tight focus:outline-none"
+            >
+              Solicitação registrada: <span className="tabular-nums">{createdId}</span>
+            </h2>
+          </div>
+          <p className="mt-3 text-[16px] text-sv-tinta-2 [overflow-wrap:anywhere]">
+            O link de acompanhamento foi para <b className="text-sv-tinta">{logado.email}</b>. A OS já está na sua lista, aberta por
+            você, em “Solicitação registrada”.
+          </p>
+          <div className="mt-6 flex flex-col gap-3 sm:flex-row">
+            <button type="button" onClick={() => onBack(createdId)} className={`${botaoAcao} sm:flex-1`}>
+              <SetaLongaEsquerdaIcon size={20} /> Voltar para Minhas solicitações
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setIsSubmitted(false);
+                setCreatedId('');
+                setCreatedToken('');
+              }}
+              className={`${botaoApoio} sm:flex-1`}
+            >
+              <AdicionarIcon size={20} /> Abrir outra
+            </button>
+          </div>
+        </section>
+      ) : isSubmitted ? (
         <section aria-labelledby="pf-sucesso" className="mt-8 rounded-[3px] border-2 border-sv-verde bg-sv-placa p-5 sm:p-6">
           <div className="flex items-start gap-3">
             <OkCirculoIcon size={28} className="shrink-0 text-sv-verde" />
@@ -330,7 +439,7 @@ export function PublicFormView({ onBack }: PublicFormViewProps) {
             >
               Abrir nova OS
             </button>
-            <button type="button" onClick={onBack} className={`${botaoApoio} sm:flex-1`}>
+            <button type="button" onClick={() => onBack()} className={`${botaoApoio} sm:flex-1`}>
               Página inicial
             </button>
           </div>
@@ -386,6 +495,28 @@ export function PublicFormView({ onBack }: PublicFormViewProps) {
                 />
                 {errors.name && <ErroDoCampo id="pf-name-error">{errors.name}</ErroDoCampo>}
               </div>
+              {logado ? (
+                <div>
+                  <label htmlFor="pf-email" className={rotulo}>Seu e-mail</label>
+                  {/* Só leitura, e não texto solto: o leitor de tela anuncia o rótulo e que não se edita. */}
+                  <div className="relative">
+                    <CadeadoIcon size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sv-tinta-2" />
+                    <input
+                      id="pf-email"
+                      type="email"
+                      readOnly
+                      value={logado.email}
+                      aria-invalid={Boolean(errors.email)}
+                      aria-describedby={errors.email ? 'pf-email-ajuda pf-email-error' : 'pf-email-ajuda'}
+                      className="h-11 w-full min-w-0 rounded-[3px] border-2 border-sv-regua bg-sv-chao pl-9 pr-3 text-[16px] text-sv-tinta"
+                    />
+                  </div>
+                  <span id="pf-email-ajuda" className="mt-1.5 block text-[14px] text-sv-tinta-2">
+                    Do seu cadastro. É por ele que a OS fica ligada a você e que as respostas chegam.
+                  </span>
+                  {errors.email && <ErroDoCampo id="pf-email-error">{errors.email}</ErroDoCampo>}
+                </div>
+              ) : (
               <div>
                 <label htmlFor="pf-email" className={rotulo}>Seu e-mail (para receber o link)</label>
                 <input
@@ -402,6 +533,7 @@ export function PublicFormView({ onBack }: PublicFormViewProps) {
                 />
                 {errors.email && <ErroDoCampo id="pf-email-error">{errors.email}</ErroDoCampo>}
               </div>
+              )}
               <div className="md:col-span-2">
                 <label htmlFor="pf-interested-emails" className={rotulo}>Pessoas interessadas na OS (opcional)</label>
                 <textarea
@@ -433,6 +565,8 @@ export function PublicFormView({ onBack }: PublicFormViewProps) {
                 <label htmlFor="pf-subject" className={rotulo}>Assunto (apenas 1 problema por formulário)</label>
                 <input
                   id="pf-subject"
+                  // Logado, nome e e-mail já vêm do cadastro: o foco começa no primeiro em branco.
+                  autoFocus={Boolean(logado)}
                   type="text"
                   name="subject"
                   value={formData.subject}
@@ -653,6 +787,24 @@ export function PublicFormView({ onBack }: PublicFormViewProps) {
 
           {submitError && <Aviso tom="erro" titulo={submitError} className="mt-8" />}
 
+          {logado ? (
+            <div className="mt-8 flex flex-col gap-3 sm:flex-row">
+              <button type="submit" disabled={isSubmitting} className={`${botaoAcao} sm:flex-1`}>
+                {isSubmitting ? (
+                  <>
+                    <CarregandoIcon size={20} className="animate-spin motion-reduce:animate-none" /> Enviando…
+                  </>
+                ) : (
+                  <>
+                    Enviar solicitação <SetaLongaDireitaIcon size={20} />
+                  </>
+                )}
+              </button>
+              <button type="button" onClick={voltar} disabled={isSubmitting} className={botaoApoio}>
+                Voltar sem enviar
+              </button>
+            </div>
+          ) : (
           <button type="submit" disabled={isSubmitting} className={`${botaoAcao} mt-8 w-full`}>
             {isSubmitting ? (
               <>
@@ -664,9 +816,33 @@ export function PublicFormView({ onBack }: PublicFormViewProps) {
               </>
             )}
           </button>
+          )}
         </form>
       )}
-    </PaginaPublica>
+    </>
+  );
+
+  if (!logado) return <PaginaPublica>{conteudo}</PaginaPublica>;
+
+  // Logado, dentro da moldura do topo: a coluna de leitura do formulário público, sem o topo dele.
+  return (
+    <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
+      <div className="mx-auto w-full max-w-2xl px-4 pb-16 pt-5 sm:px-6">{conteudo}</div>
+      {confirmarDescarte && (
+        <ModalConfirmar
+          titulo="Descartar a solicitação?"
+          rotulo="Descartar e voltar"
+          verboDoErro="Não voltou."
+          onConfirmar={async () => {
+            setConfirmarDescarte(false);
+            onBack();
+          }}
+          onFechar={() => setConfirmarDescarte(false)}
+        >
+          <p>O que você escreveu ainda não foi enviado. Voltando agora, a manutenção não recebe nada.</p>
+        </ModalConfirmar>
+      )}
+    </div>
   );
 }
 
