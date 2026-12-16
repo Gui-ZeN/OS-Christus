@@ -48,6 +48,11 @@ export interface EscolhasDaFila {
   busca: string;
   /** De quem está logado: é o que "Minhas" compara com o responsável. */
   meuEmail: string;
+  /**
+   * As OS que vieram de um clique nos Indicadores (F3.10, `?recorte=`). Com ele, a lista
+   * é exatamente essas OS, como a busca: placa, Minhas, Sedes e Concluídas não valem.
+   */
+  recorte?: string[] | null;
 }
 
 export function passaNaPlaca(linha: LinhaDeOs, placa: PlacaDaFila): boolean {
@@ -140,10 +145,17 @@ export function ordenarFila(linhas: LinhaDeOs[]): LinhaDeOs[] {
  * ⚠️ COM BUSCA, IGNORA PLACA, MINHAS, SEDES E CONCLUÍDAS. Quem digita o número de uma
  * OS quer achar AQUELA OS, e escondê-la porque a placa marcada era outra, ou porque
  * ela já fechou, é a tela dizendo que a OS não existe.
+ *
+ * O recorte dos Indicadores vale do mesmo jeito (abaixo da busca): o número clicado lá
+ * conta concluídas e suspensas, e esconder as que a placa não mostra abriria outro número.
  */
 export function recortarFila(linhas: LinhaDeOs[], escolhas: EscolhasDaFila): LinhaDeOs[] {
   const termo = escolhas.busca.trim();
   if (termo) return ordenarFila(linhas.filter(linha => matchesSearch(textoDaBusca(linha), termo)));
+  if (escolhas.recorte) {
+    const ids = new Set(escolhas.recorte);
+    return ordenarFila(linhas.filter(linha => ids.has(linha.ticket.id)));
+  }
   return ordenarFila(baseDaFila(linhas, escolhas).filter(linha => passaNaPlaca(linha, escolhas.placa)));
 }
 

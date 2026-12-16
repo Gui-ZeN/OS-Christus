@@ -32,7 +32,15 @@ import { useAlternarAgua } from '../../hooks/useAlternarAgua';
 import { useAtalhosDaLista } from '../../hooks/useAtalhosDaLista';
 import { useGravarResponsavel } from '../../hooks/useResponsavelDaOs';
 import { criarGuardaDeRascunhos, semRascunhoDe } from '../../hooks/compositorDaOs';
-import { gravarOsNaUrl, lerOsDaUrl, lerTriarDaUrl, tirarTriarDaUrl } from '../../navegacao/url';
+import {
+  gravarOsNaUrl,
+  lerOsDaUrl,
+  lerRecorteDaUrl,
+  lerTriarDaUrl,
+  pedirRecorteNaUrl,
+  tirarRecorteDaUrl,
+  tirarTriarDaUrl,
+} from '../../navegacao/url';
 import { fetchCatalog, type CatalogSite } from '../../services/catalogApi';
 import { baixarPdfDaLista } from '../../services/ticketsApi';
 import type { Ticket } from '../../types';
@@ -194,6 +202,9 @@ export function GestaoView() {
   const [concluidas, setConcluidas] = useState(false);
   const [busca, setBusca] = useState('');
   const [menuSedes, setMenuSedes] = useState(false);
+  // O recorte que veio de um clique nos Indicadores (F3.10): essas OS e só elas, até a
+  // pessoa voltar à fila toda ou mexer num filtro da Gestão.
+  const [recorte, setRecorte] = useState(() => lerRecorteDaUrl());
   // ⚠️ A OS SELECIONADA É DESTA TELA, e nasce da URL. O `activeTicketId` do contexto
   // não serve: ele escolhe `tickets[0]` sozinho quando está vazio, e a Gestão abriria
   // com uma OS que ninguém escolheu.
@@ -229,8 +240,8 @@ export function GestaoView() {
   const termo = busca.trim();
   const meuEmail = currentUser?.email || '';
   const escolhas = useMemo(
-    () => ({ placa, minhas, sedes, concluidas, busca, meuEmail }),
-    [placa, minhas, sedes, concluidas, busca, meuEmail]
+    () => ({ placa, minhas, sedes, concluidas, busca, meuEmail, recorte: recorte?.ids ?? null }),
+    [placa, minhas, sedes, concluidas, busca, meuEmail, recorte]
   );
   const linhas = useMemo(() => recortarFila(todas, escolhas), [todas, escolhas]);
   const contagem = useMemo(() => contarPlacas(todas, escolhas), [todas, escolhas]);
@@ -305,9 +316,16 @@ export function GestaoView() {
     setActiveTicketId(id);
     navigateTo('inbox');
   };
+  /** Qualquer filtro da Gestão tira o recorte dos Indicadores: ele não se soma a eles. */
+  const sairDoRecorte = () => {
+    if (!recorte) return;
+    setRecorte(null);
+    tirarRecorteDaUrl();
+  };
   const escolherPlaca = (id: PlacaDaFila) => {
     setPlaca(id);
     setBusca('');
+    sairDoRecorte();
   };
 
   /**
@@ -409,8 +427,11 @@ export function GestaoView() {
 
   // Ao montar com `?os=`, devolve o `view=gestao` que o efeito de URL do AppContext tira
   // ao entrar na tela: sem ele, o link copiado depois de recarregar não abriria a Gestão.
+  // O recorte dos Indicadores, idem; e ao sair da tela ele vai embora com ela.
   useEffect(() => {
-    if (selecionada) gravarOsNaUrl(selecionada);
+    if (recorte) pedirRecorteNaUrl(recorte.ids, recorte.rotulo, selecionada);
+    else if (selecionada) gravarOsNaUrl(selecionada);
+    return () => tirarRecorteDaUrl();
     // Só na montagem: depois disso, quem grava é `selecionar`/`fechar`.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -545,6 +566,14 @@ export function GestaoView() {
             <>
               <b className="text-[18px] text-sv-tinta">Nenhuma OS no seu território.</b>
               <span>As OS que chegarem por e-mail ou pelo formulário aparecem aqui.</span>
+            </>
+          ) : !termo && recorte ? (
+            <>
+              <b className="text-[18px] text-sv-tinta">Nenhuma destas OS está na sua lista.</b>
+              <span>Elas podem ter sido excluídas, ou são de fora do seu território.</span>
+              <button type="button" className={`${acao} mt-2`} onClick={sairDoRecorte}>
+                Voltar à fila toda
+              </button>
             </>
           ) : termo ? (
             <>
@@ -732,10 +761,10 @@ export function GestaoView() {
             {p.separada && <span className="mx-1 w-px self-stretch bg-sv-regua" aria-hidden="true" />}
             <button
               type="button"
-              aria-pressed={!termo && placa === p.id}
+              aria-pressed={!termo && !recorte && placa === p.id}
               disabled={bloqueado}
               onClick={() => escolherPlaca(p.id)}
-              className={`${TOM_DA_PLACA[p.tom]} ${termo ? 'opacity-45' : ''}`}
+              className={`${TOM_DA_PLACA[p.tom]} ${termo || recorte ? 'opacity-45' : ''}`}
             >
               {p.rotulo}
               <span className={numeroDaPlaca}>{bloqueado ? '' : contagem[p.id]}</span>
@@ -743,7 +772,16 @@ export function GestaoView() {
           </span>
         ))}
         <div className="ml-auto flex flex-wrap items-center gap-1.5">
-          <button type="button" className={placaLeve} aria-pressed={minhas} disabled={bloqueado} onClick={() => setMinhas(atual => !atual)}>
+          <button
+            type="button"
+            className={placaLeve}
+            aria-pressed={minhas}
+            disabled={bloqueado}
+            onClick={() => {
+              setMinhas(atual => !atual);
+              sairDoRecorte();
+            }}
+          >
             <PessoaIcon size={16} />
             Minhas
           </button>
@@ -783,9 +821,10 @@ export function GestaoView() {
                       autoFocus={i === 0}
                       className="h-4 w-4"
                       checked={sedes.includes(sede)}
-                      onChange={event =>
-                        setSedes(atual => (event.target.checked ? [...atual, sede] : atual.filter(s => s !== sede)))
-                      }
+                      onChange={event => {
+                        setSedes(atual => (event.target.checked ? [...atual, sede] : atual.filter(s => s !== sede)));
+                        sairDoRecorte();
+                      }}
                     />
                     {sede}
                   </label>
@@ -805,7 +844,10 @@ export function GestaoView() {
             className={placaLeve}
             aria-pressed={concluidas}
             disabled={bloqueado}
-            onClick={() => setConcluidas(atual => !atual)}
+            onClick={() => {
+              setConcluidas(atual => !atual);
+              sairDoRecorte();
+            }}
           >
             <OkCirculoIcon size={16} />
             Concluídas
@@ -816,8 +858,14 @@ export function GestaoView() {
             type="button"
             className={placaLeve}
             aria-disabled={gerandoPdf || undefined}
-            disabled={bloqueado || linhas.length === 0}
-            title={linhas.length === 0 ? 'Nenhuma OS neste recorte' : undefined}
+            disabled={bloqueado || linhas.length === 0 || (Boolean(recorte) && !termo)}
+            title={
+              recorte && !termo
+                ? 'O PDF da lista não sabe escrever o recorte dos Indicadores: volte à fila toda, ou use o PDF dos Indicadores'
+                : linhas.length === 0
+                  ? 'Nenhuma OS neste recorte'
+                  : undefined
+            }
             onClick={() => void exportarPdf()}
           >
             {gerandoPdf ? (
@@ -855,6 +903,23 @@ export function GestaoView() {
       </div>
 
       <div aria-live="polite">
+        {recorte && !termo && (
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-sv-regua bg-sv-placa px-[18px] py-1.5 text-[13px] text-sv-tinta-2">
+            <span className="min-w-0 [overflow-wrap:anywhere]">
+              Dos Indicadores: <b className="text-sv-tinta">{recorte.rotulo}</b> ·{' '}
+              <span className="tabular-nums">{plural(linhas.length, 'OS', 'OS')}</span>
+              {!bloqueado && linhas.length < recorte.ids.length && (
+                <span className="tabular-nums">
+                  {' '}
+                  ({recorte.ids.length - linhas.length} de {recorte.ids.length} não {recorte.ids.length - linhas.length === 1 ? 'está' : 'estão'} na sua lista)
+                </span>
+              )}
+            </span>
+            <button type="button" className={linkBotao} onClick={sairDoRecorte}>
+              Voltar à fila toda
+            </button>
+          </div>
+        )}
         {termo && (
           <div className="border-b border-sv-regua bg-sv-placa px-[18px] py-1.5 text-[13px] text-sv-tinta-2">
             Buscando <b className="text-sv-tinta">“{termo}”</b> em todas as OS, inclusive concluídas:{' '}

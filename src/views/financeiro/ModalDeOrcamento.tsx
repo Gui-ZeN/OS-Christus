@@ -1,68 +1,62 @@
-import React, { useEffect, useState } from 'react';
-import { FileText, Loader2, Paperclip, Plus, Trash2 } from 'lucide-react';
-import { ModalShell } from '../../components/ui/ModalShell';
+import { useRef, useState } from 'react';
+import { AdicionarIcon, DocumentoIcon, LixeiraIcon } from '../../components/icons/src';
+import { Dialogo } from '../../components/sv/Dialogo';
+import { botaoIcone, campo, linkBotao, rotuloDoCampo } from '../../components/sv/denso';
 import { formatCurrency, sanitizeCurrencyTypingInput } from '../../utils/currency';
 import { mensagemDeErro } from '../../utils/errorMessage';
 import { uploadOrcamentoAttachment } from '../../services/ticketStorage';
 import { anexosDoOrcamento, totalDosItens, valorDe } from './orcamento';
+import { BotaoDeAnexar, ErroDoModal, RodapeDoModal } from './partesDoModal';
 import type { ItemDoOrcamento, Ticket, TicketAttachment } from '../../types';
 
 /**
  * O ORÇAMENTO DE UMA OS — o PDF do fornecedor, as linhas à mão, ou os dois.
  *
- * ⚠️ MODAL SÓ AQUI, e a linha da tabela continua editando o realizado direto. Orçado
- * tem detalhamento (material, valor, a proposta anexada); realizado é um número. Pôr
- * os dois em modal cobraria dois cliques por OS para digitar um valor.
- *
  * ⚠️ O PDF NÃO É LIDO. Ele fica anexado para quem quiser conferir; o número que entra
  * na conta é sempre o que alguém digitou. Extrair valor de PDF e apresentar como dado
  * do sistema seria inventar precisão que ninguém verificou.
+ *
+ * F3.9: sai do `ModalShell` antigo para o `Dialogo` (ADR-036), com o foco na primeira
+ * linha, e ganha "Salvar e próxima". Só fecha se gravou: quem chama devolve o erro, e o
+ * que foi digitado continua aqui.
  */
 
-const CAMPO =
-  'rounded-sm border border-roman-border bg-roman-surface px-2 py-1.5 text-sm text-roman-text-main ' +
-  'outline-none focus:border-roman-primary';
-
 const novaLinha = (): ItemDoOrcamento => ({
-  id: (globalThis.crypto?.randomUUID?.() || String(Date.now() + Math.random())),
+  id: globalThis.crypto?.randomUUID?.() || String(Date.now() + Math.random()),
   descricao: '',
   valor: '',
 });
 
+export interface EntradaDoOrcamento {
+  previsto: string;
+  itens: ItemDoOrcamento[];
+  anexos: TicketAttachment[];
+}
+
 export function ModalDeOrcamento({
   ticket,
+  proxima,
   onFechar,
   onSalvar,
 }: {
-  ticket: Ticket | null;
+  ticket: Ticket;
+  proxima: string | null;
   onFechar: () => void;
-  onSalvar: (entrada: {
-    previsto: string;
-    itens: ItemDoOrcamento[];
-    anexos: TicketAttachment[];
-  }) => Promise<void>;
+  /** Devolve a mensagem de erro, ou nada se gravou (aí quem chamou fecha ou abre a próxima). */
+  onSalvar: (entrada: EntradaDoOrcamento, seguir: boolean) => Promise<string | void>;
 }) {
-  const [itens, setItens] = useState<ItemDoOrcamento[]>([]);
-  const [total, setTotal] = useState('');
-  const [anexos, setAnexos] = useState<TicketAttachment[]>([]);
+  // O modal monta a cada abertura (a `key` é a OS): o estado nasce do que está gravado.
+  const [itens, setItens] = useState<ItemDoOrcamento[]>(() => (ticket.orcamento?.itens?.length ? ticket.orcamento.itens : [novaLinha()]));
+  const [total, setTotal] = useState(ticket.orcamento?.previsto ?? '');
+  const [anexos, setAnexos] = useState<TicketAttachment[]>(() => anexosDoOrcamento(ticket.orcamento));
   const [enviando, setEnviando] = useState(false);
   const [salvando, setSalvando] = useState(false);
   const [erro, setErro] = useState('');
-
-  // Recarrega do ticket a cada abertura: o modal é um só para a tabela inteira.
-  useEffect(() => {
-    if (!ticket) return;
-    const o = ticket.orcamento;
-    setItens(o?.itens?.length ? o.itens : [novaLinha()]);
-    setTotal(o?.previsto ?? '');
-    setAnexos(anexosDoOrcamento(o));
-    setErro('');
-  }, [ticket]);
-
-  if (!ticket) return null;
+  const emCurso = useRef(false);
+  const corpoRef = useRef<HTMLDivElement>(null);
 
   const soma = totalDosItens(itens);
-  const temLinhas = soma !== null;
+  const comValor = itens.filter(i => valorDe(i.valor) !== null).length;
 
   /**
    * Vários de uma vez (15/10/2026): proposta, segunda proposta, fotos do serviço.
@@ -87,157 +81,160 @@ export function ModalDeOrcamento({
     setEnviando(false);
   };
 
-  const salvar = async () => {
+  // Duplo clique: o ref trava antes de o estado mudar.
+  const salvar = async (seguir: boolean) => {
+    if (emCurso.current || enviando) return;
+    emCurso.current = true;
     setSalvando(true);
+    setErro('');
     try {
-      await onSalvar({ previsto: total, itens, anexos });
-      onFechar();
-    } catch (e) {
-      setErro(mensagemDeErro(e, 'Falha ao salvar o orçamento.'));
+      const falha = await onSalvar({ previsto: total, itens, anexos }, seguir);
+      if (falha) setErro(falha);
     } finally {
+      emCurso.current = false;
       setSalvando(false);
     }
   };
 
-  return (
-    <ModalShell
-      isOpen
-      onClose={onFechar}
-      title={`Orçamento da ${ticket.id}`}
-      description={ticket.subject}
-      maxWidthClass="max-w-2xl"
-      footer={
-        <div className="flex items-center justify-between gap-3">
-          <span className="text-sm text-roman-text-sub">
-            {temLinhas ? (
-              <>Total das linhas: <strong className="text-roman-text-main">{formatCurrency(soma)}</strong></>
-            ) : (
-              'Sem linhas — vale o total informado.'
-            )}
-          </span>
-          <span className="flex gap-2">
-            <button type="button" onClick={onFechar} className="rounded-sm border border-roman-border px-3 py-1.5 text-sm text-roman-text-sub hover:text-roman-text-main">
-              Cancelar
-            </button>
-            <button
-              type="button"
-              onClick={salvar}
-              disabled={salvando}
-              className="inline-flex items-center gap-1.5 rounded-sm bg-roman-sidebar px-3 py-1.5 text-sm font-medium text-white disabled:opacity-60"
-            >
-              {salvando && <Loader2 size={13} className="animate-spin" />}
-              Salvar
-            </button>
-          </span>
-        </div>
-      }
-    >
-      {erro && <p className="mb-3 rounded-sm border border-roman-danger/35 bg-roman-danger/10 px-3 py-2 text-sm text-roman-danger">{erro}</p>}
+  const focarUltimaDescricao = () =>
+    requestAnimationFrame(() => [...(corpoRef.current?.querySelectorAll<HTMLInputElement>('[data-descricao]') || [])].pop()?.focus());
 
-      {/* ── A proposta do fornecedor ───────────────────────────── */}
-      <section className="mb-4">
-        <h3 className="mb-1.5 text-[11px] uppercase tracking-widest text-roman-text-sub">Propostas e fotos</h3>
-        {anexos.length > 0 && (
-          <ul className="mb-2 space-y-1.5">
-            {anexos.map(item => (
-              <li key={item.id || item.path} className="flex items-center justify-between gap-2 rounded-sm border border-roman-border bg-roman-bg px-3 py-2">
-                <span className="flex min-w-0 items-center gap-2 text-sm text-roman-text-main">
-                  <FileText size={14} className="shrink-0 text-roman-text-sub" />
-                  <span className="truncate">{item.name}</span>
-                </span>
-                {/* Só tira daqui: o arquivo em si continua no Storage, e apagá-lo de
-                    dentro de um modal de valor seria uma exclusão sem confirmação. */}
+  return (
+    <Dialogo
+      titulo={`Orçamento da ${ticket.id}`}
+      subtitulo={ticket.subject}
+      onFechar={onFechar}
+      ocupado={salvando || enviando}
+      onEnter={() => void salvar(false)}
+      largura="w-[min(680px,calc(100vw-32px))]"
+    >
+      <div ref={corpoRef} className="grid gap-4">
+        <ErroDoModal titulo="Não salvou." texto={erro} />
+
+        <section aria-labelledby="orcamento-anexos" className="grid gap-1.5">
+          <h3 id="orcamento-anexos" className="text-[13.5px] font-semibold text-sv-tinta-2">
+            Propostas e fotos
+          </h3>
+          {anexos.length > 0 && (
+            <ul className="m-0 grid list-none gap-1 p-0">
+              {anexos.map((item, i) => (
+                <li key={item.id || item.path || i} className="flex min-h-9 items-center gap-2 rounded-[3px] border-[1.5px] border-sv-regua bg-sv-chao pl-2.5 pr-1 text-[14px]">
+                  <DocumentoIcon size={16} className="shrink-0 text-sv-tinta-2" />
+                  <span className="min-w-0 flex-1 truncate">{item.name}</span>
+                  {/* Só tira daqui: o arquivo continua guardado, e apagá-lo de dentro de um
+                      modal de valor seria uma exclusão sem confirmação. */}
+                  <button
+                    type="button"
+                    className={`${botaoIcone} hover:text-sv-vermelho`}
+                    title="Tirar do orçamento (o arquivo continua guardado)"
+                    aria-label={`Tirar ${item.name} do orçamento`}
+                    onClick={() => setAnexos(lista => lista.filter(x => x !== item))}
+                  >
+                    <LixeiraIcon size={16} />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          <BotaoDeAnexar
+            multiplos
+            enviando={enviando}
+            travado={enviando || salvando}
+            rotulo={anexos.length > 0 ? 'Anexar mais PDFs ou fotos' : 'Anexar PDFs ou fotos do orçamento'}
+            onArquivos={lista => void anexar(lista)}
+          />
+        </section>
+
+        <section aria-labelledby="orcamento-linhas" className="grid gap-1.5">
+          <h3 id="orcamento-linhas" className="text-[13.5px] font-semibold text-sv-tinta-2">
+            Materiais e serviços
+          </h3>
+          <div className="grid gap-1.5">
+            {itens.map((item, i) => (
+              <div key={item.id} className="grid grid-cols-[minmax(0,1fr)_130px_32px] items-center gap-1.5 max-md:grid-cols-[minmax(0,1fr)_110px_32px]">
+                <input
+                  data-descricao
+                  data-foco-inicial={i === 0 || undefined}
+                  className={campo}
+                  placeholder="Material ou serviço"
+                  aria-label={`Descrição da linha ${i + 1}`}
+                  value={item.descricao}
+                  onChange={e => setItens(l => l.map(x => (x.id === item.id ? { ...x, descricao: e.target.value } : x)))}
+                />
+                <input
+                  className={`${campo} text-right tabular-nums`}
+                  placeholder="0,00"
+                  inputMode="decimal"
+                  aria-label={`Valor da linha ${i + 1}, em reais`}
+                  value={item.valor}
+                  onChange={e => setItens(l => l.map(x => (x.id === item.id ? { ...x, valor: sanitizeCurrencyTypingInput(e.target.value) } : x)))}
+                />
                 <button
                   type="button"
-                  onClick={() => setAnexos(lista => lista.filter(x => x !== item))}
-                  className="shrink-0 text-roman-text-sub hover:text-roman-danger"
-                  title="Remover do orçamento"
-                  aria-label={`Remover ${item.name} do orçamento`}
+                  className={`${botaoIcone} hover:text-sv-vermelho`}
+                  aria-label={`Remover a linha ${i + 1}`}
+                  onClick={() => {
+                    setItens(l => (l.length > 1 ? l.filter(x => x.id !== item.id) : [novaLinha()]));
+                    focarUltimaDescricao();
+                  }}
                 >
-                  <Trash2 size={14} />
+                  <LixeiraIcon size={16} />
                 </button>
-              </li>
+              </div>
             ))}
-          </ul>
-        )}
-        <label className="inline-flex cursor-pointer items-center gap-2 rounded-sm border border-dashed border-roman-border px-3 py-2 text-sm text-roman-text-sub hover:border-roman-primary/50 hover:text-roman-text-main">
-          {enviando ? <Loader2 size={14} className="animate-spin" /> : <Paperclip size={14} />}
-          {enviando ? 'Enviando…' : anexos.length > 0 ? 'Anexar mais PDFs ou fotos' : 'Anexar PDFs ou fotos do orçamento'}
-          <input
-            type="file"
-            multiple
-            accept="application/pdf,image/*"
-            className="hidden"
-            disabled={enviando}
-            onChange={e => { const lista = Array.from(e.target.files || []); if (lista.length) anexar(lista); e.target.value = ''; }}
-          />
-        </label>
-      </section>
+          </div>
+          <button
+            type="button"
+            className={`${linkBotao} inline-flex gap-1.5 justify-self-start no-underline`}
+            onClick={() => {
+              setItens(l => [...l, novaLinha()]);
+              focarUltimaDescricao();
+            }}
+          >
+            <AdicionarIcon size={16} />
+            Adicionar linha
+          </button>
+        </section>
 
-      {/* ── As linhas, à mão ───────────────────────────────────── */}
-      <section>
-        <h3 className="mb-1.5 text-[11px] uppercase tracking-widest text-roman-text-sub">Materiais e serviços</h3>
-        <div className="space-y-1.5">
-          {itens.map((item, i) => (
-            <div key={item.id} className="flex items-center gap-2">
-              <input
-                className={`${CAMPO} flex-1`}
-                placeholder="Material ou serviço"
-                aria-label={`Descrição da linha ${i + 1}`}
-                value={item.descricao}
-                onChange={e => setItens(l => l.map(x => (x.id === item.id ? { ...x, descricao: e.target.value } : x)))}
-              />
-              <input
-                className={`${CAMPO} w-28 text-right`}
-                placeholder="0,00"
-                aria-label={`Valor da linha ${i + 1}`}
-                value={item.valor}
-                onChange={e => setItens(l => l.map(x => (x.id === item.id ? { ...x, valor: sanitizeCurrencyTypingInput(e.target.value) } : x)))}
-              />
-              <button
-                type="button"
-                onClick={() => setItens(l => (l.length > 1 ? l.filter(x => x.id !== item.id) : [novaLinha()]))}
-                className="shrink-0 text-roman-text-sub hover:text-roman-danger"
-                aria-label={`Remover a linha ${i + 1}`}
-              >
-                <Trash2 size={14} />
-              </button>
-            </div>
-          ))}
-        </div>
-        <button
-          type="button"
-          onClick={() => setItens(l => [...l, novaLinha()])}
-          className="mt-2 inline-flex items-center gap-1.5 text-sm text-roman-text-sub hover:text-roman-text-main"
-        >
-          <Plus size={14} /> Adicionar linha
-        </button>
-      </section>
-
-      {/* ── O total ────────────────────────────────────────────── */}
-      <section className="mt-4 border-t border-roman-border pt-3">
-        <label className="block text-[11px] uppercase tracking-widest text-roman-text-sub" htmlFor="orcamento-total">
-          Valor orçado
-        </label>
         {/* ⚠️ COM LINHAS, O TOTAL É A SOMA E O CAMPO SAI DE CENA. Deixá-lo editável
             permitiria gravar um total que o próprio detalhamento contradiz — e é a
             soma que a tabela usa (`previstoEfetivo`). Some em vez de ficar cinza:
             campo desabilitado convida a tentar e não explica por quê. */}
-        {temLinhas ? (
-          <p className="mt-1 text-sm text-roman-text-main">
-            <strong>{formatCurrency(soma)}</strong>
-            <span className="ml-2 text-xs text-roman-text-sub">somado das {itens.filter(i => valorDe(i.valor) !== null).length} linhas acima</span>
-          </p>
-        ) : (
-          <input
-            id="orcamento-total"
-            className={`${CAMPO} mt-1 w-40`}
-            placeholder="0,00"
-            value={total}
-            onChange={e => setTotal(sanitizeCurrencyTypingInput(e.target.value))}
-          />
-        )}
-      </section>
-    </ModalShell>
+        <section className="grid gap-1 border-t border-sv-regua pt-3">
+          {soma !== null ? (
+            <>
+              <span className={rotuloDoCampo}>Valor orçado</span>
+              <p className="text-[14px] text-sv-tinta-2">
+                <b className="mr-2 font-placa text-[22px] font-extrabold tabular-nums text-sv-tinta">{formatCurrency(soma)}</b>
+                somado {comValor === 1 ? 'da linha acima' : `das ${comValor} linhas acima`}
+              </p>
+            </>
+          ) : (
+            <>
+              <label htmlFor="orcamento-total" className={rotuloDoCampo}>
+                Valor orçado
+              </label>
+              <input
+                id="orcamento-total"
+                className={`${campo} w-[170px] text-right tabular-nums`}
+                placeholder="0,00"
+                inputMode="decimal"
+                value={total}
+                onChange={e => setTotal(sanitizeCurrencyTypingInput(e.target.value))}
+              />
+            </>
+          )}
+        </section>
+      </div>
+
+      <RodapeDoModal
+        total={soma !== null ? <>Total das linhas: <b>{formatCurrency(soma)}</b></> : 'Sem linhas: vale o total informado.'}
+        salvando={salvando}
+        enviando={enviando}
+        proxima={proxima}
+        onCancelar={onFechar}
+        onSalvar={seguir => void salvar(seguir)}
+      />
+    </Dialogo>
   );
 }

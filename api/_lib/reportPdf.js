@@ -129,10 +129,29 @@ export async function buildReportPdf(data) {
       const wRotulo = doc.widthOfString(rotulo);
       doc.font('Helvetica-Bold');
       const wValor = doc.widthOfString(valor);
+      /*
+       * ⚠️ O VALOR QUE NÃO CABE NUMA LINHA INTEIRA (F3.10). Com a múltipla escolha, "Sede:
+       * PQL3, SUL3, DL, PE" e um período de vários meses podem passar da largura da folha
+       * sozinhos, e o `lineBreak: false` abaixo os deixava sair pela margem. Esse valor ganha
+       * a linha (ou as linhas) dele, quebrando dentro da margem. A tela já resume a lista
+       * longa ("Sede: 7 de 13"); isto é a rede para o que ainda passar.
+       */
+      if (wRotulo + wValor > CW) {
+        if (rx > M) y += 13;
+        doc.font('Helvetica').fillColor(C.sub).text(rotulo, M, y, { lineBreak: false });
+        doc.font('Helvetica-Bold').fillColor(C.ink);
+        const largura = CW - wRotulo;
+        const altura = doc.heightOfString(valor, { width: largura, lineGap: 1.5 });
+        doc.text(valor, M + wRotulo, y, { width: largura, lineGap: 1.5 });
+        // A próxima entrada começa na linha de baixo, sem separador na frente.
+        y += Math.max(13, altura);
+        rx = M;
+        return;
+      }
       if (rx + wSep + wRotulo + wValor > M + CW) {
         rx = M;
         y += 13;
-      } else if (i > 0) {
+      } else if (i > 0 && rx > M) {
         doc.font('Helvetica').fillColor(C.line).text(SEP, rx, y, { lineBreak: false });
         rx += wSep;
       }
@@ -141,7 +160,8 @@ export async function buildReportPdf(data) {
       doc.font('Helvetica-Bold').fillColor(C.ink).text(valor, rx, y, { lineBreak: false });
       rx += wValor;
     });
-    y += 20;
+    // Depois de um valor quebrado, `y` já está na linha de baixo: o respiro é menor.
+    y += rx > M ? 20 : 7;
 
     // ── Leitura rápida ────────────────────────────────────────
     const highlights = [

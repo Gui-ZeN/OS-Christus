@@ -90,6 +90,15 @@ describe('o resumo do recorte', () => {
     const r = resumoDoOrcamento([os('100', '90'), os('200', null), os(null, '50')]);
     expect(r.previsto).toBe(300);
     expect(r.realizado).toBe(140);
+    // O "em N OS" sob cada soma (F3.9): os dois conjuntos são diferentes.
+    expect(r.comPrevisto).toBe(2);
+    expect(r.comRealizado).toBe(2);
+  });
+
+  it('zero conta como OS com valor no "em N OS"', () => {
+    const r = resumoDoOrcamento([os('0', null), os(null, null)]);
+    expect(r.comPrevisto).toBe(1);
+    expect(r.comRealizado).toBe(0);
   });
 
   it('⚠️ a diferença comparável ignora OS meia-preenchida', () => {

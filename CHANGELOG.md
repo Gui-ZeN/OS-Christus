@@ -3,6 +3,32 @@
 Registro consolidado das mudanças. O histórico granular (com o "porquê") está
 nas mensagens de commit; este arquivo agrupa por tema para leitura rápida.
 
+## 2026-12-16 (F3.9 e F3.10: Financeiro e Indicadores remodelados)
+
+- **Financeiro na barra do topo** (`src/views/financeiro/FinanceiroView.tsx` no lugar do
+  `FinanceView`), pelo protótipo aprovado; regras de cálculo e gravação as mesmas. Modais no
+  `Dialogo`; filtros múltiplos (`MenuDeFiltro`); diferença abaixo do orçado neutra; "em N OS".
+  Facilitadores: **Salvar e próxima** (a próxima OS sem aquele lado, na ordem da tela), **J/K**,
+  **soltar o PDF na linha** (abre o Realizado numa nota nova, só PDF/foto, um por vez), **busca
+  pelo número** (OS-0287/0287/287, por cima dos filtros), número da OS abre a Gestão, **filtros
+  lembrados** por pessoa (podados só depois do catálogo; catálogo que falha não poda). O
+  `?ticketId=` deixou de valer no Financeiro (medido: 0 links `finance.payment` em produção).
+- **Indicadores na barra do topo** (`src/views/indicadores/` no lugar do `KpiView`): "Fila
+  agora" e "No período"; seis filtros múltiplos com contagem; seletor de período (clicar troca
+  de mês; "+ juntar outro mês"). Saíram o painel de cobrança, "Aguardando pagamento" e "Em
+  garantia" (medido: 0 em produção). Os 6 defeitos: fila por equipe, Limpar limpa a Unidade,
+  "saíram da fila", "Abertas fora de suspensão", "Carregando" em vez de zeros, "30 dias".
+  **7ª correção (dono, 16/12):** a frase do fluxo e o "Ganhou ou perdeu" contam só as OS dentro
+  do período (antes, semanas/meses inteiros; discordavam do card na mesma tela) — e o **PDF
+  agora soma igual à tela**. Clique num número/barra/nome abre a **Gestão com o recorte**
+  (`?recorte=&de=`, até 5000 ids, só o que o servidor já entrega; Usuario sem clique; PDF da
+  lista desligado durante o recorte). Filtros lembrados por pessoa. PDF lista os valores de cada
+  filtro, quebrando dentro da margem (`api/_lib/reportPdf.js`).
+- `auditor`: APROVADO COM RESSALVAS (números iguais aos da tela antiga em 400 OS × 5 períodos,
+  fora a frase do fluxo); ressalvas resolvidas (PDF = tela, testes dos 22 mutantes que
+  sobreviviam, poda só com catálogo). Sem `seguranca` (servidor só formatação do PDF; o
+  recorte só filtra o que já chegou). Verificado: tsc, build, vitest 2349, E2E completo 226 + 1 flaky de login (`access-scope`) + 1 pulado.
+
 ## 2026-12-15 (F3.8: Configurações remodeladas e a regra de território "por região")
 
 - **Configurações na barra do topo** (`src/views/configuracoes/`, um arquivo por aba no lugar do

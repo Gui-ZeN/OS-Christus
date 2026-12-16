@@ -78,7 +78,7 @@ function lazyWithAutoRecovery<T extends ComponentType<any>>(loader: () => Promis
     }
   });
 }
-const KpiView = lazyWithAutoRecovery(async () => ({ default: (await import('./views/KpiView')).KpiView }));
+const KpiView = lazyWithAutoRecovery(async () => ({ default: (await import('./views/indicadores/IndicadoresView')).IndicadoresView }));
 const ConfiguracoesView = lazyWithAutoRecovery(async () => ({ default: (await import('./views/configuracoes/ConfiguracoesView')).ConfiguracoesView }));
 const TerceirosView = lazyWithAutoRecovery(async () => ({ default: (await import('./views/terceiros/TerceirosView')).TerceirosView }));
 const TriagemView = lazyWithAutoRecovery(async () => ({ default: (await import('./views/triagem/TriagemView')).TriagemView }));
@@ -87,7 +87,7 @@ const TrackingView = lazyWithAutoRecovery(async () => ({ default: (await import(
 const ConfirmacaoDaVisitaView = lazyWithAutoRecovery(() => import('./views/ConfirmacaoDaVisitaView'));
 const RevisaoSemanalView = lazyWithAutoRecovery(() => import('./views/RevisaoSemanalView'));
 const AvaliacaoView = lazyWithAutoRecovery(() => import('./views/AvaliacaoView'));
-const FinanceView = lazyWithAutoRecovery(async () => ({ default: (await import('./views/FinanceView')).FinanceView }));
+const FinanceiroView = lazyWithAutoRecovery(async () => ({ default: (await import('./views/financeiro/FinanceiroView')).FinanceiroView }));
 const HomeView = lazyWithAutoRecovery(async () => ({ default: (await import('./views/HomeView')).HomeView }));
 const InboxView = lazyWithAutoRecovery(async () => ({ default: (await import('./views/InboxView')).InboxView }));
 const OsBoardView = lazyWithAutoRecovery(async () => ({ default: (await import('./views/OsBoardView')).OsBoardView }));
@@ -270,6 +270,8 @@ export default function App() {
    */
   const telaComMenuDoTopo =
     currentView === VIEWS.GESTAO ||
+    currentView === VIEWS.KPI ||
+    currentView === VIEWS.FINANCE ||
     currentView === VIEWS.TERCEIROS ||
     currentView === VIEWS.CATALOGO ||
     currentView === VIEWS.SETTINGS ||
@@ -468,11 +470,10 @@ export default function App() {
       const params = new URLSearchParams(window.location.search);
       const redirectView = params.get('redirectView') || params.get('view');
       if (redirectView === VIEWS.FINANCE || redirectView === VIEWS.INBOX || redirectView === VIEWS.GESTAO || redirectView === VIEWS.SETTINGS || redirectView === VIEWS.TERCEIROS || redirectView === VIEWS.TRIAGEM || redirectView === VIEWS.CATALOGO || redirectView === VIEWS.KPI || redirectView === VIEWS.AUDIT_LOGS) {
+        // ⚠️ SÓ A CAIXA LÊ O `ticketId` (F3.9). O do Financeiro vinha do e-mail de pagamento,
+        // e nenhum saiu desde set/2026 (medido em produção em 15/12: zero `finance.payment`).
         const requestedTicketId = params.get('ticketId');
-        if (
-          requestedTicketId &&
-          (redirectView === VIEWS.FINANCE || redirectView === VIEWS.INBOX)
-        ) {
+        if (requestedTicketId && redirectView === VIEWS.INBOX) {
           setActiveTicketId(requestedTicketId);
         }
         navigateTo(redirectView as ViewState);
@@ -589,7 +590,7 @@ export default function App() {
         {currentView === VIEWS.INBOX && canAccessInbox && <InboxView />}
         {currentView === VIEWS.OS_BOARD && canAccessOsBoard && <OsBoardView />}
         {currentView === VIEWS.GESTAO && canAccessOsBoard && <GestaoView />}
-        {currentView === VIEWS.FINANCE && canAccessFinance && <FinanceView />}
+        {currentView === VIEWS.FINANCE && canAccessFinance && <FinanceiroView />}
         {/* As rotas antigas da Saúde do E-mail e da Auditoria abrem a aba delas em Configurações (F3.8). */}
         {currentView === VIEWS.EMAIL_HEALTH && canAccessEmailHealth && <ConfiguracoesView abaPedida="integracoes" />}
         {currentView === VIEWS.AUDIT_LOGS && canAccessAudit && <ConfiguracoesView abaPedida="auditoria" />}
@@ -609,6 +610,8 @@ export default function App() {
    */
   const usaMoldura =
     currentView === VIEWS.GESTAO ||
+    currentView === VIEWS.KPI ||
+    currentView === VIEWS.FINANCE ||
     currentView === VIEWS.TERCEIROS ||
     currentView === VIEWS.TRIAGEM ||
     currentView === VIEWS.CATALOGO ||
@@ -696,8 +699,8 @@ export default function App() {
               )}
               {canAccessOsBoard && <SidebarIcon icon={<Table size={20} />} active={currentView === VIEWS.OS_BOARD} onClick={() => navigateTo(VIEWS.OS_BOARD)} title="Gestão de OS" />}
               {canAccessOsBoard && <SidebarIcon icon={<QuadroIcon size={20} />} active={false} onClick={() => navigateTo(VIEWS.GESTAO)} title="Gestão" />}
-              {canAccessFinance && <SidebarIcon icon={<DollarSign size={20} />} active={currentView === VIEWS.FINANCE} onClick={() => navigateTo(VIEWS.FINANCE)} title="Financeiro" />}
-              {canAccessKpi && <SidebarIcon icon={<BarChart2 size={20} />} active={currentView === VIEWS.KPI} onClick={() => navigateTo(VIEWS.KPI)} title="Indicadores" />}
+              {canAccessFinance && <SidebarIcon icon={<DollarSign size={20} />} active={false} onClick={() => navigateTo(VIEWS.FINANCE)} title="Financeiro" />}
+              {canAccessKpi && <SidebarIcon icon={<BarChart2 size={20} />} active={false} onClick={() => navigateTo(VIEWS.KPI)} title="Indicadores" />}
               {canAccessTriagem && <SidebarIcon icon={<EmailSoltoIcon size={20} />} active={false} onClick={() => navigateTo(VIEWS.TRIAGEM)} title="Triagem" />}
               {canAccessTerceiros && <SidebarIcon icon={<MaletaIcon size={20} />} active={false} onClick={() => navigateTo(VIEWS.TERCEIROS)} title="Terceiros" />}
               {canAccessCatalogo && <SidebarIcon icon={<ListaIcon size={20} />} active={false} onClick={() => navigateTo(VIEWS.CATALOGO)} title="Catálogo" />}

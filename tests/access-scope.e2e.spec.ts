@@ -20,5 +20,5 @@ test('Usuário vinculado à sede PE não visualiza outras sedes da mesma região
   await expect(ticketTable.getByText('DL', { exact: true })).toHaveCount(0);
 
   await page.getByTitle('Indicadores').click();
-  await expect(page.getByRole('heading', { name: 'Painel Executivo' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Indicadores', level: 1 })).toBeVisible();
 });

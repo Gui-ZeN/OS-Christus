@@ -24,7 +24,7 @@ test('login e navegação principal do Admin', async ({ page }) => {
 
   // Daqui, pelo menu do topo.
   await irPara(page, 'Indicadores');
-  await expect(page.getByRole('heading', { name: 'Painel Executivo' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Indicadores', level: 1 })).toBeVisible();
 });
 
 test('notificações e responsividade básica em 390 px', async ({ page }) => {

@@ -1,10 +1,12 @@
-import React, { useEffect, useState } from 'react';
-import { FileText, Loader2, Paperclip, Plus, Trash2 } from 'lucide-react';
-import { ModalShell } from '../../components/ui/ModalShell';
+import { useEffect, useRef, useState } from 'react';
+import { AdicionarIcon, DocumentoIcon, LixeiraIcon } from '../../components/icons/src';
+import { Dialogo } from '../../components/sv/Dialogo';
+import { botaoIcone, campo, linkBotao, rotuloDoCampo } from '../../components/sv/denso';
 import { formatCurrency, sanitizeCurrencyTypingInput } from '../../utils/currency';
 import { mensagemDeErro } from '../../utils/errorMessage';
 import { uploadOrcamentoAttachment } from '../../services/ticketStorage';
-import { problemasNasNotas, totalDasNotas, valorDe } from './orcamento';
+import { notaPreenchida, problemasNasNotas, totalDasNotas, valorDe } from './orcamento';
+import { BotaoDeAnexar, ErroDoModal, RodapeDoModal } from './partesDoModal';
 import type { NotaFiscalDaOs, Ticket } from '../../types';
 
 /**
@@ -15,11 +17,11 @@ import type { NotaFiscalDaOs, Ticket } from '../../types';
  * (é ela que fecha o custo por mês contra o teto) e o arquivo; o realizado é a soma.
  *
  * ⚠️ O ARQUIVO NÃO É LIDO, como no orçamento: o valor que conta é o digitado.
+ *
+ * F3.9: `Dialogo` no lugar do `ModalShell`, "Salvar e próxima", e o arquivo que chega
+ * ARRASTADO na linha da OS (`arquivoInicial`): o modal abre com ele já subindo numa
+ * nota, e o foco no valor dessa nota — o que falta é o que só a pessoa sabe.
  */
-
-const CAMPO =
-  'rounded-sm border border-roman-border bg-roman-surface px-2 py-1.5 text-sm text-roman-text-main ' +
-  'outline-none focus:border-roman-primary';
 
 const novaNota = (): NotaFiscalDaOs => ({
   id: globalThis.crypto?.randomUUID?.() || String(Date.now() + Math.random()),
@@ -28,183 +30,230 @@ const novaNota = (): NotaFiscalDaOs => ({
   anexo: null,
 });
 
+const DATA = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * As notas com que o modal abre, e qual recebe o arquivo arrastado: a linha em branco
+ * de quem ainda não tem nota, ou uma nota nova no fim. ⚠️ NUNCA UMA NOTA QUE JÁ EXISTE
+ * "sem arquivo": com duas assim, não há como saber de qual o PDF é.
+ */
+function notasIniciais(ticket: Ticket, comArquivo: boolean): { notas: NotaFiscalDaOs[]; alvo: string } {
+  const atuais = ticket.orcamento?.notas?.length ? ticket.orcamento.notas : [];
+  if (atuais.length === 0) {
+    const primeira = novaNota();
+    return { notas: [primeira], alvo: primeira.id };
+  }
+  if (!comArquivo) return { notas: atuais, alvo: atuais[0].id };
+  const nova = novaNota();
+  return { notas: [...atuais, nova], alvo: nova.id };
+}
+
 export function ModalDeRealizado({
   ticket,
+  proxima,
+  arquivoInicial,
   onFechar,
   onSalvar,
 }: {
-  ticket: Ticket | null;
+  ticket: Ticket;
+  proxima: string | null;
+  /** O PDF solto na linha da OS: sobe numa nota assim que o modal abre. */
+  arquivoInicial?: File | null;
   onFechar: () => void;
-  onSalvar: (entrada: { notas: NotaFiscalDaOs[] }) => Promise<void>;
+  /** Devolve a mensagem de erro, ou nada se gravou. */
+  onSalvar: (entrada: { notas: NotaFiscalDaOs[] }, seguir: boolean) => Promise<string | void>;
 }) {
-  const [notas, setNotas] = useState<NotaFiscalDaOs[]>([]);
-  const [enviandoDe, setEnviandoDe] = useState<string | null>(null);
+  const [inicio] = useState(() => notasIniciais(ticket, Boolean(arquivoInicial)));
+  const [notas, setNotas] = useState<NotaFiscalDaOs[]>(inicio.notas);
+  const [enviandoDe, setEnviandoDe] = useState<string | null>(arquivoInicial ? inicio.alvo : null);
   const [salvando, setSalvando] = useState(false);
-  const [erro, setErro] = useState('');
-
-  // Recarrega do ticket a cada abertura: o modal é um só para a tabela inteira.
-  useEffect(() => {
-    if (!ticket) return;
-    const atuais = ticket.orcamento?.notas;
-    setNotas(atuais?.length ? atuais : [novaNota()]);
-    setErro('');
-  }, [ticket]);
-
-  if (!ticket) return null;
+  const [erro, setErro] = useState<{ titulo: string; texto: string }>({ titulo: '', texto: '' });
+  /** Depois de um Salvar recusado, as notas com falta ficam marcadas. */
+  const [tentou, setTentou] = useState(false);
+  const emCurso = useRef(false);
+  const corpoRef = useRef<HTMLDivElement>(null);
 
   const total = totalDasNotas(notas);
   const digitadoAntes = valorDe(ticket.orcamento?.realizado);
-  const mudar = (id: string, campos: Partial<NotaFiscalDaOs>) =>
-    setNotas(lista => lista.map(n => (n.id === id ? { ...n, ...campos } : n)));
+  const mudar = (id: string, campos: Partial<NotaFiscalDaOs>) => setNotas(lista => lista.map(n => (n.id === id ? { ...n, ...campos } : n)));
 
   const anexar = async (id: string, arquivo: File) => {
     setEnviandoDe(id);
-    setErro('');
+    setErro({ titulo: '', texto: '' });
     try {
       const anexo = await uploadOrcamentoAttachment(ticket.id, arquivo);
       mudar(id, { anexo });
     } catch (e) {
-      setErro(mensagemDeErro(e, 'Falha ao anexar a nota.'));
+      setErro({ titulo: 'Não anexou.', texto: `${arquivo.name}: ${mensagemDeErro(e, 'falha ao anexar a nota.')}` });
     } finally {
       setEnviandoDe(null);
     }
   };
 
-  const salvar = async () => {
+  // O arquivo arrastado sobe uma vez só (o StrictMode monta duas vezes; o ref segura).
+  const subiu = useRef(false);
+  useEffect(() => {
+    if (!arquivoInicial || subiu.current) return;
+    subiu.current = true;
+    void anexar(inicio.alvo, arquivoInicial);
+    // Só na abertura.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const salvar = async (seguir: boolean) => {
+    if (emCurso.current || enviandoDe) return;
     const problemas = problemasNasNotas(notas);
     if (problemas.length) {
-      setErro(problemas.join(' '));
+      setTentou(true);
+      setErro({ titulo: 'Falta dado em nota preenchida.', texto: problemas.join(' ') });
+      requestAnimationFrame(() => corpoRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus());
       return;
     }
+    emCurso.current = true;
     setSalvando(true);
+    setErro({ titulo: '', texto: '' });
     try {
-      await onSalvar({ notas });
-      onFechar();
-    } catch (e) {
-      setErro(mensagemDeErro(e, 'Falha ao salvar o realizado.'));
+      const falha = await onSalvar({ notas }, seguir);
+      if (falha) setErro({ titulo: 'Não salvou.', texto: falha });
     } finally {
+      emCurso.current = false;
       setSalvando(false);
     }
   };
 
+  const focarUltimoValor = () =>
+    requestAnimationFrame(() => [...(corpoRef.current?.querySelectorAll<HTMLInputElement>('[data-valor-da-nota]') || [])].pop()?.focus());
+
   return (
-    <ModalShell
-      isOpen
-      // Fechar no meio do envio deixaria o arquivo órfão no Storage, sem nota que o cite.
-      onClose={enviandoDe ? () => {} : onFechar}
-      title={`Realizado da ${ticket.id}`}
-      description={ticket.subject}
-      maxWidthClass="max-w-2xl"
-      footer={
-        <div className="flex items-center justify-between gap-3">
-          <span className="text-sm text-roman-text-sub">
-            {total !== null ? (
-              <>Realizado: <strong className="text-roman-text-main">{formatCurrency(total)}</strong></>
-            ) : (
-              'Sem nota com valor.'
-            )}
-          </span>
-          <span className="flex gap-2">
-            <button type="button" onClick={onFechar} disabled={enviandoDe !== null} className="rounded-sm border border-roman-border px-3 py-1.5 text-sm text-roman-text-sub hover:text-roman-text-main disabled:opacity-60">
-              Cancelar
-            </button>
-            <button
-              type="button"
-              onClick={salvar}
-              disabled={salvando || enviandoDe !== null}
-              className="inline-flex items-center gap-1.5 rounded-sm bg-roman-sidebar px-3 py-1.5 text-sm font-medium text-white disabled:opacity-60"
-            >
-              {salvando && <Loader2 size={13} className="animate-spin" />}
-              Salvar
-            </button>
-          </span>
-        </div>
-      }
+    <Dialogo
+      titulo={`Realizado da ${ticket.id}`}
+      subtitulo={ticket.subject}
+      onFechar={onFechar}
+      // Fechar no meio do envio deixaria o arquivo órfão, sem nota que o cite.
+      ocupado={salvando || Boolean(enviandoDe)}
+      onEnter={() => void salvar(false)}
+      largura="w-[min(680px,calc(100vw-32px))]"
     >
-      {erro && <p className="mb-3 rounded-sm border border-roman-danger/35 bg-roman-danger/10 px-3 py-2 text-sm text-roman-danger">{erro}</p>}
+      <div ref={corpoRef} className="grid gap-4">
+        <ErroDoModal titulo={erro.titulo} texto={erro.texto} />
 
-      {digitadoAntes !== null && !ticket.orcamento?.notas?.length && (
-        <p className="mb-3 rounded-sm border border-roman-border bg-roman-bg px-3 py-2 text-sm text-roman-text-sub">
-          Valor digitado antes, sem nota: <strong className="text-roman-text-main">{formatCurrency(digitadoAntes)}</strong>. Ao
-          lançar notas, o realizado passa a ser a soma delas.
-        </p>
-      )}
+        {digitadoAntes !== null && !ticket.orcamento?.notas?.length && (
+          <p className="rounded-[3px] border-[1.5px] border-sv-regua bg-sv-chao px-3 py-2 text-[13.5px] text-sv-tinta-2">
+            Valor digitado antes, sem nota: <b className="tabular-nums text-sv-tinta">{formatCurrency(digitadoAntes)}</b>. Ao lançar notas, o
+            realizado passa a ser a soma delas.
+          </p>
+        )}
 
-      <h3 className="mb-1.5 text-[11px] uppercase tracking-widest text-roman-text-sub">Notas fiscais</h3>
-      <ul className="space-y-2">
-        {notas.map((nota, i) => (
-          <li key={nota.id} className="rounded-sm border border-roman-border bg-roman-bg p-2">
-            <div className="flex flex-wrap items-end gap-2">
-              <label className="text-[11px] text-roman-text-sub">
-                Valor
-                <input
-                  className={`${CAMPO} mt-0.5 block w-32 text-right`}
-                  placeholder="0,00"
-                  aria-label={`Valor da nota ${i + 1}`}
-                  value={nota.valor}
-                  onChange={e => mudar(nota.id, { valor: sanitizeCurrencyTypingInput(e.target.value) })}
-                />
-              </label>
-              <label className="text-[11px] text-roman-text-sub">
-                Data do pagamento
-                <input
-                  type="date"
-                  className={`${CAMPO} mt-0.5 block`}
-                  aria-label={`Data do pagamento da nota ${i + 1}`}
-                  value={nota.pagoEm || ''}
-                  onChange={e => mudar(nota.id, { pagoEm: e.target.value || null })}
-                />
-              </label>
-              <div className="min-w-0 flex-1">
-                {nota.anexo ? (
-                  <span className="flex min-w-0 items-center gap-1.5 text-sm text-roman-text-main">
-                    <FileText size={14} className="shrink-0 text-roman-text-sub" />
-                    <span className="truncate">{nota.anexo.name}</span>
-                    {/* Só tira daqui: o arquivo continua no Storage — apagar de dentro
-                        de um modal de valor seria exclusão sem confirmação. */}
-                    <button
-                      type="button"
-                      onClick={() => mudar(nota.id, { anexo: null })}
-                      className="shrink-0 text-roman-text-sub hover:text-roman-danger"
-                      aria-label={`Remover o arquivo da nota ${i + 1}`}
-                    >
-                      <Trash2 size={13} />
-                    </button>
-                  </span>
-                ) : (
-                  <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-sm border border-dashed border-roman-border px-2 py-1.5 text-sm text-roman-text-sub hover:border-roman-primary/50 hover:text-roman-text-main">
-                    {enviandoDe === nota.id ? <Loader2 size={13} className="animate-spin" /> : <Paperclip size={13} />}
-                    {enviandoDe === nota.id ? 'Enviando…' : 'Anexar a nota (PDF ou foto)'}
+        <section aria-labelledby="realizado-notas" className="grid gap-1.5">
+          <h3 id="realizado-notas" className="text-[13.5px] font-semibold text-sv-tinta-2">
+            Notas fiscais
+          </h3>
+          <ul className="m-0 grid list-none gap-1.5 p-0">
+            {notas.map((nota, i) => {
+              const marcar = tentou && notaPreenchida(nota);
+              const faltaValor = marcar && valorDe(nota.valor) === null;
+              const faltaData = marcar && !DATA.test(String(nota.pagoEm || ''));
+              const subindo = enviandoDe === nota.id;
+              return (
+                <li
+                  key={nota.id}
+                  className="grid grid-cols-[140px_160px_minmax(0,1fr)_32px] items-end gap-2 rounded-[3px] border-[1.5px] border-sv-regua bg-sv-chao py-2 pl-2.5 pr-1.5 max-md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_32px]"
+                >
+                  <label className={`grid gap-0.5 ${rotuloDoCampo}`}>
+                    Valor
                     <input
-                      type="file"
-                      accept="application/pdf,image/*"
-                      className="hidden"
-                      disabled={enviandoDe !== null}
-                      onChange={e => { const f = e.target.files?.[0]; if (f) anexar(nota.id, f); e.target.value = ''; }}
+                      data-valor-da-nota
+                      data-foco-inicial={nota.id === inicio.alvo || undefined}
+                      className={`${campo} text-right tabular-nums aria-invalid:border-sv-vermelho`}
+                      placeholder="0,00"
+                      inputMode="decimal"
+                      aria-label={`Valor da nota ${i + 1}, em reais`}
+                      aria-invalid={faltaValor || undefined}
+                      value={nota.valor}
+                      onChange={e => mudar(nota.id, { valor: sanitizeCurrencyTypingInput(e.target.value) })}
                     />
                   </label>
-                )}
-              </div>
-              <button
-                type="button"
-                onClick={() => setNotas(l => (l.length > 1 ? l.filter(n => n.id !== nota.id) : [novaNota()]))}
-                disabled={enviandoDe !== null}
-                className="shrink-0 self-center text-roman-text-sub hover:text-roman-danger disabled:opacity-40"
-                aria-label={`Remover a nota ${i + 1}`}
-              >
-                <Trash2 size={14} />
-              </button>
-            </div>
-          </li>
-        ))}
-      </ul>
-      <button
-        type="button"
-        onClick={() => setNotas(l => [...l, novaNota()])}
-        className="mt-2 inline-flex items-center gap-1.5 text-sm text-roman-text-sub hover:text-roman-text-main"
-      >
-        <Plus size={14} /> Adicionar nota
-      </button>
-    </ModalShell>
+                  <label className={`grid gap-0.5 ${rotuloDoCampo}`}>
+                    Data do pagamento
+                    <input
+                      type="date"
+                      className={`${campo} aria-invalid:border-sv-vermelho`}
+                      aria-label={`Data do pagamento da nota ${i + 1}`}
+                      aria-invalid={faltaData || undefined}
+                      value={nota.pagoEm || ''}
+                      onChange={e => mudar(nota.id, { pagoEm: e.target.value || null })}
+                    />
+                  </label>
+                  <div className="flex min-h-9 min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-[14px] max-md:col-span-3 max-md:row-start-2">
+                    {nota.anexo ? (
+                      <>
+                        <DocumentoIcon size={16} className="shrink-0 text-sv-tinta-2" />
+                        <span className="min-w-0 flex-1 truncate">{nota.anexo.name}</span>
+                        {/* Só tira daqui: o arquivo continua guardado — apagar de dentro de um
+                            modal de valor seria exclusão sem confirmação. */}
+                        <button
+                          type="button"
+                          className={`${botaoIcone} hover:text-sv-vermelho aria-disabled:opacity-40`}
+                          aria-label={`Tirar o arquivo da nota ${i + 1}`}
+                          aria-disabled={Boolean(enviandoDe) || undefined}
+                          onClick={() => !enviandoDe && mudar(nota.id, { anexo: null })}
+                        >
+                          <LixeiraIcon size={16} />
+                        </button>
+                      </>
+                    ) : (
+                      <>
+                        <BotaoDeAnexar
+                          enviando={subindo}
+                          travado={Boolean(enviandoDe) || salvando}
+                          rotulo="Anexar a nota"
+                          aria-label={subindo ? undefined : `Anexar o arquivo da nota ${i + 1} (PDF ou foto)`}
+                          onArquivos={([arquivo]) => void anexar(nota.id, arquivo)}
+                        />
+                        {notaPreenchida(nota) && !subindo && <span className="whitespace-nowrap text-[12.5px] font-semibold text-sv-vermelho">sem arquivo</span>}
+                      </>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    className={`${botaoIcone} mb-1 hover:text-sv-vermelho aria-disabled:opacity-40`}
+                    aria-label={`Remover a nota ${i + 1}`}
+                    aria-disabled={Boolean(enviandoDe) || undefined}
+                    onClick={() => {
+                      if (enviandoDe) return;
+                      setNotas(l => (l.length > 1 ? l.filter(n => n.id !== nota.id) : [novaNota()]));
+                      setTentou(false);
+                      focarUltimoValor();
+                    }}
+                  >
+                    <LixeiraIcon size={16} />
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+          <button
+            type="button"
+            className={`${linkBotao} inline-flex gap-1.5 justify-self-start no-underline`}
+            onClick={() => {
+              setNotas(l => [...l, novaNota()]);
+              focarUltimoValor();
+            }}
+          >
+            <AdicionarIcon size={16} />
+            Adicionar nota
+          </button>
+        </section>
+      </div>
+
+      <RodapeDoModal
+        total={total !== null ? <>Realizado: <b>{formatCurrency(total)}</b></> : 'Sem nota com valor.'}
+        salvando={salvando}
+        enviando={Boolean(enviandoDe)}
+        proxima={proxima}
+        onCancelar={onFechar}
+        onSalvar={seguir => void salvar(seguir)}
+      />
+    </Dialogo>
   );
 }

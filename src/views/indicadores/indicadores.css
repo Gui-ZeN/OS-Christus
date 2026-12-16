@@ -1,0 +1,48 @@
+/*
+ * AS MARCAS DOS GRÁFICOS DOS INDICADORES (F3.10), do protótipo aprovado
+ * (`.impeccable/prototipo/indicadores.html`). SVG próprio, sem animação de entrada.
+ *
+ * Amarelo de placa = em aberto / na fila; tinta = concluídas / saídas; hachura = canceladas.
+ * ⚠️ O AMARELO LEVA CONTORNO ESCURO NO CLARO: sozinho no branco ele mede 1,6:1, abaixo
+ * dos 3:1 de objeto gráfico. No escuro ele já contrasta e o contorno sai.
+ *
+ * Moram aqui, e não em classes do Tailwind, porque dependem do tema e são atributos de
+ * SVG (`fill`, `stroke`); o resto da tela usa as classes `sv-` como as outras.
+ */
+.indicadores {
+  --ind-contorno-amarelo: var(--sv-tinta);
+  --ind-hachura: var(--sv-tinta-3);
+}
+[data-theme='dark'] .indicadores {
+  --ind-contorno-amarelo: transparent;
+}
+
+.indicadores .t-eixo { fill: var(--sv-tinta-2); font: 500 12px var(--font-sv); font-variant-numeric: tabular-nums; }
+.indicadores .t-cat { fill: var(--sv-tinta); font: 600 13px var(--font-placa); letter-spacing: 0.02em; }
+.indicadores .t-val { fill: var(--sv-tinta-2); font: 600 12px var(--font-sv); font-variant-numeric: tabular-nums; }
+.indicadores .grade { stroke: var(--sv-regua); stroke-width: 1; }
+.indicadores .linha-zero { stroke: var(--sv-tinta-2); stroke-width: 1; }
+.indicadores .s-aberta { fill: var(--sv-amarelo); stroke: var(--ind-contorno-amarelo); stroke-width: 1; }
+.indicadores .s-concl { fill: var(--sv-tinta); }
+.indicadores .s-canc { fill: url(#ind-hachura); stroke: var(--ind-hachura); stroke-width: 1; }
+.indicadores .s-unica { fill: var(--sv-tinta-2); }
+.indicadores .s-saida { fill: var(--sv-tinta); fill-opacity: 0.85; }
+.indicadores .s-fila { fill: var(--sv-amarelo); fill-opacity: 0.6; }
+.indicadores .l-fila { fill: none; stroke: var(--ind-contorno-amarelo); stroke-width: 2; }
+[data-theme='dark'] .indicadores .l-fila { stroke: var(--sv-amarelo); }
+.indicadores .l-saida { fill: none; stroke: var(--sv-tinta); stroke-width: 2; }
+.indicadores .alvo { fill: transparent; }
+.indicadores .cursor-v { stroke: var(--sv-tinta-2); stroke-width: 1; stroke-dasharray: 3 3; }
+.indicadores #ind-hachura line { stroke: var(--ind-hachura); stroke-width: 1.5; }
+/* A barra sob o ponteiro: contorno azul. Clicável, o ponteiro vira a mãozinha. */
+.indicadores g[data-ativo] rect:not(.alvo) { stroke: var(--sv-azul); stroke-width: 2px; }
+.indicadores g[data-clicavel] { cursor: pointer; }
+
+.indicadores .legenda i { display: inline-block; width: 14px; height: 10px; border-radius: 1px; }
+.indicadores .legenda i.s-aberta { background: var(--sv-amarelo); box-shadow: inset 0 0 0 1px var(--ind-contorno-amarelo); }
+.indicadores .legenda i.s-concl,
+.indicadores .legenda i.s-saida { background: var(--sv-tinta); }
+.indicadores .legenda i.s-canc {
+  background: repeating-linear-gradient(-45deg, var(--ind-hachura) 0 1.5px, transparent 1.5px 4px);
+  box-shadow: inset 0 0 0 1px var(--ind-hachura);
+}

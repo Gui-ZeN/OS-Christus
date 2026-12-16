@@ -1,4 +1,6 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
+import PDFDocument from 'pdfkit';
+import { CW, M } from '../../api/_lib/pdfPapel.js';
 import { buildReportPdf } from '../../api/_lib/reportPdf.js';
 import { textoDoPdf } from '../pdfTexto';
 
@@ -78,5 +80,42 @@ describe('buildReportPdf', () => {
     expect(com).toContain("+2 suspensas à parte");
     const sem = textoDoPdf(await buildReportPdf({ ...BASE, filtros: [], suspensas: 0 }));
     expect(sem).not.toContain("à parte");
+  });
+
+  /*
+   * F3.10: com a múltipla escolha, um valor sozinho pode passar da largura da folha
+   * (sedes demais, vários meses). Antes ele era escrito com `lineBreak: false` e saía pela
+   * margem sem erro nenhum. Mede cada pedaço escrito do recorte contra a margem direita.
+   */
+  describe('valor longo no recorte', () => {
+    afterEach(() => vi.restoreAllMocks());
+
+    it('quebra dentro da margem, e o texto inteiro está no papel', async () => {
+      const longo = Array.from({ length: 24 }, (_, i) => `SEDE-${String(i + 1).padStart(2, '0')}`).join(', ');
+      const escritos: Array<{ texto: string; direita: number }> = [];
+      const original = PDFDocument.prototype.text;
+      vi.spyOn(PDFDocument.prototype, 'text').mockImplementation(function (this: InstanceType<typeof PDFDocument>, texto: unknown, x?: unknown, y?: unknown, opcoes?: unknown) {
+        const t = String(texto);
+        if (t.includes('SEDE-') || t.startsWith('Equipe')) {
+          const largura = (opcoes as { width?: number } | undefined)?.width;
+          escritos.push({ texto: t, direita: Number(x) + (largura ?? this.widthOfString(t)) });
+        }
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        return (original as any).call(this, texto, x, y, opcoes);
+      });
+      const pdf = await buildReportPdf({
+        ...BASE,
+        filtros: [
+          { label: 'Período', value: 'Últimos 30 dias' },
+          { label: 'Sede', value: longo },
+          { label: 'Equipe', value: 'Construtora' },
+        ],
+      });
+      expect(escritos.length).toBeGreaterThan(0);
+      for (const e of escritos) expect(e.direita, e.texto).toBeLessThanOrEqual(M + CW + 0.5);
+      const texto = textoDoPdf(pdf).replace(/\s+/g, '');
+      expect(texto).toContain(longo.replace(/\s+/g, ''));
+      expect(texto).toContain('Construtora');
+    });
   });
 });

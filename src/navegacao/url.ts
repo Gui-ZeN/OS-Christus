@@ -78,6 +78,74 @@ export function tirarTriarDaUrl() {
 }
 
 /**
+ * O RECORTE QUE VEM DOS INDICADORES (F3.10): `?view=gestao&recorte=0012.0345&de=…`.
+ *
+ * Clicar num número ou numa barra dos Indicadores abre ESSAS OS na Gestão. O recorte
+ * leva a LISTA das OS, e não os filtros: a Gestão não sabe calcular "abertas no período
+ * com urgência alta na equipe X", e refazer a conta lá seria a segunda cópia de cada
+ * regra do painel. Os números vão sem o "OS-" (`0012` é `OS-0012`), separados por ponto.
+ *
+ * ⚠️ NÃO EXPÕE NADA: a Gestão só mostra as linhas que o servidor já lhe deu. Um id de
+ * fora do território (link de outra pessoa, URL escrita à mão) simplesmente não acha
+ * linha, e a faixa diz quantas não estão na lista. O texto `de` é só o rótulo da faixa:
+ * vem de qualquer um, então é cortado e desenhado como texto, nunca como HTML.
+ *
+ * Fica na URL enquanto a Gestão mostra o recorte (sobrevive ao recarregar); a Gestão o
+ * tira ao voltar à fila toda e ao sair da tela (`tirarRecorteDaUrl`).
+ */
+export const PARAMETRO_DO_RECORTE = 'recorte';
+export const PARAMETRO_DO_ROTULO = 'de';
+/** Mais que isso não é recorte de painel, é URL fabricada: o resto é ignorado. */
+const TETO_DO_RECORTE = 5000;
+const TETO_DO_ROTULO = 160;
+
+export interface RecorteDaGestao {
+  ids: string[];
+  rotulo: string;
+}
+
+export function queryDoRecorte(query: string, ids: string[], rotulo: string, abrir: string | null = null): string {
+  const params = new URLSearchParams(abrir ? queryComOs(query, abrir) : queryComOs(query, null));
+  const numeros = [...new Set(ids.map(id => normalizarIdDaOs(id)).filter((id): id is string => Boolean(id)))].map(id =>
+    id.slice('OS-'.length)
+  );
+  params.set('view', TELA);
+  params.set(PARAMETRO_DO_RECORTE, numeros.join('.'));
+  params.set(PARAMETRO_DO_ROTULO, rotulo.trim().slice(0, TETO_DO_ROTULO));
+  return `?${params.toString()}`;
+}
+
+/** O recorte de uma query; `null` sem o parâmetro. Lista vazia é recorte de zero OS, que existe. */
+export function recorteDaQuery(query: string): RecorteDaGestao | null {
+  const params = new URLSearchParams(query);
+  if (!params.has(PARAMETRO_DO_RECORTE)) return null;
+  const ids = (params.get(PARAMETRO_DO_RECORTE) || '')
+    .split('.')
+    .slice(0, TETO_DO_RECORTE)
+    .map(numero => normalizarIdDaOs(`OS-${numero}`))
+    .filter((id): id is string => Boolean(id));
+  const rotulo = (params.get(PARAMETRO_DO_ROTULO) || '').replace(/\s+/g, ' ').trim().slice(0, TETO_DO_ROTULO);
+  return { ids: [...new Set(ids)], rotulo: rotulo || 'Recorte dos Indicadores' };
+}
+
+export const lerRecorteDaUrl = () => recorteDaQuery(window.location.search);
+
+/** Grava o recorte na URL; quem chama troca de tela em seguida (`navigateTo('gestao')`). */
+export function pedirRecorteNaUrl(ids: string[], rotulo: string, abrir: string | null = null) {
+  const query = queryDoRecorte(window.location.search, ids, rotulo, abrir);
+  window.history.replaceState(window.history.state, '', `${window.location.pathname}${query}${window.location.hash}`);
+}
+
+export function tirarRecorteDaUrl() {
+  const params = new URLSearchParams(window.location.search);
+  if (!params.has(PARAMETRO_DO_RECORTE) && !params.has(PARAMETRO_DO_ROTULO)) return;
+  params.delete(PARAMETRO_DO_RECORTE);
+  params.delete(PARAMETRO_DO_ROTULO);
+  const texto = params.toString();
+  window.history.replaceState(window.history.state, '', `${window.location.pathname}${texto ? `?${texto}` : ''}${window.location.hash}`);
+}
+
+/**
  * `replaceState`, e não `pushState`: andar pela lista com J/K não pode encher o
  * Voltar do navegador de uma entrada por OS.
  */

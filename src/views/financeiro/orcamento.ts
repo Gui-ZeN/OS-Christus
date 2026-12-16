@@ -55,7 +55,7 @@ export function totalDasNotas(notas?: NotaFiscalDaOs[] | null): number | null {
 }
 
 /** A nota foi tocada? A linha em branco do modal não conta. */
-const notaPreenchida = (n?: NotaFiscalDaOs | null) => Boolean(String(n?.valor ?? '').trim() || n?.pagoEm || n?.anexo);
+export const notaPreenchida = (n?: NotaFiscalDaOs | null) => Boolean(String(n?.valor ?? '').trim() || n?.pagoEm || n?.anexo);
 
 /**
  * O que falta em cada nota preenchida para poder salvar. Vazio = pode.
@@ -142,6 +142,10 @@ export interface ResumoDoOrcamento {
   /** Quantas entraram na conta acima. Sem isto, "diferença: R$ 0" não distingue
    *  "bateu certinho" de "não havia nada para comparar". */
   comparaveis: number;
+  /** Quantas têm orçado / realizado: o "em N OS" sob cada soma (F3.9). As duas somas vêm
+   *  de conjuntos diferentes, e sem o número subtrair uma da outra parece economia. */
+  comPrevisto: number;
+  comRealizado: number;
 }
 
 /**
@@ -160,6 +164,8 @@ export function resumoDoOrcamento(tickets: Array<Pick<Ticket, 'orcamento'>>): Re
     realizado: 0,
     diferencaComparavel: 0,
     comparaveis: 0,
+    comPrevisto: 0,
+    comRealizado: 0,
   };
 
   for (const ticket of tickets) {
@@ -171,8 +177,14 @@ export function resumoDoOrcamento(tickets: Array<Pick<Ticket, 'orcamento'>>): Re
       continue;
     }
     resumo.comRegistro += 1;
-    if (previsto !== null) resumo.previsto += previsto;
-    if (realizado !== null) resumo.realizado += realizado;
+    if (previsto !== null) {
+      resumo.previsto += previsto;
+      resumo.comPrevisto += 1;
+    }
+    if (realizado !== null) {
+      resumo.realizado += realizado;
+      resumo.comRealizado += 1;
+    }
     if (previsto !== null && realizado !== null) {
       resumo.comparaveis += 1;
       resumo.diferencaComparavel += realizado - previsto;
