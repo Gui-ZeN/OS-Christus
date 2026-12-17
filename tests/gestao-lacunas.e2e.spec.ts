@@ -313,7 +313,7 @@ test.describe('Gestão: as lacunas da virada (F3.12)', () => {
   test('"É uma visita de fornecedor" não está mais no "Quando anda"', async ({ page }) => {
     await entrarPeloLink(page, `/?view=gestao&os=${F.eletricaSem}`, managerEmail);
     const painel = page.getByRole('region', { name: `OS ${F.eletricaSem}` });
-    await painel.getByRole('button', { name: 'combinar', exact: true }).click();
+    await painel.getByRole('button', { name: 'Combinar', exact: true }).click();
     const modal = page.getByRole('dialog', { name: 'Quando anda' });
     await expect(modal.getByLabel('O que vai acontecer')).toBeFocused();
     await expect(modal.getByText(/visita de fornecedor/i)).toHaveCount(0);

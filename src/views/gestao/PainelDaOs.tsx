@@ -6,6 +6,7 @@ import {
   AlertaCirculoIcon,
   AnexoIcon,
   AtualizarIcon,
+  CalendarioIcon,
   CarregandoIcon,
   CopiarIcon,
   FecharIcon,
@@ -353,8 +354,16 @@ function QuandoAnda({ ticket, agora, onCombinar }: { ticket: Ticket; agora: Date
           {' '}
           {/* "mudar" quando alguém já escreveu (a próxima ação ou a suspensão); a proposta do
               sistema não é de ninguém, e sobre ela ainda é preciso "combinar". */}
-          <button type="button" aria-haspopup="dialog" className={`${linkBotao} ml-1`} onClick={onCombinar}>
-            {ticket.nextAction?.what || suspensao ? 'mudar' : 'combinar'}
+          {/* Botão pequeno, não link (dono, 17/12: "combinar podia ter mais destaque"): é a
+              ação que põe a OS na agenda. */}
+          <button
+            type="button"
+            aria-haspopup="dialog"
+            className="ml-1.5 inline-flex h-7 items-center gap-1 rounded-[3px] border-[1.5px] border-sv-azul bg-sv-placa px-2 align-middle text-[13px] font-semibold text-sv-azul hover:bg-sv-azul-claro active:translate-y-px"
+            onClick={onCombinar}
+          >
+            <CalendarioIcon size={14} className="shrink-0" />
+            {ticket.nextAction?.what || suspensao ? 'Mudar' : 'Combinar'}
           </button>
         </>
       )}

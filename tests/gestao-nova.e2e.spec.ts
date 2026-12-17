@@ -1206,7 +1206,7 @@ test.describe('Gestão (nova): as ações do painel', () => {
     const painel = painelDe(page, DONO_OS);
     await expect(painel.getByText('E2E Gestão: atribuir e combinar')).toBeVisible({ timeout: 20000 });
 
-    const combinar = painel.getByRole('button', { name: 'combinar', exact: true });
+    const combinar = painel.getByRole('button', { name: 'Combinar', exact: true });
     await combinar.click();
     const modal = page.getByRole('dialog', { name: 'Quando anda' });
     const oQueCampo = modal.getByLabel('O que vai acontecer');
@@ -1233,7 +1233,7 @@ test.describe('Gestão (nova): as ações do painel', () => {
     await expect(painel.getByText(oQue)).toBeVisible();
 
     // Suspender: nada vem marcado, e sem escolha não grava.
-    await painel.getByRole('button', { name: 'mudar', exact: true }).click();
+    await painel.getByRole('button', { name: 'Mudar', exact: true }).click();
     await modal.getByRole('button', { name: 'Suspender…' }).click();
     for (const radio of await modal.getByRole('radio').all()) await expect(radio).not.toBeChecked();
     await modal.getByRole('button', { name: 'Suspender', exact: true }).click();
@@ -1245,7 +1245,7 @@ test.describe('Gestão (nova): as ações do painel', () => {
     await expect.poll(async () => (await lerOs(DONO_OS)).attention?.reason, { timeout: 15000 }).toBe('aguardando-terceiro');
 
     // Suspensa: o modal abre no "Retomar agora", com o foco nele.
-    await painel.getByRole('button', { name: 'mudar', exact: true }).click();
+    await painel.getByRole('button', { name: 'Mudar', exact: true }).click();
     await expect(modal.getByRole('button', { name: 'Retomar agora' })).toBeFocused();
     await page.keyboard.press('Enter');
     await expect(modal).toHaveCount(0);
@@ -1259,7 +1259,7 @@ test.describe('Gestão (nova): as ações do painel', () => {
     await expect(painel.getByText('E2E Gestão: encerrada')).toBeVisible({ timeout: 20000 });
     await expect(painel.getByText(/Como fechou\s*Concluída em 05\/12\/2026 · avaliação: não resolveu · nota 2 de 5/)).toBeVisible();
     await expect(painel.getByText('Quando anda')).toHaveCount(0);
-    await expect(painel.getByRole('button', { name: /combinar|mudar/ })).toHaveCount(0);
+    await expect(painel.getByRole('button', { name: /combinar|mudar/i })).toHaveCount(0);
     await expect(botaoDaAcao(page, FECHADA_OS, 'Atribuir')).toHaveCount(0);
     await expect(botaoDaAcao(page, FECHADA_OS, 'Trocar etapa')).toHaveCount(0);
     // Encerrada não tem goteira para apertar: o aviso de chuva só lê OS abertas.
