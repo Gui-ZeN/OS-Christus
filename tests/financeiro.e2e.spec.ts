@@ -28,6 +28,9 @@ const OS = {
   soltar: 'OS-99806',
   jk1: 'OS-99807',
   jk2: 'OS-99808',
+  // A diferença comparável conta só as concluídas (dono, 17/12): uma concluída e uma cancelada.
+  difConcluida: 'OS-99821',
+  difCancelada: 'OS-99822',
 };
 
 function db() {
@@ -102,6 +105,8 @@ test.describe('Financeiro', () => {
     await semearOs(OS.encerrada, 'E2E Fin Encerrada telhado', { status: 'Encerrada', orcamento: { previsto: '900,00' } });
     await semearOs(OS.acima, 'E2E Fin Dif acima', { orcamento: { previsto: '100,00', realizado: '150,00' } });
     await semearOs(OS.abaixo, 'E2E Fin Dif abaixo', { orcamento: { previsto: '200,00', realizado: '170,00' } });
+    await semearOs(OS.difConcluida, 'E2E Fin Dif concluida', { status: 'Encerrada', orcamento: { previsto: '500,00', realizado: '400,00' } });
+    await semearOs(OS.difCancelada, 'E2E Fin Dif cancelada', { status: 'Cancelada', orcamento: { previsto: '100,00', realizado: '900,00' } });
     await semearOs(OS.seq1, 'E2E Fin Seq primeira');
     await semearOs(OS.seq2, 'E2E Fin Seq segunda');
     await semearOs(OS.soltar, 'E2E Fin Soltar nota');
@@ -155,7 +160,33 @@ test.describe('Financeiro', () => {
     const celula = (rotulo: RegExp) => numeros.locator(':scope > div').filter({ hasText: rotulo });
     await expect(celula(/^Orçado/)).toHaveText(/^Orçado\s*R\$\s300,00\s*em 2 OS com orçado$/);
     await expect(celula(/^Realizado/)).toHaveText(/^Realizado\s*R\$\s320,00\s*em 2 OS com realizado$/);
-    await expect(celula(/^Diferença comparável/)).toHaveText(/^Diferença comparável\s*\+R\$\s20,00\s*em 2 OS com orçado e realizado$/);
+    // As duas da lista estão em andamento: ficam FORA da diferença. A concluída, escondida da
+    // lista, ENTRA (dono, 17/12): o quadro sempre tem número e diz que a base é outra.
+    await expect(celula(/^Diferença comparável/)).toHaveText(
+      /^Diferença comparável\s*R\$\s100,00\s*abaixo do orçado\s*em 1 OS concluída com orçado e realizado \(\+ 2 em andamento, fora da conta\) · inclui concluídas fora da lista$/
+    );
+  });
+
+  test('a diferença comparável conta só as concluídas, escrita sem sinal: "abaixo do orçado"', async ({ page }) => {
+    await abrirFinanceiro(page);
+    await buscar(page, 'E2E Fin Dif');
+    await page.getByRole('group', { name: 'Filtros' }).getByRole('button', { name: 'Mostrar encerradas' }).click();
+    // Acima, abaixo (em andamento), a concluída e a cancelada.
+    await expect(page.locator('tbody tr[data-os]')).toHaveCount(4);
+    const numeros = page.getByRole('region', { name: 'Números do recorte' });
+    const celula = (rotulo: RegExp) => numeros.locator(':scope > div').filter({ hasText: rotulo });
+    // Orçado e Realizado continuam somando a lista toda.
+    await expect(celula(/^Orçado/)).toHaveText(/^Orçado\s*R\$\s900,00\s*em 4 OS com orçado$/);
+    await expect(celula(/^Realizado/)).toHaveText(/^Realizado\s*R\$\s1\.620,00\s*em 4 OS com realizado$/);
+    // Só a concluída: 400 - 500 = 100 abaixo. A cancelada (+800) e as duas em andamento (+20) ficam fora.
+    const diferenca = celula(/^Diferença comparável/);
+    await expect(diferenca).toHaveText(
+      /^Diferença comparável\s*R\$\s100,00\s*abaixo do orçado\s*em 1 OS concluída com orçado e realizado \(\+ 2 em andamento, fora da conta\)$/
+    );
+    await expect(diferenca).not.toContainText('-R$');
+    await expect(diferenca).toHaveAttribute('data-diferenca', 'abaixo');
+    // Abaixo é neutro (a cor do texto), como na linha.
+    await expect(diferenca.getByText(/^R\$\s100,00$/)).toHaveCSS('color', 'rgb(21, 23, 26)');
   });
 
   test('o número da OS abre a OS na Gestão', async ({ page }) => {

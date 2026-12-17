@@ -15,10 +15,16 @@ import { PAPEIS_COM_INDICADORES_LABEL, podeVerIndicadores } from '../../constant
 import { pedirRecorteNaUrl } from '../../navegacao/url';
 import { getAuthenticatedActorHeaders } from '../../services/actorHeaders';
 import { fetchCatalog, type CatalogMacroService, type CatalogRegion, type CatalogSite } from '../../services/catalogApi';
+import { fetchDirectory, type DirectoryVendor } from '../../services/directoryApi';
+import { formatCurrency } from '../../utils/currency';
+import { repairMojibake } from '../../utils/text';
+import { getTicketSiteLabel } from '../../utils/ticketTerritory';
+import { ROTULO_DO_LADO, ladoDaDiferenca } from '../financeiro/orcamento';
 import { UserFacingError, mensagemDeErro } from '../../utils/errorMessage';
 import { PLACE_LABEL } from '../../utils/placeTags';
 import type { KpiReportData } from '../kpi/reportTypes';
 import { Figura, type Tabela } from './Figura';
+import { blocoFinanceiro, fornecedorDaOs, podeVerValores, type FatiaDeValor } from './financeiro';
 import { FiltroDoPainel } from './FiltroDoPainel';
 import { Areas, BarrasDeSaldo, BarrasDeitadas, BarrasEmPe, type Barra, type Dica, type Serie } from './Graficos';
 import { gravarMemoria, lerMemoria } from './memoria';
@@ -109,6 +115,21 @@ export function IndicadoresView() {
   }, []);
   const nomesDeMacroservico = useMemo(() => new Map(macroServices.map(m => [m.id, m.name])), [macroServices]);
 
+  // O bloco Financeiro (17/12): só Admin e Gestor. O cadastro de terceiros dá o nome do
+  // fornecedor; o Usuario nem pede (o servidor também lhe devolveria a lista vazia).
+  const veValores = podeVerValores(currentUser?.role);
+  const [terceiros, setTerceiros] = useState<DirectoryVendor[] | 'carregando' | 'falhou'>('carregando');
+  useEffect(() => {
+    if (!veValores) return;
+    let vivo = true;
+    fetchDirectory()
+      .then(d => vivo && setTerceiros(d.vendors))
+      .catch(() => vivo && setTerceiros('falhou'));
+    return () => {
+      vivo = false;
+    };
+  }, [veValores]);
+
   const carregando = ticketsLoading && todas.length === 0;
   const falhou = !ticketsLoading && Boolean(ticketsError) && todas.length === 0;
 
@@ -118,6 +139,17 @@ export function IndicadoresView() {
   );
   const { janela, fila, opcoes, efetivos } = painel;
   const doPeriodo = painel.periodo;
+  const financeiro = useMemo(
+    () =>
+      veValores
+        ? blocoFinanceiro(doPeriodo.concluidas, {
+            sede: t => getTicketSiteLabel(t, sites),
+            servico: t => repairMojibake(t.serviceCatalogName || '') || 'Sem serviço',
+            fornecedor: Array.isArray(terceiros) ? t => fornecedorDaOs(t, terceiros) : null,
+          })
+        : null,
+    [veValores, doPeriodo.concluidas, sites, terceiros]
+  );
 
   /*
    * ⚠️ O QUE DEIXOU DE SER OPÇÃO SAI DO MARCADO — mas só com as OS e o catálogo na mão.
@@ -281,6 +313,20 @@ export function IndicadoresView() {
         <Secao id="categoria" titulo="Por categoria" sub="Abertas no período, por categoria de serviço.">
           {figCategoria}
         </Secao>
+        {/* ⚠️ SÓ ADMIN E GESTOR (dono, 17/12): o Usuario abre esta tela e não vê valor. */}
+        {financeiro && (
+          <Secao
+            id="financeiro"
+            titulo="Financeiro"
+            sub={
+              <>
+                <b>Concluídas no período</b>, pela data de conclusão, com o orçado e o realizado lançados no Financeiro. Canceladas ficam fora.
+              </>
+            }
+          >
+            {blocoDoFinanceiro(financeiro)}
+          </Secao>
+        )}
         {/* ⚠️ SÓ ADMIN E GESTOR (decisão do dono, 16/12). A OS que o Usuario recebe é projetada
             (`api/_lib/projecaoDaOs.js`) e não leva `ambientes`: para ele só contaria o lugar lido
             no assunto, e a OS triada ficaria de fora em silêncio. Liberar é a F4, com o
@@ -863,6 +909,160 @@ export function IndicadoresView() {
     );
   };
 
+  // ── Financeiro (17/12) ──────────────────────────────────────────────────────
+  /*
+   * As contas moram em `financeiro.ts` (que lê o valor por `financeiro/orcamento.ts`, a
+   * mesma regra da tabela do Financeiro). Aqui é desenho e clique: cada número e cada barra
+   * abre na Gestão as OS que ele soma.
+   */
+  const blocoDoFinanceiro = (F: NonNullable<typeof financeiro>) => {
+    const r = F.resumo;
+    const lado = ladoDaDiferenca(r.diferencaComparavel);
+    const nadaComValor = r.comRegistro === 0;
+    const reais = (itens: FatiaDeValor[]): Barra[] =>
+      itens.map(i => ({
+        rotulo: i.name,
+        valores: { total: i.total },
+        texto: formatCurrency(i.total),
+        dica: [i.name, formatCurrency(i.total), `realizado em ${plural(i.ids.length, 'OS', 'OS')}`],
+        clicavel: abreNaGestao && i.ids.length > 0,
+      }));
+    const tabelaDeReais = (cab: string, itens: FatiaDeValor[], prefixo: string): Tabela => ({
+      cabecalho: [cab, 'Realizado', 'OS'],
+      linhas: itens.map(i => ({
+        celulas: [i.name, formatCurrency(i.total), i.ids.length],
+        ...linhaQueAbre(i.ids, `${prefixo}${i.name}`, i.name, true),
+      })),
+    });
+    const figReais = (id: string, titulo: string, cab: string, itens: FatiaDeValor[] | null, prefixo: string, carregandoOuFalha?: string) =>
+      fig(id, {
+        titulo,
+        base: (
+          <>
+            Realizado das concluídas no período; as 8 maiores e o resto em “Outros”.{dicaClique}
+          </>
+        ),
+        vazio: carregandoOuFalha || (!itens?.length && 'Nenhuma OS concluída no período com realizado.'),
+        tabela: tabelaDeReais(cab, itens || [], prefixo),
+        children: (
+          <BarrasDeitadas
+            rotulo={titulo}
+            larguraDoRotulo={150}
+            series={UNICA}
+            barras={reais(itens || [])}
+            onDica={setDica}
+            onAbrir={abrePor(itens || [], prefixo, true)}
+          />
+        ),
+      });
+    const avisoDoFornecedor =
+      terceiros === 'carregando' ? 'Carregando o cadastro de terceiros…' : terceiros === 'falhou' ? 'O cadastro de terceiros não carregou: sem ele não há nome de fornecedor.' : undefined;
+    return (
+      <>
+        {nadaComValor && (
+          <p className="pb-2 pt-1 text-[14px] text-sv-tinta-2">Nenhuma OS concluída no período com valor.</p>
+        )}
+        <div className="grid grid-cols-1 gap-x-[22px] min-[761px]:grid-cols-2">
+          {!nadaComValor && (
+            <>
+              <Registro
+                rot="Orçado"
+                valor={r.comPrevisto ? formatCurrency(r.previsto) : '—'}
+                nada={!r.comPrevisto}
+                abrir={abridor(F.idsComOrcado, 'Concluídas no período com orçado', true)}
+                rotuloDoAbrir={`Abrir as ${plural(F.idsComOrcado.length, 'OS', 'OS')} com orçado na Gestão`}
+                det={r.comPrevisto ? `em ${plural(r.comPrevisto, 'OS concluída', 'OS concluídas')} com orçado` : 'Nenhuma OS concluída com orçado'}
+              />
+              <Registro
+                rot="Realizado"
+                valor={r.comRealizado ? formatCurrency(r.realizado) : '—'}
+                nada={!r.comRealizado}
+                abrir={abridor(F.idsComRealizado, 'Concluídas no período com realizado', true)}
+                rotuloDoAbrir={`Abrir as ${plural(F.idsComRealizado.length, 'OS', 'OS')} com realizado na Gestão`}
+                det={r.comRealizado ? `em ${plural(r.comRealizado, 'OS concluída', 'OS concluídas')} com realizado` : 'Nenhuma OS concluída com realizado'}
+              />
+              <Registro
+                rot="Diferença"
+                valor={r.comparaveis ? formatCurrency(Math.abs(r.diferencaComparavel)) : '—'}
+                unidade={r.comparaveis ? ROTULO_DO_LADO[lado] : undefined}
+                alerta={Boolean(r.comparaveis) && lado === 'acima'}
+                nada={!r.comparaveis}
+                abrir={abridor(F.idsComparaveis, 'Concluídas no período com orçado e realizado', true)}
+                rotuloDoAbrir={`Abrir as ${plural(F.idsComparaveis.length, 'OS', 'OS')} com orçado e realizado na Gestão`}
+                det={
+                  r.comparaveis
+                    ? `em ${plural(r.comparaveis, 'OS concluída', 'OS concluídas')} com orçado e realizado`
+                    : 'Nenhuma OS concluída tem os dois valores'
+                }
+              />
+            </>
+          )}
+          {F.concluidas > 0 && (
+            <Registro
+              rot="Preenchimento"
+              valor={F.idsComparaveis.length}
+              unidade={`de ${F.concluidas}`}
+              det={`${F.concluidas === 1 ? 'OS concluída' : 'OS concluídas'} no período ${F.idsComparaveis.length === 1 ? 'tem' : 'têm'} orçado e realizado`}
+              extra={
+                F.idsQueFaltam.length > 0 && (
+                  <Fichas>
+                    <FichaQueAbre
+                      abrir={abridor(F.idsQueFaltam, 'Concluídas no período sem orçado e realizado', true)}
+                      rotuloDoAbrir={`Abrir as ${plural(F.idsQueFaltam.length, 'OS', 'OS')} sem os dois valores na Gestão`}
+                    >
+                      {F.idsQueFaltam.length} sem os dois valores
+                    </FichaQueAbre>
+                  </Fichas>
+                )
+              }
+            />
+          )}
+        </div>
+        {!nadaComValor && (
+          <>
+            <Graficos3>
+              {figReais('fin-sede', 'Realizado por sede', 'Sede', F.porSede, 'Realizado na sede ')}
+              {figReais('fin-servico', 'Realizado por serviço', 'Serviço', F.porServico, 'Realizado em ')}
+              {figReais('fin-fornecedor', 'Realizado por fornecedor', 'Fornecedor', F.porFornecedor, 'Realizado com ', avisoDoFornecedor)}
+            </Graficos3>
+            <h3 className="mt-4 text-[15px] font-semibold">Maiores estouros</h3>
+            <p className="text-[12.5px] text-sv-tinta-2">Até 5 OS concluídas no período com o realizado mais acima do orçado, em reais.</p>
+            {F.estouros.length === 0 ? (
+              <p className="py-3 text-[14px] text-sv-tinta-2">Nenhuma OS concluída no período ficou acima do orçado.</p>
+            ) : (
+              <ul aria-label="Maiores estouros" className="mt-1 border-t border-sv-regua">
+                {F.estouros.map(e => (
+                  <li key={e.id} data-estouro={e.id} className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)_auto] items-baseline gap-x-3 border-b border-sv-regua py-1.5 text-[14px]">
+                    {abreNaGestao ? (
+                      <button
+                        type="button"
+                        onClick={() => abrir([e.id], `Estouro: ${e.id}`, true, e.id)}
+                        aria-label={`Abrir a ${e.id} na Gestão`}
+                        title="Abrir esta OS na Gestão"
+                        className="min-h-6 whitespace-nowrap rounded-[2px] border-0 bg-transparent p-0 font-placa text-[14px] font-bold tracking-[0.02em] tabular-nums underline decoration-sv-tinta-3 decoration-dotted decoration-2 underline-offset-4 hover:text-sv-azul hover:decoration-sv-azul"
+                      >
+                        {e.id}
+                      </button>
+                    ) : (
+                      <span className="font-placa text-[14px] font-bold tracking-[0.02em] tabular-nums">{e.id}</span>
+                    )}
+                    <span className="truncate" title={repairMojibake(e.subject)}>
+                      {repairMojibake(e.subject)}
+                    </span>
+                    <span className="whitespace-nowrap font-semibold tabular-nums text-sv-vermelho">
+                      +{formatCurrency(e.diferenca)}
+                      {e.fracao !== null && <small className="ml-1 text-[12.5px]">(+{Math.round(e.fracao * 100)}%)</small>}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </>
+        )}
+      </>
+    );
+  };
+
   // ── A régua da coordenação ──────────────────────────────────────────────────
   const regua = () => {
     const R = doPeriodo.regua;
@@ -1069,6 +1269,7 @@ function Registro({
   det,
   extra,
   nada,
+  alerta,
   abrir,
   rotuloDoAbrir,
 }: {
@@ -1078,16 +1279,18 @@ function Registro({
   det?: ReactNode;
   extra?: ReactNode;
   nada?: boolean;
+  /** Vermelho no número: só para o que é alerta (o realizado acima do orçado). */
+  alerta?: boolean;
   abrir?: () => void;
   rotuloDoAbrir?: string;
 }) {
   const numero = (
     <>
       {valor}
-      {unidade && <small className="ml-1 font-sv text-[14px] font-semibold tracking-normal text-sv-tinta-2">{unidade}</small>}
+      {unidade && <small className={`ml-1 font-sv text-[14px] font-semibold tracking-normal ${alerta ? 'text-sv-vermelho' : 'text-sv-tinta-2'}`}>{unidade}</small>}
     </>
   );
-  const classeDoValor = `whitespace-nowrap text-right font-placa text-[25px] font-extrabold leading-none tracking-[0.01em] tabular-nums ${nada ? 'text-sv-tinta-3' : ''}`;
+  const classeDoValor = `whitespace-nowrap text-right font-placa text-[25px] font-extrabold leading-none tracking-[0.01em] tabular-nums ${nada ? 'text-sv-tinta-3' : alerta ? 'text-sv-vermelho' : ''}`;
   return (
     <div data-indicador={rot} className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-3 border-b border-sv-regua pb-2 pt-[7px]">
       <span className="text-[14px] font-semibold">{rot}</span>

@@ -195,10 +195,12 @@ export function BarrasDeitadas({
         const linha = 26;
         // No celular o rótulo come o gráfico: encolhe até um terço da largura.
         const l = Math.min(larguraDoRotulo, Math.floor(W / 3));
-        const m = { t: 4, r: 40, b: 4, l };
+        const total = (b: Barra) => series.reduce((s, [k]) => s + (b.valores[k] || 0), 0);
+        // A margem cabe o maior número da ponta: "R$ 12.345,67" (Financeiro) não cabe nos 40 px.
+        const r = Math.max(40, ...barras.map(b => (b.texto === null ? 0 : larguraDoTexto(String(b.texto ?? total(b))) + 6)));
+        const m = { t: 4, r, b: 4, l };
         const H = m.t + m.b + barras.length * linha;
         const pw = W - m.l - m.r;
-        const total = (b: Barra) => series.reduce((s, [k]) => s + (b.valores[k] || 0), 0);
         const max = Math.max(1, ...barras.map(total));
         const x = (v: number) => m.l + (v / max) * pw;
         const bh = Math.min(17, linha * 0.62);

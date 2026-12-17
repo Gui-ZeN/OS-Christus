@@ -109,9 +109,11 @@ Clicar no **número da OS** na tabela abre essa OS na **Gestão**.
 | **Sem valor registrado** | Quantas OS da lista ainda não têm nada. É por aqui que se começa. |
 | **Orçado** | A soma dos orçados, "em N OS com orçado". |
 | **Realizado** | A soma dos realizados, "em N OS com realizado". |
-| **Diferença comparável** | Realizado menos orçado, **só das OS que têm os dois**. Também diz em quantas. |
+| **Diferença comparável** | Quanto o realizado ficou **acima** (em vermelho) ou **abaixo** do orçado, sem sinal de menos: "R$ 1.200,00 abaixo do orçado". Conta **só as OS concluídas que têm os dois** e diz em quantas, **mesmo as que a lista esconde** (quando "Mostrar encerradas" está desligado, o quadro avisa: "inclui concluídas fora da lista"). As em andamento com os dois valores ficam fora da conta, porque o realizado delas ainda vai crescer; o quadro avisa quantas: "(+ 3 em andamento, fora da conta)". |
 
 > Não subtraia o quadro **Orçado** do **Realizado**: cada um soma um grupo diferente de OS. Para comparar, use a **Diferença comparável**.
+>
+> Os filtros e a busca valem também para a Diferença comparável; só a regra "encerradas fora da lista" não vale para ela. Por isso ela pode contar OS que **Orçado** e **Realizado** não contam.
 
 **Em cada linha:**
 

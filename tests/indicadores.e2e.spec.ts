@@ -1,3 +1,4 @@
+import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { getApps, initializeApp } from 'firebase-admin/app';
@@ -49,7 +50,21 @@ const F = {
   outraA: 'OS-98609',
   outraC: 'OS-98610',
 };
-const TODAS = Object.values(F);
+/*
+ * O BLOCO FINANCEIRO (17/12): OS de uma equipe só delas, concluídas no mês C. Os números
+ * esperados: orçado 3.000 (A e B), realizado 2.700, diferença 300 abaixo; preenchimento
+ * 2 de 3; um estouro (A, +500, +50%). A cancelada e a em andamento ficam fora de tudo.
+ */
+const EQUIPE_FIN = 'Equipe E2E Financeiro';
+const FORNECEDOR = { id: 'e2e-ind-fornecedor', name: 'Fornecedor E2E Indicadores', email: 'fornecedor.ind@test.local' };
+const FIN = {
+  estouro: 'OS-98621', // PQL3, orçado 1.000, realizado 1.500, com o fornecedor
+  economia: 'OS-98622', // SUL3, orçado 2.000, realizado 1.200, sem fornecedor
+  semValor: 'OS-98623', // concluída sem valor nenhum
+  cancelada: 'OS-98624', // cancelada no mês C, com valor: fora
+  andamento: 'OS-98625', // em andamento com valor: fora
+};
+const TODAS = [...Object.values(F), ...Object.values(FIN)];
 
 function db() {
   if (!process.env.FIRESTORE_EMULATOR_HOST) throw new Error('FIRESTORE_EMULATOR_HOST é obrigatório: o teste semeia as OS dos indicadores.');
@@ -154,10 +169,21 @@ test.describe('Indicadores (F3.10)', () => {
       await semear(id, { time: dia(base, 12), status: 'Encerrada', closedAt: dia(base, 13), assignedTeam: 'Equipe E2E Outra' });
     }
     await semear(F.orcamento, { time: dia(MES_C, 8), priority: 'Urgente', siteId: 'sul3', sede: 'SUL3', regionId: 'regiao-sul', region: 'Região Sul' });
+
+    const agora = new Date();
+    await db().collection('vendors').doc(FORNECEDOR.id).set({ ...FORNECEDOR, contact: '', tags: [], active: true, createdAt: agora, updatedAt: agora });
+    const concluida = (extra: Record<string, unknown>) => ({ time: dia(MES_C, 2), status: 'Encerrada', closedAt: dia(MES_C, 9), assignedTeam: EQUIPE_FIN, vendorIds: [], ...extra });
+    const sul3 = { siteId: 'sul3', sede: 'SUL3', regionId: 'regiao-sul', region: 'Região Sul' };
+    await semear(FIN.estouro, concluida({ vendorIds: [FORNECEDOR.id], orcamento: { previsto: '1.000,00', realizado: '1.500,00' } }));
+    await semear(FIN.economia, concluida({ ...sul3, orcamento: { previsto: '2.000,00', realizado: '1.200,00' } }));
+    await semear(FIN.semValor, concluida({}));
+    await semear(FIN.cancelada, concluida({ status: 'Cancelada', orcamento: { previsto: '100,00', realizado: '5.000,00' } }));
+    await semear(FIN.andamento, concluida({ status: 'Em andamento', closedAt: null, orcamento: { previsto: '100,00', realizado: '9.000,00' } }));
   });
 
   test.afterAll(async () => {
     for (const id of TODAS) await db().recursiveDelete(db().collection('tickets').doc(id));
+    await db().collection('vendors').doc(FORNECEDOR.id).delete();
   });
 
   test('defeito 5: enquanto as OS não chegam, a tela diz “Carregando” — e não zero', async ({ page }) => {
@@ -387,6 +413,62 @@ test.describe('Indicadores (F3.10)', () => {
     await expect(page.locator('table tbody tr[data-os]').first()).toHaveAttribute('data-os', F.orcamento);
   });
 
+  test('Financeiro: concluídas no período, com totais, barras, estouros e preenchimento; o clique abre essas OS', async ({ page }) => {
+    await abrirIndicadores(page);
+    await escolherMes(page, MES_C);
+    await marcar(page, /^Filtrar por equipe/, new RegExp(EQUIPE_FIN));
+    const bloco = page.getByRole('region', { name: 'Financeiro' });
+    await expect(bloco).toBeVisible();
+    const naBloco = (nome: string) => bloco.locator(`[data-indicador="${nome}"]`);
+    await expect(naBloco('Orçado')).toContainText(/R\$\s3\.000,00/);
+    await expect(naBloco('Orçado')).toContainText('em 2 OS concluídas com orçado');
+    await expect(naBloco('Realizado')).toContainText(/R\$\s2\.700,00/);
+    // A diferença escrita sem sinal, com o lado em palavra.
+    await expect(naBloco('Diferença')).toContainText(/R\$\s300,00\s*abaixo do orçado/);
+    await expect(naBloco('Diferença')).not.toContainText('-R$');
+    await expect(naBloco('Preenchimento')).toContainText(/2\s*de 3/);
+    await expect(naBloco('Preenchimento')).toContainText('1 sem os dois valores');
+
+    // Acessibilidade e largura do bloco COM dados: as varreduras gerais rodam sem OS concluída com valor.
+    const axe = await new AxeBuilder({ page }).include('section[aria-labelledby="sec-financeiro"]').withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
+    expect(axe.violations.filter(v => v.impact === 'serious' || v.impact === 'critical').map(v => v.id)).toEqual([]);
+    for (const largura of [1366, 390]) {
+      await page.setViewportSize({ width: largura, height: 800 });
+      await expect.poll(() => bloco.evaluate(el => el.scrollWidth - el.clientWidth), { message: `o bloco não rola de lado em ${largura} px` }).toBeLessThanOrEqual(0);
+    }
+    await page.setViewportSize({ width: 1280, height: 720 });
+
+    // Por fornecedor: o terceiro ligado pelo vendorIds, e "Sem fornecedor".
+    const fornecedor = bloco.getByRole('figure', { name: 'Realizado por fornecedor' });
+    await fornecedor.getByRole('button', { name: 'Tabela' }).click();
+    await expect(fornecedor.locator('tbody tr')).toHaveText([/Fornecedor E2E Indicadores\s*R\$\s1\.500,00\s*1/, /Sem fornecedor\s*R\$\s1\.200,00\s*1/]);
+    const sede = bloco.getByRole('figure', { name: 'Realizado por sede' });
+    await sede.getByRole('button', { name: 'Tabela' }).click();
+    await expect(sede.locator('tbody tr')).toHaveText([/PQL3\s*R\$\s1\.500,00\s*1/, /SUL3\s*R\$\s1\.200,00\s*1/]);
+
+    // O estouro: número, nome, +R$ e %.
+    const estouros = bloco.getByRole('list', { name: 'Maiores estouros' });
+    await expect(estouros.getByRole('listitem')).toHaveCount(1);
+    await expect(estouros.getByRole('listitem')).toContainText(/OS-98621\s*E2E Indicadores OS-98621\s*\+R\$\s500,00\s*\(\+50%\)/);
+
+    // A diferença abre as duas OS que ela compara.
+    await naBloco('Diferença').getByRole('button').click();
+    await expect(page.getByRole('heading', { name: 'Gestão', exact: true })).toBeVisible();
+    await expect(page).toHaveURL(/[?&]recorte=(98621\.98622|98622\.98621)(&|$)/);
+    await expect(page.locator('table tbody tr[data-os]')).toHaveCount(2);
+
+    // A que falta preencher, pela ficha.
+    await irPara(page, 'Indicadores');
+    await page.getByRole('region', { name: 'Financeiro' }).getByRole('button', { name: 'Abrir as 1 OS sem os dois valores na Gestão' }).click();
+    await expect(page.locator('table tbody tr[data-os]')).toHaveCount(1);
+    await expect(page.locator('table tbody tr[data-os]').first()).toHaveAttribute('data-os', FIN.semValor);
+
+    // O estouro abre a própria OS.
+    await irPara(page, 'Indicadores');
+    await page.getByRole('list', { name: 'Maiores estouros' }).getByRole('button', { name: `Abrir a ${FIN.estouro} na Gestão` }).click();
+    await expect(page).toHaveURL(new RegExp(`[?&]os=${FIN.estouro}(&|$)`));
+  });
+
   async function abrirComoUsuario(page: Page) {
     await loginWithPassword(page, usuarioEmail, password);
     await menuDoTopo(page).getByRole('button', { name: 'Indicadores' }).click();
@@ -407,5 +489,17 @@ test.describe('Indicadores (F3.10)', () => {
     await abrirComoUsuario(page);
     await expect(page.getByRole('button', { name: /na Gestão$/ })).toHaveCount(0);
     await expect(page.locator('g[data-clicavel]')).toHaveCount(0);
+  });
+
+  test('o Usuario não vê o bloco Financeiro (nem pede o cadastro de terceiros)', async ({ page }) => {
+    const diretorio: string[] = [];
+    page.on('request', req => {
+      if (/\/api\/directory/.test(req.url())) diretorio.push(req.url());
+    });
+    await abrirComoUsuario(page);
+    await expect(page.getByRole('region', { name: 'Financeiro' })).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: 'Financeiro' })).toHaveCount(0);
+    await expect(page.getByText(/R\$/)).toHaveCount(0);
+    expect(diretorio, 'o Usuario não pede o cadastro de terceiros nos Indicadores').toEqual([]);
   });
 });

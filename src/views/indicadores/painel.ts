@@ -7,6 +7,7 @@ import { TICKET_STATUS } from '../../constants/ticketStatus';
 import { isTicketOpen } from '../../constants/ticketLifecycle';
 import { bloqueioParaAvancar } from '../../utils/statusChangeGuard';
 import { lerMarcos } from '../../utils/marcos';
+import { osConcluida } from '../financeiro/orcamento';
 import { recurrentPlaces, type RecurrentPlace } from '../../utils/placeTags';
 import { repairMojibake } from '../../utils/text';
 import { getTicketGroupLabel, getTicketRegionLabel, getTicketSiteLabel } from '../../utils/ticketTerritory';
@@ -125,6 +126,12 @@ export interface Painel {
      * é o "só goteira": a conta refeita só com as OS de goteira, e não um filtro da outra.
      */
     reincidencia: { todos: RecurrentPlace[]; agua: RecurrentPlace[] };
+    /**
+     * CONCLUÍDAS NO PERÍODO (17/12): as saídas que não foram cancelamento, pela data de
+     * conclusão. É a base do bloco Financeiro (`financeiro.ts`); vão as OS, e não os ids,
+     * porque o bloco lê o orçamento de cada uma.
+     */
+    concluidas: Ticket[];
   };
   fluxo: {
     pontos: PontoDoFluxo[];
@@ -357,6 +364,7 @@ export function calcularPainel(entrada: EntradaDoPainel): Painel {
     porCategoria: comIds(volumeAgrupado(periodoF, categoriaDe), agruparIds(periodoF, categoriaDe)),
     regua: reguaDosMarcos(saidas, lerMarcos),
     reincidencia: { todos: recurrentPlaces(periodoF), agua: recurrentPlaces(periodoF.filter(t => t.waterIssue)) },
+    concluidas: saidas.filter(t => osConcluida(t.status)),
   };
 
   // ── Fluxo ────────────────────────────────────────────────────────────────────

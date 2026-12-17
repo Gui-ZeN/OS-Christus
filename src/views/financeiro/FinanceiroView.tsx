@@ -17,7 +17,7 @@ import { MenuDeFiltro } from '../configuracoes/MenuDeFiltro';
 import { BotaoDeOrcado, BotaoDeRealizado, Variacao } from './LinhaDeOrcamento';
 import { ModalDeOrcamento, type EntradaDoOrcamento } from './ModalDeOrcamento';
 import { ModalDeRealizado } from './ModalDeRealizado';
-import { orcamentoParaGravar, resumoDoOrcamento } from './orcamento';
+import { ROTULO_DO_LADO, ladoDaDiferenca, orcamentoParaGravar, resumoDoOrcamento } from './orcamento';
 import {
   SEM_FILTRO,
   contarFiltros,
@@ -171,6 +171,16 @@ export function FinanceiroView() {
   const recorte = useMemo(() => recortar(decorados, filtros, busca), [decorados, filtros, busca]);
   const linhas = recorte.linhas;
   const resumo = useMemo(() => resumoDoOrcamento(linhas.map(l => l.ticket)), [linhas]);
+  /*
+   * ⚠️ A DIFERENÇA OLHA AS CONCLUÍDAS MESMO COM AS ENCERRADAS ESCONDIDAS (dono, 17/12). A conta
+   * só vale para concluída, e a lista padrão não mostra nenhuma: o quadro ficaria sempre em
+   * branco. Os mesmos filtros e a mesma busca valem; só a regra "encerradas ficam fora" não.
+   */
+  const encerradasForaDaLista = !filtros.encerradas && filtros.etapa.length === 0;
+  const comparacao = useMemo(
+    () => (encerradasForaDaLista ? resumoDoOrcamento(recortar(decorados, { ...filtros, encerradas: true }, busca).linhas.map(l => l.ticket)) : resumo),
+    [encerradasForaDaLista, decorados, filtros, busca, resumo]
+  );
   const nFiltros = contarFiltros(filtros);
   const termo = busca.trim();
 
@@ -506,6 +516,7 @@ export function FinanceiroView() {
   };
 
   const n = linhas.length;
+  const lado = ladoDaDiferenca(comparacao.diferencaComparavel);
   const contaDe = (campo: 'siteLabel' | 'service' | 'team' | 'etapa', valor: string) =>
     decorados.filter(d => d[campo] === valor && (filtros.encerradas || filtros.etapa.length > 0 || !d.encerrada)).length;
   const comoOpcoes = (valores: string[], campo: 'siteLabel' | 'service' | 'team' | 'etapa') =>
@@ -588,15 +599,32 @@ export function FinanceiroView() {
               {resumo.comRealizado ? `em ${plural(resumo.comRealizado, 'OS', 'OS')} com realizado` : 'nenhuma OS com realizado'}
             </span>
           </div>
-          {/* ⚠️ A DIFERENÇA SÓ CONTA AS OS COM OS DOIS LADOS, e o denominador vai à vista:
-              sem ele, "R$ 0,00" não distingue "bateu certinho" de "não havia o que comparar". */}
-          <div className={cel}>
+          {/* ⚠️ A DIFERENÇA SÓ CONTA AS OS CONCLUÍDAS COM OS DOIS LADOS, e o denominador vai à
+              vista: sem ele, "R$ 0,00" não distingue "bateu certinho" de "não havia o que
+              comparar". SEM SINAL (dono, 17/12): o lado vai em palavra, acima em vermelho. */}
+          <div className={cel} data-diferenca={comparacao.comparaveis ? lado : undefined}>
             <span className="text-[13px] font-semibold text-sv-tinta-2">Diferença comparável</span>
-            <span className={`${val} ${resumo.comparaveis ? '' : 'text-sv-tinta-3'}`}>
-              {resumo.comparaveis ? `${resumo.diferencaComparavel > 0 ? '+' : ''}${formatCurrency(resumo.diferencaComparavel)}` : '—'}
-            </span>
+            {comparacao.comparaveis ? (
+              <span className="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
+                <span className={`${val} ${lado === 'acima' ? 'text-sv-vermelho' : ''}`}>
+                  {formatCurrency(Math.abs(comparacao.diferencaComparavel))}
+                </span>
+                <small
+                  className={`text-[15px] font-semibold ${lado === 'acima' ? 'text-sv-vermelho' : 'text-sv-tinta-2'}`}
+                >
+                  {ROTULO_DO_LADO[lado]}
+                </small>
+              </span>
+            ) : (
+              <span className={`${val} text-sv-tinta-3`}>—</span>
+            )}
             <span className="text-[12.5px] text-sv-tinta-2">
-              {resumo.comparaveis ? `em ${plural(resumo.comparaveis, 'OS', 'OS')} com orçado e realizado` : 'nenhuma OS tem os dois valores'}
+              {comparacao.comparaveis
+                ? `em ${plural(comparacao.comparaveis, 'OS concluída', 'OS concluídas')} com orçado e realizado`
+                : 'nenhuma OS concluída tem os dois valores'}
+              {comparacao.comparaveisEmAndamento > 0 && ` (+ ${comparacao.comparaveisEmAndamento} em andamento, fora da conta)`}
+              {/* A base difere da dos outros quadros: diz, curto. */}
+              {encerradasForaDaLista && comparacao.comparaveis > 0 && ' · inclui concluídas fora da lista'}
             </span>
           </div>
         </section>

@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
   anexosDoOrcamento,
+  diferencaEscrita,
   estadoDoOrcamento,
+  ladoDaDiferenca,
+  osConcluida,
   orcamentoParaGravar,
   resumoDoOrcamento,
   variacaoDe,
@@ -11,6 +14,7 @@ import {
   totalDasNotas,
   totalDosItens,
 } from '../../src/views/financeiro/orcamento';
+import type { Ticket } from '../../src/types';
 
 /**
  * A CONTA DO PAINEL FINANCEIRO NOVO.
@@ -74,14 +78,16 @@ describe('o estado diz o que falta', () => {
 });
 
 describe('o resumo do recorte', () => {
-  const os = (previsto?: string | null, realizado?: string | null) => ({
+  // Concluída por padrão: a diferença comparável só olha as concluídas (dono, 17/12).
+  const os = (previsto?: string | null, realizado?: string | null, status: Ticket['status'] = 'Encerrada') => ({
+    status,
     orcamento: { previsto, realizado },
   });
 
   it('conta quem tem e quem não tem registro', () => {
     // `semRegistro` é o número que diz se o painel está sendo usado — sem ele, um
     // painel vazio e um painel equilibrado mostram o mesmo total.
-    const r = resumoDoOrcamento([os('100', '90'), os('200'), os(), { orcamento: undefined }]);
+    const r = resumoDoOrcamento([os('100', '90'), os('200'), os(), { status: 'Encerrada', orcamento: undefined }]);
     expect(r.comRegistro).toBe(2);
     expect(r.semRegistro).toBe(2);
   });
@@ -117,6 +123,48 @@ describe('o resumo do recorte', () => {
     const r = resumoDoOrcamento([os('200'), os(null, '50')]);
     expect(r.diferencaComparavel).toBe(0);
     expect(r.comparaveis).toBe(0);
+  });
+
+  it('⚠️ a diferença comparável conta SÓ as concluídas; a em andamento é contada à parte e a cancelada some', () => {
+    /*
+     * O "-R$ 113.570,94" do dono (17/12): a OS em andamento tem o realizado de HOJE. A
+     * primeira nota de 5.000 num orçado de 20.000 entrava como 15.000 "abaixo do orçado".
+     */
+    const r = resumoDoOrcamento([
+      os('1000', '1200'), // concluída: +200
+      os('20000', '5000', 'Em andamento'), // fora da conta, contada à parte
+      os('300', '100', 'Nova OS'), // fora da conta, contada à parte
+      os('500', '50', 'Cancelada'), // fora de tudo na diferença
+    ]);
+    expect(r.diferencaComparavel).toBe(200);
+    expect(r.comparaveis).toBe(1);
+    expect(r.comparaveisEmAndamento).toBe(2);
+    // Orçado e realizado continuam como eram: somam todas as OS do recorte.
+    expect(r.previsto).toBe(21800);
+    expect(r.comPrevisto).toBe(4);
+  });
+});
+
+describe('a diferença escrita sem sinal (dono, 17/12)', () => {
+  it('diz o lado em palavra: acima, abaixo ou igual', () => {
+    expect(diferencaEscrita(-113570.94)).toMatch(/^R\$\s113\.570,94 abaixo do orçado$/);
+    expect(diferencaEscrita(250)).toMatch(/^R\$\s250,00 acima do orçado$/);
+    expect(diferencaEscrita(0)).toBe('igual ao orçado');
+    expect(diferencaEscrita(-113570.94)).not.toContain('-');
+  });
+
+  it('resto de ponto flutuante não vira "acima" de um centavo que não existe', () => {
+    const soma = 0.1 + 0.2 - 0.3; // 5.55e-17
+    expect(ladoDaDiferenca(soma)).toBe('igual');
+    expect(ladoDaDiferenca(0.01)).toBe('acima');
+    expect(ladoDaDiferenca(-0.01)).toBe('abaixo');
+  });
+
+  it('concluída é encerrada e não cancelada', () => {
+    expect(osConcluida('Encerrada')).toBe(true);
+    expect(osConcluida('Cancelada')).toBe(false);
+    expect(osConcluida('Em andamento')).toBe(false);
+    expect(osConcluida(undefined)).toBe(false);
   });
 });
 
@@ -198,8 +246,8 @@ describe('a soma das linhas manda no total', () => {
 
   it('o resumo do recorte usa o mesmo orçado da linha', () => {
     const r = resumoDoOrcamento([
-      { orcamento: { itens: [item('a', '1200'), item('b', '1150')], realizado: '2000' } },
-      { orcamento: { previsto: '500', realizado: '500' } },
+      { status: 'Encerrada', orcamento: { itens: [item('a', '1200'), item('b', '1150')], realizado: '2000' } },
+      { status: 'Encerrada', orcamento: { previsto: '500', realizado: '500' } },
     ]);
     expect(r.previsto).toBe(2850);
     expect(r.diferencaComparavel).toBe(-350);
@@ -291,7 +339,7 @@ describe('realizado com notas fiscais (16/10/2026)', () => {
   });
 
   it('o resumo do painel conta a OS que só tem notas', () => {
-    const r = resumoDoOrcamento([{ orcamento: { notas: [nota('200')] } }, { orcamento: {} }]);
+    const r = resumoDoOrcamento([{ status: 'Encerrada', orcamento: { notas: [nota('200')] } }, { status: 'Encerrada', orcamento: {} }]);
     expect(r.comRegistro).toBe(1);
     expect(r.realizado).toBe(200);
   });

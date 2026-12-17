@@ -1,4 +1,6 @@
 import { parseCurrencyOrNull } from '../../../api/_lib/currency.js';
+import { LIFECYCLE, isTicketOpen, lifecycleOf } from '../../constants/ticketLifecycle';
+import { formatCurrency } from '../../utils/currency';
 import type { ItemDoOrcamento, NotaFiscalDaOs, OrcamentoDaOs, Ticket, TicketAttachment } from '../../types';
 
 /**
@@ -130,6 +132,32 @@ export function estadoDoOrcamento(orcamento?: OrcamentoDaOs | null): EstadoDoOrc
   return 'vazio';
 }
 
+/** Concluída = encerrada e NÃO cancelada (`lifecycleOf`, a leitura grossa do projeto). */
+export const osConcluida = (status?: string | null) => lifecycleOf(status) === LIFECYCLE.CLOSED;
+
+export type LadoDaDiferenca = 'acima' | 'abaixo' | 'igual';
+
+/** Em centavos: a soma de muitos `number` deixa resto de 1e-12, que não é "acima" de nada. */
+export const ladoDaDiferenca = (diferenca: number): LadoDaDiferenca => {
+  const centavos = Math.round(diferenca * 100);
+  return centavos === 0 ? 'igual' : centavos > 0 ? 'acima' : 'abaixo';
+};
+
+export const ROTULO_DO_LADO: Record<LadoDaDiferenca, string> = {
+  acima: 'acima do orçado',
+  abaixo: 'abaixo do orçado',
+  igual: 'igual ao orçado',
+};
+
+/**
+ * A DIFERENÇA ESCRITA SEM SINAL (dono, 17/12): "-R$ 113.570,94" se lia como prejuízo. O
+ * lado vai em palavra — "R$ 113.570,94 abaixo do orçado" — e o zero é "igual ao orçado".
+ */
+export function diferencaEscrita(diferenca: number): string {
+  const lado = ladoDaDiferenca(diferenca);
+  return lado === 'igual' ? ROTULO_DO_LADO.igual : `${formatCurrency(Math.abs(diferenca))} ${ROTULO_DO_LADO[lado]}`;
+}
+
 export interface ResumoDoOrcamento {
   /** Quantas OS do recorte têm algum valor registrado. */
   comRegistro: number;
@@ -137,11 +165,14 @@ export interface ResumoDoOrcamento {
   semRegistro: number;
   previsto: number;
   realizado: number;
-  /** Só das OS com os DOIS lados. Somar variação de OS meia-preenchida seria somar ruído. */
+  /** Só das OS CONCLUÍDAS com os DOIS lados. Somar variação de OS meia-preenchida seria
+   *  somar ruído; somar a de OS em andamento, comparar um realizado que ainda vai crescer. */
   diferencaComparavel: number;
   /** Quantas entraram na conta acima. Sem isto, "diferença: R$ 0" não distingue
    *  "bateu certinho" de "não havia nada para comparar". */
   comparaveis: number;
+  /** OS ainda abertas com os dois lados: ficam FORA da diferença, e a tela diz quantas. */
+  comparaveisEmAndamento: number;
   /** Quantas têm orçado / realizado: o "em N OS" sob cada soma (F3.9). As duas somas vêm
    *  de conjuntos diferentes, e sem o número subtrair uma da outra parece economia. */
   comPrevisto: number;
@@ -155,8 +186,14 @@ export interface ResumoDoOrcamento {
  * conjuntos podem ser diferentes, então subtrair um do outro NÃO dá a economia do
  * período — dá a diferença entre duas amostras distintas. Quem quer a comparação usa
  * `diferencaComparavel`, que só olha OS com os dois lados.
+ *
+ * ⚠️ E SÓ AS CONCLUÍDAS (dono, 17/12). A OS em andamento tem o realizado de hoje, não o
+ * final: a primeira nota de R$ 5.000 num orçado de R$ 20.000 entrava como R$ 15.000
+ * "abaixo do orçado" — e a soma do recorte saía em -R$ 113 mil, lida como economia. A
+ * cancelada também fica fora (não é custo de serviço feito). As abertas com os dois lados
+ * são contadas à parte (`comparaveisEmAndamento`) para a tela dizer que ficaram fora.
  */
-export function resumoDoOrcamento(tickets: Array<Pick<Ticket, 'orcamento'>>): ResumoDoOrcamento {
+export function resumoDoOrcamento(tickets: Array<Pick<Ticket, 'orcamento' | 'status'>>): ResumoDoOrcamento {
   const resumo: ResumoDoOrcamento = {
     comRegistro: 0,
     semRegistro: 0,
@@ -164,6 +201,7 @@ export function resumoDoOrcamento(tickets: Array<Pick<Ticket, 'orcamento'>>): Re
     realizado: 0,
     diferencaComparavel: 0,
     comparaveis: 0,
+    comparaveisEmAndamento: 0,
     comPrevisto: 0,
     comRealizado: 0,
   };
@@ -186,8 +224,12 @@ export function resumoDoOrcamento(tickets: Array<Pick<Ticket, 'orcamento'>>): Re
       resumo.comRealizado += 1;
     }
     if (previsto !== null && realizado !== null) {
-      resumo.comparaveis += 1;
-      resumo.diferencaComparavel += realizado - previsto;
+      if (osConcluida(ticket.status)) {
+        resumo.comparaveis += 1;
+        resumo.diferencaComparavel += realizado - previsto;
+      } else if (isTicketOpen(ticket.status)) {
+        resumo.comparaveisEmAndamento += 1;
+      }
     }
   }
   return resumo;
