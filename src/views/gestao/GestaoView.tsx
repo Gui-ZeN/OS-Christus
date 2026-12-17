@@ -820,7 +820,8 @@ export function GestaoView() {
               <tr
                 key={ticket.id}
                 data-os={ticket.id}
-                onClick={() => selecionar(ticket.id)}
+                // Clicar de novo na linha aberta fecha o painel (dono, 17/12).
+                onClick={() => (estaAberta ? fechar() : selecionar(ticket.id))}
                 className="group cursor-pointer"
               >
                 <td className={`${c} pl-[18px]`}>
@@ -828,7 +829,10 @@ export function GestaoView() {
                     type="button"
                     onClick={event => {
                       event.stopPropagation();
-                      selecionar(ticket.id);
+                      // Só o clique do mouse fecha (detail > 0): o Enter do teclado na linha aberta
+                      // continua nela, como antes (J/K + Enter).
+                      if (estaAberta && event.detail > 0) fechar();
+                      else selecionar(ticket.id);
                     }}
                     aria-current={estaAberta ? 'true' : undefined}
                     className="inline-flex min-h-6 items-center gap-1.5 border-0 bg-transparent p-0 font-placa text-[16px] font-bold tracking-[0.02em] text-inherit tabular-nums"

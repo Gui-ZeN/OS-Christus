@@ -234,6 +234,22 @@ test.describe('Gestão (nova)', () => {
     await expect(page.locator(`tr[data-os="${id}"] button`).first()).toBeFocused();
   });
 
+  // Pedido do dono (17/12): clicar de novo na linha aberta fecha o painel.
+  test('clicar de novo na linha aberta fecha o painel', async ({ page }) => {
+    await loginWithPassword(page, managerEmail, password);
+    await abrirGestaoNova(page);
+    await expect.poll(() => linhas(page).count()).toBeGreaterThan(0);
+    const id = (await linhas(page).first().getAttribute('data-os'))!;
+    const celula = page.locator(`tr[data-os="${id}"] td`).nth(2);
+    await celula.click();
+    await expect(page.getByRole('region', { name: `OS ${id}` })).toBeVisible();
+    await expect(page).toHaveURL(new RegExp(`[?&]os=${id}`));
+
+    await celula.click();
+    await expect(page.getByRole('region', { name: `OS ${id}` })).toHaveCount(0);
+    await expect(page).not.toHaveURL(/[?&]os=/);
+  });
+
   test('o Usuario não vê o item no menu e é mandado embora pela URL', async ({ page }) => {
     await loginWithPassword(page, usuarioEmail, password);
     // Desde a F3.11 o Usuario está na moldura do topo: o menu existe, sem a Gestão.
