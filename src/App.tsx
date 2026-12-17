@@ -1,17 +1,4 @@
 ﻿import React, { Component, lazy, ReactNode, Suspense, useEffect, useMemo, useRef, useState, type ComponentType } from 'react';
-import {
-  BarChart2,
-  AlertTriangle,
-  CalendarCheck,
-  DollarSign,
-  Home,
-  Inbox,
-  LogOut,
-  Palette,
-  RefreshCw,
-  Settings,
-  Table,
-} from 'lucide-react';
 
 import {
   AbrirForaIcon,
@@ -20,21 +7,14 @@ import {
   AvisoIcon,
   CarregandoIcon,
   DocumentoIcon,
-  EmailSoltoIcon,
   FecharIcon,
   ImagemIcon,
-  ListaIcon,
-  MaletaIcon,
-  QuadroIcon,
 } from './components/icons/src';
 import { acao, botaoIcone, linkBotao, tag } from './components/sv/denso';
 import { Moldura, type TelaDaMoldura } from './components/sv/Moldura';
-import { SidebarIcon } from './components/ui/SidebarIcon';
-import { NotificationsPopover } from './components/NotificationsPopover';
-import { WhatsNewModal } from './components/WhatsNewModal';
 import { podeVerIndicadores } from './constants/acessoIndicadores';
-import { CURRENT_RELEASE, hasSeenRelease, markReleaseSeen } from './constants/releaseNotes';
 import { useApp } from './context/AppContext';
+import { Novidades } from './novidades/Novidades';
 import { useAttachmentPreview } from './context/AttachmentPreviewContext';
 import type { AttachmentPreviewItem } from './context/AttachmentPreviewContext';
 import { resolveAttachmentUrl } from './services/attachmentAccess';
@@ -88,12 +68,9 @@ const ConfirmacaoDaVisitaView = lazyWithAutoRecovery(() => import('./views/Confi
 const RevisaoSemanalView = lazyWithAutoRecovery(() => import('./views/RevisaoSemanalView'));
 const AvaliacaoView = lazyWithAutoRecovery(() => import('./views/AvaliacaoView'));
 const FinanceiroView = lazyWithAutoRecovery(async () => ({ default: (await import('./views/financeiro/FinanceiroView')).FinanceiroView }));
-const HomeView = lazyWithAutoRecovery(async () => ({ default: (await import('./views/HomeView')).HomeView }));
+const InicioView = lazyWithAutoRecovery(async () => ({ default: (await import('./views/inicio/InicioView')).InicioView }));
 const MinhasSolicitacoesView = lazyWithAutoRecovery(async () => ({ default: (await import('./views/solicitante/MinhasSolicitacoesView')).MinhasSolicitacoesView }));
-const InboxView = lazyWithAutoRecovery(async () => ({ default: (await import('./views/InboxView')).InboxView }));
-const OsBoardView = lazyWithAutoRecovery(async () => ({ default: (await import('./views/OsBoardView')).OsBoardView }));
 const GestaoView = lazyWithAutoRecovery(async () => ({ default: (await import('./views/gestao/GestaoView')).GestaoView }));
-const TodayView = lazyWithAutoRecovery(async () => ({ default: (await import('./views/TodayView')).TodayView }));
 const SplitLoginView = lazyWithAutoRecovery(async () => ({ default: (await import('./views/SplitLoginView')).SplitLoginView }));
 const PublicFormView = lazyWithAutoRecovery(async () => ({ default: (await import('./views/PublicFormView')).PublicFormView }));
 
@@ -102,9 +79,6 @@ export const VIEWS = {
   LOGIN: 'login',
   PUBLIC_FORM: 'public-form',
   HOME: 'home',
-  TODAY: 'today',
-  INBOX: 'inbox',
-  OS_BOARD: 'os-board',
   GESTAO: 'gestao',
   USERS: 'users',
   KPI: 'kpi',
@@ -200,7 +174,6 @@ export default function App() {
     tokenDeAvaliacao,
     osParaAcompanhar,
     setOsParaAcompanhar,
-    setActiveTicketId,
     tickets,
     ticketsError,
     refreshTickets,
@@ -215,44 +188,30 @@ export default function App() {
     authResolved,
     authorizationResolved,
     acessoRecusado,
+    ocioso,
     theme,
     setTheme,
     availableThemes,
   } = useApp();
 
-  const themeMenuRef = useRef<HTMLDivElement>(null);
   const attachmentContentRef = useRef<HTMLDivElement>(null);
-  const [showThemeMenu, setShowThemeMenu] = useState(false);
   const [showAllAttachmentNames, setShowAllAttachmentNames] = useState(false);
   const [resolvedAttachmentItems, setResolvedAttachmentItems] = useState<AttachmentPreviewItem[]>([]);
   const [attachmentResolveLoading, setAttachmentResolveLoading] = useState(false);
   const [attachmentResolveError, setAttachmentResolveError] = useState<string | null>(null);
   const currentRole = currentUser?.role || '';
   const isRequesterRole = currentRole === 'Usuario';
-  const canAccessInbox = !isRequesterRole;
-  const canAccessOsBoard = currentRole === 'Admin' || currentRole === 'Gestor';
-  /**
-   * A tela Hoje deixou de ser prévia de Admin — ela é a porta de entrada.
-   *
-   * Ficou fechada enquanto era experimento, e o preço apareceu na medição de 13/08:
-   * a agenda existe COMPLETA (campo, gravação, precedência, tela), e tinha **1 OS
-   * com data futura em 181**. Não era desenho ruim nem falta de adesão — os 7
-   * gestores, incluindo quem responde por 406 das 1.207 ações dos últimos 90 dias,
-   * não enxergavam a tela onde a próxima ação se define.
-   *
-   * `Usuario` (solicitante, 18 dos 28 cadastrados) continua fora: a agenda é
-   * operacional, e a tela dele é o portal de acompanhamento no Início.
-   */
-  const canAccessToday = currentRole === 'Admin' || currentRole === 'Gestor';
+  const canAccessGestao = currentRole === 'Admin' || currentRole === 'Gestor';
 
   /**
    * Onde a pessoa cai ao entrar — e para onde volta quando a tela atual é negada.
    *
-   * Quem opera cai na agenda; o solicitante cai no portal dele. Derivado do papel de
-   * propósito: mandar todo mundo para uma constante foi o que criou o saguão que não
-   * levava a lugar nenhum.
+   * Desde a virada (F3.12) é a mesma rota para todos, e a tela muda com o papel: Admin e
+   * Gestor caem no Início (os números que pedem ação e a agenda, no lugar da Hoje); o
+   * Usuario, em Minhas solicitações. O `home` já foi um saguão que só apontava para outras
+   * telas (medido em 13/08); o Início novo é ele mesmo o trabalho do dia.
    */
-  const telaDeEntrada = canAccessToday ? VIEWS.TODAY : VIEWS.HOME;
+  const telaDeEntrada = VIEWS.HOME;
   const canAccessFinance = currentRole === 'Admin' || currentRole === 'Gestor';
   const canAccessEmailHealth = currentRole === 'Admin';
   const canAccessAudit = currentRole === 'Admin';
@@ -268,9 +227,11 @@ export default function App() {
   /**
    * O NÚMERO DA TRIAGEM NO MENU DO TOPO (F3.6). Só se lê nas telas da moldura (fora dela
    * não há menu do topo) e fora da própria Triagem, que devolve o número da lista dela.
+   * ⚠️ PAUSA COM A PESSOA OCIOSA (12 min sem interação, `ritmoDoPoll`), como o poll das OS:
+   * a aba esquecida aberta não lê a fila a cada 5 min. Ao religar, o hook reconta na hora.
    */
   const telaComMenuDoTopo =
-    (currentView === VIEWS.HOME && isRequesterRole) ||
+    (currentView === VIEWS.HOME && (isRequesterRole || isManagerOrAdmin)) ||
     currentView === VIEWS.GESTAO ||
     currentView === VIEWS.KPI ||
     currentView === VIEWS.FINANCE ||
@@ -279,28 +240,13 @@ export default function App() {
     currentView === VIEWS.SETTINGS ||
     currentView === VIEWS.AUDIT_LOGS ||
     currentView === VIEWS.EMAIL_HEALTH;
-  const [pendentesDaTriagem, setPendentesDaTriagem] = useContadorDaTriagem(canAccessTriagem && telaComMenuDoTopo);
-
-  // Novidades (patch notes): aparece uma vez por versão, só para Admin/Gestor.
-  const [showWhatsNew, setShowWhatsNew] = useState(false);
-  useEffect(() => {
-    if (isManagerOrAdmin && !hasSeenRelease(CURRENT_RELEASE.version)) {
-      setShowWhatsNew(true);
-    }
-  }, [isManagerOrAdmin]);
-  const closeWhatsNew = () => {
-    markReleaseSeen(CURRENT_RELEASE.version);
-    setShowWhatsNew(false);
-  };
+  const [pendentesDaTriagem, setPendentesDaTriagem] = useContadorDaTriagem(canAccessTriagem && telaComMenuDoTopo && !ocioso);
 
   const restrictedViews = useMemo(
     () =>
       new Set<ViewState>(
         [
-          !canAccessInbox ? VIEWS.INBOX : null,
-          !canAccessToday ? VIEWS.TODAY : null,
-          !canAccessOsBoard ? VIEWS.OS_BOARD : null,
-          !canAccessOsBoard ? VIEWS.GESTAO : null,
+          !canAccessGestao ? VIEWS.GESTAO : null,
           !canAccessFinance ? VIEWS.FINANCE : null,
           !canAccessEmailHealth ? VIEWS.EMAIL_HEALTH : null,
           !canAccessAudit ? VIEWS.AUDIT_LOGS : null,
@@ -311,41 +257,17 @@ export default function App() {
           !canAccessCatalogo ? VIEWS.CATALOGO : null,
         ].filter(Boolean) as ViewState[]
       ),
-    [canAccessInbox, canAccessToday, canAccessOsBoard, canAccessFinance, canAccessEmailHealth, canAccessAudit, canAccessKpi, canAccessSettings, canAccessTerceiros, canAccessTriagem, canAccessCatalogo]
+    [canAccessGestao, canAccessFinance, canAccessEmailHealth, canAccessAudit, canAccessKpi, canAccessSettings, canAccessTerceiros, canAccessTriagem, canAccessCatalogo]
   );
-  const initials =
-    (currentUser?.name || currentUserEmail || 'RG')
-      .split(/[\s@._-]+/)
-      .filter(Boolean)
-      .slice(0, 2)
-      .map(part => part[0]?.toUpperCase() || '')
-      .join('') || 'RG';
-
-
-  useEffect(() => {
-    function handleClickOutside(event: MouseEvent) {
-      if (themeMenuRef.current && !themeMenuRef.current.contains(event.target as Node) && showThemeMenu) {
-        setShowThemeMenu(false);
-      }
-    }
-
-    if (showThemeMenu) {
-      document.addEventListener('mousedown', handleClickOutside);
-    }
-    return () => {
-      document.removeEventListener('mousedown', handleClickOutside);
-    };
-  }, [showThemeMenu]);
 
   useEffect(() => {
     function handleEsc(event: KeyboardEvent) {
       if (event.key !== 'Escape') return;
       if (attachmentPreview) closeAttachment();
-      if (showThemeMenu) setShowThemeMenu(false);
     }
     document.addEventListener('keydown', handleEsc);
     return () => document.removeEventListener('keydown', handleEsc);
-  }, [attachmentPreview, closeAttachment, showThemeMenu]);
+  }, [attachmentPreview, closeAttachment]);
 
   useEffect(() => {
     if (!attachmentPreview) return;
@@ -470,14 +392,11 @@ export default function App() {
     // redirecionamento só olhava para LOGIN. Seis E2E caíram por isso.
     if (currentUser && (currentView === VIEWS.LOGIN || currentView === VIEWS.LANDING)) {
       const params = new URLSearchParams(window.location.search);
+      // ⚠️ O `redirectView` antigo (`inbox`, `os-board`, `today`) já chega aqui traduzido:
+      // `getInitialView` (AppContext) passa a URL por `traduzirQueryAntiga` no boot, e a OS
+      // da Caixa vira o `os` que a Gestão lê ao montar (F3.12, C1).
       const redirectView = params.get('redirectView') || params.get('view');
-      if (redirectView === VIEWS.FINANCE || redirectView === VIEWS.INBOX || redirectView === VIEWS.GESTAO || redirectView === VIEWS.SETTINGS || redirectView === VIEWS.TERCEIROS || redirectView === VIEWS.TRIAGEM || redirectView === VIEWS.CATALOGO || redirectView === VIEWS.KPI || redirectView === VIEWS.AUDIT_LOGS) {
-        // ⚠️ SÓ A CAIXA LÊ O `ticketId` (F3.9). O do Financeiro vinha do e-mail de pagamento,
-        // e nenhum saiu desde set/2026 (medido em produção em 15/12: zero `finance.payment`).
-        const requestedTicketId = params.get('ticketId');
-        if (requestedTicketId && redirectView === VIEWS.INBOX) {
-          setActiveTicketId(requestedTicketId);
-        }
+      if (redirectView === VIEWS.FINANCE || redirectView === VIEWS.GESTAO || redirectView === VIEWS.SETTINGS || redirectView === VIEWS.TERCEIROS || redirectView === VIEWS.TRIAGEM || redirectView === VIEWS.CATALOGO || redirectView === VIEWS.KPI || redirectView === VIEWS.AUDIT_LOGS) {
         navigateTo(redirectView as ViewState);
       } else if (redirectView === VIEWS.ACOMPANHAR && normalizarIdDaOs(params.get('acompanhar'))) {
         // A volta da leitura só leitura (A5): a tela é fixa e o ID só passa se tiver o
@@ -488,7 +407,7 @@ export default function App() {
         navigateTo(telaDeEntrada);
       }
     }
-  }, [authEnabled, authResolved, authorizationResolved, currentUser, currentUserEmail, currentView, navigateTo, setActiveTicketId, setOsParaAcompanhar, telaDeEntrada]);
+  }, [authEnabled, authResolved, authorizationResolved, currentUser, currentUserEmail, currentView, navigateTo, setOsParaAcompanhar, telaDeEntrada]);
 
   /**
    * A LANDING VIROU O PRÓPRIO LOGIN (13/08).
@@ -562,7 +481,7 @@ export default function App() {
   if (currentView === VIEWS.TRACKING) {
     return (
       <Suspense fallback={<ViewLoader fullScreen />}>
-        <TrackingView ticketToken={trackingTicketToken} onBack={() => navigateTo(canAccessInbox ? VIEWS.INBOX : VIEWS.HOME)} />
+        <TrackingView ticketToken={trackingTicketToken} onBack={() => navigateTo(canAccessGestao ? VIEWS.GESTAO : VIEWS.HOME)} />
       </Suspense>
     );
   }
@@ -575,7 +494,7 @@ export default function App() {
     }
     return (
       <Suspense fallback={<ViewLoader fullScreen />}>
-        <TrackingView ticketToken={null} osSomenteLeitura={osParaAcompanhar} onBack={() => navigateTo(canAccessInbox ? VIEWS.INBOX : VIEWS.HOME)} />
+        <TrackingView ticketToken={null} osSomenteLeitura={osParaAcompanhar} onBack={() => navigateTo(canAccessGestao ? VIEWS.GESTAO : VIEWS.HOME)} />
       </Suspense>
     );
   }
@@ -587,12 +506,9 @@ export default function App() {
   const conteudo = (
     <ErrorBoundary resetKey={currentView}>
       <Suspense fallback={<ViewLoader />}>
-        {/* O Usuario tem a tela dele desde a F3.11; o Início antigo fica para os outros até a F3.12. */}
-        {currentView === VIEWS.HOME && (isRequesterRole ? <MinhasSolicitacoesView /> : <HomeView />)}
-        {currentView === VIEWS.TODAY && canAccessToday && <TodayView />}
-        {currentView === VIEWS.INBOX && canAccessInbox && <InboxView />}
-        {currentView === VIEWS.OS_BOARD && canAccessOsBoard && <OsBoardView />}
-        {currentView === VIEWS.GESTAO && canAccessOsBoard && <GestaoView />}
+        {/* A mesma rota, uma tela por papel: o Usuario tem a dele desde a F3.11; Admin e Gestor, o Início (F3.12). */}
+        {currentView === VIEWS.HOME && (isRequesterRole ? <MinhasSolicitacoesView /> : <InicioView emailsSoltos={pendentesDaTriagem} />)}
+        {currentView === VIEWS.GESTAO && canAccessGestao && <GestaoView />}
         {currentView === VIEWS.FINANCE && canAccessFinance && <FinanceiroView />}
         {/* As rotas antigas da Saúde do E-mail e da Auditoria abrem a aba delas em Configurações (F3.8). */}
         {currentView === VIEWS.EMAIL_HEALTH && canAccessEmailHealth && <ConfiguracoesView abaPedida="integracoes" />}
@@ -607,25 +523,17 @@ export default function App() {
   );
 
   /**
-   * A MOLDURA É ESCOLHIDA POR TELA (F3.1, ADR-037): as remodeladas usam a barra do topo;
-   * as antigas continuam na lateral até a virada (F3.12), quando a lateral sai inteira.
-   * Nada é publicado antes do fim do remodelamento: a mistura só existe em desenvolvimento.
+   * UMA MOLDURA SÓ, A BARRA DO TOPO (F3.12, a virada; ADR-037). A lateral de ícones saiu com
+   * as telas antigas (Caixa, Gestão de OS, Hoje), e o menu "Telas antigas" da conta, que as
+   * mantinha alcançáveis durante o remodelamento, saiu junto.
+   *
+   * O menu responde às flags de acesso acima, na ordem dos protótipos. Esconder item é
+   * conforto; quem nega é o servidor.
    */
-  const usaMoldura =
-    (currentView === VIEWS.HOME && isRequesterRole) ||
-    currentView === VIEWS.GESTAO ||
-    currentView === VIEWS.KPI ||
-    currentView === VIEWS.FINANCE ||
-    currentView === VIEWS.TERCEIROS ||
-    currentView === VIEWS.TRIAGEM ||
-    currentView === VIEWS.CATALOGO ||
-    currentView === VIEWS.SETTINGS ||
-    currentView === VIEWS.AUDIT_LOGS ||
-    currentView === VIEWS.EMAIL_HEALTH;
-  // O menu do topo responde às MESMAS flags da lateral, na ordem dos protótipos.
   const telasDoTopo = ([
+    isManagerOrAdmin && { view: VIEWS.HOME, rotulo: 'Início' },
     isRequesterRole && { view: VIEWS.HOME, rotulo: 'Minhas solicitações' },
-    canAccessOsBoard && { view: VIEWS.GESTAO, rotulo: 'Gestão' },
+    canAccessGestao && { view: VIEWS.GESTAO, rotulo: 'Gestão' },
     canAccessFinance && { view: VIEWS.FINANCE, rotulo: 'Financeiro' },
     canAccessKpi && { view: VIEWS.KPI, rotulo: 'Indicadores' },
     canAccessTriagem && {
@@ -641,153 +549,39 @@ export default function App() {
     canAccessCatalogo && { view: VIEWS.CATALOGO, rotulo: 'Catálogo' },
     canAccessSettings && { view: VIEWS.SETTINGS, rotulo: 'Configurações' },
   ] as Array<TelaDaMoldura | false>).filter((tela): tela is TelaDaMoldura => Boolean(tela));
-  // ⚠️ SAI NA F3.12 (a virada), junto com estas telas: até lá, quem está numa tela
-  // remodelada precisa de um caminho para elas (ADR-037, "cuidado de momento").
-  const telasAntigas = ([
-    canAccessInbox && { view: VIEWS.INBOX, rotulo: 'Caixa de Entrada' },
-    canAccessOsBoard && { view: VIEWS.OS_BOARD, rotulo: 'Gestão de OS' },
-    canAccessToday && { view: VIEWS.TODAY, rotulo: 'Hoje' },
-  ] as Array<TelaDaMoldura | false>).filter((tela): tela is TelaDaMoldura => Boolean(tela));
   const temaSeguinte = availableThemes.find(option => option.id !== theme) ?? availableThemes[0];
 
   return (
     <>
-      {usaMoldura ? (
-        <Moldura
-          // As rotas antigas que viraram aba acendem Configurações no menu (F3.8).
-          telaAtual={currentView === VIEWS.AUDIT_LOGS || currentView === VIEWS.EMAIL_HEALTH ? VIEWS.SETTINGS : currentView}
-          telas={telasDoTopo}
-          telasAntigas={telasAntigas}
-          onIr={view => navigateTo(view as ViewState)}
-          nome={currentUser?.name || currentUserEmail || 'Usuário'}
-          papel={currentRole === 'Usuario' ? 'Usuário' : currentRole}
-          temaSeguinte={{ rotulo: temaSeguinte.label, escuro: temaSeguinte.id === 'dark' }}
-          onAlternarTema={() => setTheme(temaSeguinte.id)}
-          onSair={() => {
-            void logout().finally(() => navigateTo(VIEWS.LANDING));
-          }}
-        >
-          {ticketsError && (
-            <div className="flex min-h-11 shrink-0 items-center justify-between gap-3 border-b border-sv-regua bg-sv-placa px-[18px] py-1.5 text-[13px] text-sv-tinta [--color-roman-primary:var(--sv-azul)] max-md:px-3">
-              <span className="flex min-w-0 items-center gap-2">
-                <AvisoIcon size={14} className="shrink-0" />
-                <span className="truncate">Não foi possível atualizar os tickets. Os dados já carregados foram mantidos.</span>
-              </span>
-              <button type="button" onClick={() => void refreshTickets()} className={acao}>
-                <AtualizarIcon size={16} />
-                Tentar novamente
-              </button>
-            </div>
-          )}
-          {conteudo}
-        </Moldura>
-      ) : (
-        <div className="relative flex h-screen overflow-hidden bg-roman-bg text-roman-text-main font-sans text-sm">
-          <aside className="sticky top-0 flex h-screen w-14 shrink-0 overflow-visible bg-roman-sidebar flex-col py-3 z-[90] border-r border-roman-border">
-            <div className="flex items-center justify-center px-2 mb-6">
-              <img src="/serv3-placa.svg" alt="Serv3" className="h-8 w-8" />
-            </div>
-            <nav className="flex flex-col gap-1.5 w-full px-1.5">
-              {/* Gestão, Triagem, Terceiros, Catálogo e Configurações abrem na Moldura (F3.1): aqui elas nunca são a tela atual. A Auditoria virou aba de Configurações (F3.8). */}
-              {/* O Início virou o portal DO SOLICITANTE e sai da barra de quem opera.
-                  Medido em 13/08: para Admin/Gestor/Diretor, 100% do que havia nele era
-                  link para outra tela — quatro cartões e três atalhos que abriam a Gestão.
-                  Saguão que só aponta para as duas telas onde o trabalho acontece é uma
-                  parada a mais no caminho, não uma tela. */}
-              {isRequesterRole && (
-                <SidebarIcon icon={<Home size={20} />} active={currentView === VIEWS.HOME} onClick={() => navigateTo(VIEWS.HOME)} title="Minhas solicitações" />
-              )}
-              {canAccessToday && <SidebarIcon icon={<CalendarCheck size={20} />} active={currentView === VIEWS.TODAY} onClick={() => navigateTo(VIEWS.TODAY)} title="Hoje" />}
-              {canAccessInbox && (
-                <SidebarIcon icon={<Inbox size={20} />} active={currentView === VIEWS.INBOX} onClick={() => navigateTo(VIEWS.INBOX)} title="Caixa de Entrada" />
-              )}
-              {canAccessOsBoard && <SidebarIcon icon={<Table size={20} />} active={currentView === VIEWS.OS_BOARD} onClick={() => navigateTo(VIEWS.OS_BOARD)} title="Gestão de OS" />}
-              {canAccessOsBoard && <SidebarIcon icon={<QuadroIcon size={20} />} active={false} onClick={() => navigateTo(VIEWS.GESTAO)} title="Gestão" />}
-              {canAccessFinance && <SidebarIcon icon={<DollarSign size={20} />} active={false} onClick={() => navigateTo(VIEWS.FINANCE)} title="Financeiro" />}
-              {canAccessKpi && <SidebarIcon icon={<BarChart2 size={20} />} active={false} onClick={() => navigateTo(VIEWS.KPI)} title="Indicadores" />}
-              {canAccessTriagem && <SidebarIcon icon={<EmailSoltoIcon size={20} />} active={false} onClick={() => navigateTo(VIEWS.TRIAGEM)} title="Triagem" />}
-              {canAccessTerceiros && <SidebarIcon icon={<MaletaIcon size={20} />} active={false} onClick={() => navigateTo(VIEWS.TERCEIROS)} title="Terceiros" />}
-              {canAccessCatalogo && <SidebarIcon icon={<ListaIcon size={20} />} active={false} onClick={() => navigateTo(VIEWS.CATALOGO)} title="Catálogo" />}
-              {canAccessSettings && <SidebarIcon icon={<Settings size={20} />} active={false} onClick={() => navigateTo(VIEWS.SETTINGS)} title="Configurações" />}
-            </nav>
-            <div className="mt-auto flex flex-col gap-3 px-2.5">
-              {currentUser?.id && <NotificationsPopover userKey={currentUser.id} />}
-              <div className="relative" ref={themeMenuRef}>
-                <button
-                  onClick={event => {
-                    event.stopPropagation();
-                    setShowThemeMenu(previous => !previous);
-                  }}
-                  className={`w-full flex items-center justify-center py-2 transition-colors ${showThemeMenu ? 'text-roman-primary' : 'text-white/70 hover:text-white'}`}
-                  title="Temas"
-                  aria-label="Temas"
-                  aria-expanded={showThemeMenu}
-                >
-                  <Palette size={16} />
-                </button>
-                {showThemeMenu && (
-                  <div className="fixed left-[4.25rem] bottom-24 z-[220] w-64 rounded-xl border border-roman-border bg-roman-surface p-2.5 shadow-2xl">
-                    <p className="px-1 pb-2 text-[11px] font-semibold uppercase tracking-wide text-roman-text-sub">Temas</p>
-                    <div className="space-y-1">
-                      {availableThemes.map(option => {
-                        const selected = theme === option.id;
-                        return (
-                          <button
-                            key={option.id}
-                            onClick={() => {
-                              setTheme(option.id);
-                              setShowThemeMenu(false);
-                            }}
-                            className={`flex w-full items-center justify-between rounded-sm px-2.5 py-2 text-left text-xs transition-colors ${selected ? 'bg-roman-primary/15 text-roman-primary' : 'text-roman-text-main hover:bg-roman-bg'}`}
-                          >
-                            <span>{option.label}</span>
-                            {selected && <span className="text-[11px] font-semibold uppercase tracking-wide">Ativo</span>}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
-              </div>
-              <button onClick={() => { void logout().finally(() => navigateTo(VIEWS.LANDING)); }} className="flex items-center justify-center text-white/70 hover:text-white transition-colors py-2" title="Sair" aria-label="Sair">
-                <LogOut size={16} />
-              </button>
-              <div className="flex items-center justify-center rounded-xl border border-white/10 bg-roman-sidebar-light px-1.5 py-1.5" title={`Logado como: ${currentUser?.name || currentUserEmail || 'Usuário'}`}>
-                <div className="w-8 h-8 rounded-full bg-roman-sidebar border border-roman-primary/30 flex items-center justify-center text-roman-primary font-serif font-medium text-xs">
-                  {initials}
-                </div>
-              </div>
-            </div>
-          </aside>
+      <Moldura
+        // As rotas antigas que viraram aba acendem Configurações no menu (F3.8).
+        telaAtual={currentView === VIEWS.AUDIT_LOGS || currentView === VIEWS.EMAIL_HEALTH ? VIEWS.SETTINGS : currentView}
+        telas={telasDoTopo}
+        onIr={view => navigateTo(view as ViewState)}
+        nome={currentUser?.name || currentUserEmail || 'Usuário'}
+        papel={currentRole === 'Usuario' ? 'Usuário' : currentRole}
+        temaSeguinte={{ rotulo: temaSeguinte.label, escuro: temaSeguinte.id === 'dark' }}
+        onAlternarTema={() => setTheme(temaSeguinte.id)}
+        onSair={() => {
+          void logout().finally(() => navigateTo(VIEWS.LANDING));
+        }}
+      >
+        {ticketsError && (
+          <div className="flex min-h-11 shrink-0 items-center justify-between gap-3 border-b border-sv-regua bg-sv-placa px-[18px] py-1.5 text-[13px] text-sv-tinta [--color-roman-primary:var(--sv-azul)] max-md:px-3">
+            <span className="flex min-w-0 items-center gap-2">
+              <AvisoIcon size={14} className="shrink-0" />
+              <span className="truncate">Não foi possível atualizar os tickets. Os dados já carregados foram mantidos.</span>
+            </span>
+            <button type="button" onClick={() => void refreshTickets()} className={acao}>
+              <AtualizarIcon size={16} />
+              Tentar novamente
+            </button>
+          </div>
+        )}
+        {conteudo}
+      </Moldura>
 
-          <main className="flex-1 min-h-0 flex flex-col min-w-0 overflow-hidden">
-            {ticketsError && (
-              <div className="flex min-h-11 shrink-0 items-center justify-between gap-3 border-b border-roman-primary/35 bg-roman-primary/12 px-3 py-2 text-xs text-roman-text-main md:px-4">
-                <div className="flex min-w-0 items-center gap-2">
-                  <AlertTriangle size={14} className="shrink-0" />
-                  <span className="truncate">
-                    Não foi possível atualizar os tickets. Os dados já carregados foram mantidos.
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => void refreshTickets()}
-                  className="inline-flex min-h-8 shrink-0 items-center gap-1.5 rounded-sm border border-roman-primary/35 bg-roman-surface px-2.5 font-medium hover:bg-roman-primary/12"
-                >
-                  <RefreshCw size={14} />
-                  Tentar novamente
-                </button>
-              </div>
-            )}
-            {conteudo}
-          </main>
-        </div>
-      )}
-
-      {/* O modal antigo herda a fonte e a cor da moldura antiga; fora dela, recebe as mesmas aqui. */}
-      <div className="font-sans text-sm text-roman-text-main">
-        <WhatsNewModal isOpen={showWhatsNew} onClose={closeWhatsNew} />
-      </div>
+      {currentUser && currentUserEmail && <Novidades email={currentUserEmail} papel={currentRole} />}
 
       {attachmentPreview && (() => {
         const attachmentItems = resolvedAttachmentItems;

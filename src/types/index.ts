@@ -17,7 +17,7 @@ export type {
   SuspensionReason,
 };
 
-export type ViewState = 'avaliar' | 'revisao-semanal' | 'confirmar-visita' | 'acompanhar' | 'landing' | 'login' | 'home' | 'today' | 'inbox' | 'os-board' | 'gestao' | 'users' | 'kpi' | 'settings' | 'terceiros' | 'triagem' | 'catalogo' | 'tracking' | 'public-form' | 'finance' | 'email-health' | 'audit-logs';
+export type ViewState = 'avaliar' | 'revisao-semanal' | 'confirmar-visita' | 'acompanhar' | 'landing' | 'login' | 'home' | 'gestao' | 'users' | 'kpi' | 'settings' | 'terceiros' | 'triagem' | 'catalogo' | 'tracking' | 'public-form' | 'finance' | 'email-health' | 'audit-logs';
 
 /**
  * Filtros do quadro de Gestão. Vivem no contexto (e não em `useState` da view)
@@ -106,56 +106,6 @@ export interface TicketAttention {
   setBy?: string;
   setByName?: string;
   setAt?: Date;
-}
-
-/**
- * ⚠️ OS SEIS CAMPOS DE CATEGORIA SÃO LISTAS, e lista vazia quer dizer TODAS.
- *
- * Eram `string` com o sentinela `'all'`, e isso decidia a pergunta que a fila
- * conseguia fazer: dava para ver o Sul 1, não dava para ver "Sul 1 e Sul 3". Quem
- * cuida de duas sedes filtrava uma, lia, filtrava a outra e somava de cabeça.
- *
- * Vazio-é-tudo, e não uma lista com todos os valores marcados, porque a lista de
- * opções sai das OS existentes: com "todos marcados" gravado, a OS de uma sede nova
- * nasceria escondida — ninguém marcou aquela sede, ela nunca existiu na tela.
- * É a mesma convenção que o `InboxFilter` abaixo já usava.
- */
-export interface OsBoardFilter {
-  search: string;
-  sede: string[];
-  macroService: string[];
-  service: string[];
-  team: string[];
-  /** E-mails dos responsáveis; `none` na lista significa "sem responsável". */
-  responsible: string[];
-  status: string[];
-  showClosed: boolean;
-  /**
-   * Só o bloqueio que impede a OS de avançar. Filtro de primeira classe porque é a
-   * pergunta que a fila faz: 88 das 158 OS paradas não andavam por falta de
-   * classificação, e o selo na linha mostrava o problema sem dar como agrupá-lo.
-   */
-  bloqueadas: boolean;
-  /**
-   * Só as OS marcadas como problema de água.
-   *
-   * Filtro de primeira classe porque é a pergunta que a chuva faz: 26 das 178 OS da
-   * produção (15%) são de água, e o bloco de tempo da tela Hoje precisa de uma lista
-   * para abrir — número que não vira porta é o enfeite que saiu do Início.
-   */
-  agua: boolean;
-  /** Só as suspensas vigentes (motivo + revisão no futuro). Elas ficam fora dos painéis. */
-  suspensas?: boolean;
-  /** `parada` = mais tempo na etapa atual primeiro. `recentes` = mais novas primeiro. */
-  ordem: 'parada' | 'recentes';
-}
-
-export interface InboxFilter {
-  status: string[];
-  priority: string[];
-  region: string[];
-  site: string[];
-  type: string[];
 }
 
 export interface HistoryItem {
@@ -541,7 +491,8 @@ export interface AppNotification {
   ticketId?: string;
   action?: {
     label: string;
-    view: ViewState;
+    /** Gravado pelo servidor (ex.: 'inbox'); nenhuma tela lê desde a F3.12. Não é `ViewState`. */
+    view: string;
     ticketId?: string;
   };
 }

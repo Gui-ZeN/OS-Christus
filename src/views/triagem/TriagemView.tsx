@@ -1,3 +1,4 @@
+import { useNovidadesDaTela } from '../../novidades/estado';
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import {
   AlertaCirculoIcon,
@@ -51,6 +52,7 @@ import {
 } from './fila';
 import { ModalCriarOs, Placa } from './ModalCriarOs';
 import { ModalDescartar } from './ModalDescartar';
+import { ligarRecargaDaFila } from './recargaDaFila';
 import { ModalVincular } from './ModalVincular';
 
 /**
@@ -59,16 +61,16 @@ import { ModalVincular } from './ModalVincular';
  * aprovado pelo dono — a fila à esquerda, a mensagem aberta à direita, e as três
  * decisões (Criar OS, Vincular, Descartar) sempre em MODAL.
  *
- * A faixa da Caixa (`inbox/DroppedInboundQueue.tsx`) continua até a virada (F3.12); as
- * regras são as mesmas, e quem decide é o servidor (`handleDroppedInbound`): o escopo do
- * Gestor, a sede permitida, a OS que ele pode abrir. Esconder aqui é conforto.
+ * Substitui a faixa da Caixa (`DroppedInboundQueue`, apagada na F3.12). Quem decide é o
+ * servidor (`handleDroppedInbound`): o escopo do Gestor, a sede permitida, a OS que ele
+ * pode abrir. Esconder aqui é conforto.
  *
  * ⚠️ O CORPO DO E-MAIL VEM DE FORA: é desenhado como TEXTO pelo React, nunca como HTML.
  *
  * O número do menu do topo é a lista desta tela: ao carregar, ela o devolve ao `App`
- * (`onContagem`), e com a tela aberta quem o atualiza é ela (no foco e a cada 60 s).
+ * (`onContagem`), e com a tela aberta quem o atualiza é ela (no foco e a cada 60 s, parada
+ * com a pessoa ociosa: `ligarRecargaDaFila`).
  */
-const RECARGA_MS = 60_000;
 
 type Carga = 'carregando' | 'ok' | 'falha' | 'negado';
 /** `pos`: onde a mensagem estava ao abrir o modal, se ela já tiver saído da lista na volta. */
@@ -133,7 +135,7 @@ function motivoDe(item: DroppedInboundItem): Motivo {
 }
 
 export function TriagemView({ onContagem }: { onContagem?: (contagem: { pendentes: number; truncado: boolean }) => void }) {
-  const { currentUser, navigateTo, refreshTickets } = useApp();
+  const { currentUser, navigateTo, refreshTickets, ocioso } = useApp();
   const { attachmentPreview, openAttachment } = useAttachmentPreview();
   const papel = currentUser?.role || '';
   const canAccess = papel === 'Admin' || papel === 'Gestor';
@@ -195,18 +197,16 @@ export function TriagemView({ onContagem }: { onContagem?: (contagem: { pendente
   }, []);
 
   useEffect(() => {
-    if (!canAccess) return;
-    void carregar();
-    const silenciosa = () => {
-      if (document.visibilityState === 'visible') void carregar(true);
-    };
-    const relogio = window.setInterval(silenciosa, RECARGA_MS);
-    window.addEventListener('focus', silenciosa);
-    return () => {
-      window.clearInterval(relogio);
-      window.removeEventListener('focus', silenciosa);
-    };
+    if (canAccess) void carregar();
   }, [canAccess, carregar]);
+  // A recarga silenciosa para com a pessoa ociosa e, na volta, relê na hora.
+  const estavaOciosa = useRef(false);
+  useEffect(() => {
+    if (!canAccess) return;
+    const voltando = estavaOciosa.current && !ocioso;
+    estavaOciosa.current = ocioso;
+    return ligarRecargaDaFila(() => void carregar(true), { ocioso, voltando });
+  }, [canAccess, carregar, ocioso]);
 
   // ── Recorte ──────────────────────────────────────────────────────────────────
   const termo = busca.trim();
@@ -377,6 +377,8 @@ export function TriagemView({ onContagem }: { onContagem?: (contagem: { pendente
     event.preventDefault();
     andar(event.key);
   };
+
+  useNovidadesDaTela('triagem', canAccess && carga === 'ok');
 
   // ── Desenho ──────────────────────────────────────────────────────────────────
   const agora = new Date();

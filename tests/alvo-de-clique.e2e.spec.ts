@@ -1,10 +1,13 @@
 import { expect, test } from '@playwright/test';
+import { getApps, initializeApp } from 'firebase-admin/app';
+import { getFirestore } from 'firebase-admin/firestore';
 import { loginWithPassword } from './e2e/login';
+import { irPara } from './e2e/navegar';
 
 /**
  * GUARDA DO ALVO DE CLIQUE (WCAG 2.5.8, nível AA na 2.2).
  *
- * A norma pede **24×24 px CSS**. A medição encontrou 15 controles abaixo disso:
+ * A norma pede **24×24 px CSS**. A medição encontrou 15 controles abaixo disso (antes da virada):
  * ícones de 16×16 sem área ao redor na Caixa de Entrada, "Editar"/"Excluir" de
  * 20px de altura em Acessos, e o rótulo de um checkbox na Gestão.
  *
@@ -24,6 +27,19 @@ import { loginWithPassword } from './e2e/login';
 
 const loginEmail = process.env.E2E_LOGIN_EMAIL || 'admin@test.local';
 const loginPassword = process.env.E2E_LOGIN_PASSWORD || 'Test@123456';
+const usuarioEmail = process.env.E2E_TERRITORY_USER_EMAIL || 'usuario.pe@test.local';
+
+/**
+ * A TRIAGEM VAZIA NÃO TEM O QUE MEDIR (o seed não traz e-mail solto: a tela mostra um botão).
+ * Uma mensagem nasce aqui, no formato da `triagem.e2e`, e sai no fim do teste.
+ */
+const MENSAGEM_DA_TRIAGEM = 'e2e-alvo-triagem';
+function firestore() {
+  const nome = 'serv3-e2e-alvo';
+  const app = getApps().find(a => a.name === nome) || initializeApp({ projectId: process.env.GCLOUD_PROJECT || 'os-christus' }, nome);
+  return getFirestore(app);
+}
+const mensagemDaTriagem = () => firestore().collection('inboundDropped').doc(MENSAGEM_DA_TRIAGEM);
 
 /** WCAG 2.5.8 — Target Size (Minimum). */
 const MINIMO = 24;
@@ -52,10 +68,19 @@ type Alvo = { largura: number; altura: number; menor: number; texto: string };
 // cadastro ("Novo terceiro"); os dois são medidos, como as duas abas eram.
 // Configurações (F3.8): uma tela com abas; a Auditoria virou uma delas. "Configurações"
 // sozinha mede Acessos, a aba que abre primeiro para o Admin.
+// Desde a virada (F3.12) as telas são as do menu do topo; a Caixa, a Gestão de OS e a Hoje
+// saíram. "Usuario: …" entra com o login do solicitante, que tem as telas dele.
+test.afterAll(async () => {
+  await mensagemDaTriagem().delete();
+});
+
 for (const tela of [
-  'Hoje',
-  'Caixa de Entrada',
-  'Gestão de OS',
+  'Início',
+  'Gestão',
+  'Financeiro',
+  'Indicadores',
+  'Triagem',
+  'Catálogo',
   'Configurações',
   'Configurações › Território',
   'Configurações › Comunicação',
@@ -64,11 +89,37 @@ for (const tela of [
   'Terceiros',
   'Terceiros › Editar especialidades',
   'Terceiros › Novo terceiro',
+  'Usuario: Minhas solicitações',
+  'Usuario: Indicadores',
 ]) {
   test(`os controles de ${tela} têm ao menos ${MINIMO}px`, async ({ page }) => {
-    const [titulo, aba] = tela.split(' › ');
-    await loginWithPassword(page, loginEmail, loginPassword);
-    await page.getByTitle(titulo, { exact: true }).click();
+    const usuario = tela.startsWith('Usuario: ');
+    const [titulo, aba] = tela.replace('Usuario: ', '').split(' › ');
+    if (titulo === 'Triagem') {
+      const umaHoraAtras = new Date(Date.now() - 3_600_000);
+      await mensagemDaTriagem().set({
+        fromEmail: 'zeladoria.e2e@test.local',
+        ccEmail: null,
+        subject: 'E2E Alvo de clique na Triagem',
+        text: 'Corpo da mensagem do alvo de clique.',
+        encaminhamento: false,
+        messageId: `<${MENSAGEM_DA_TRIAGEM}@test.local>`,
+        threadId: `thread-${MENSAGEM_DA_TRIAGEM}`,
+        attachmentCount: 0,
+        attachments: [],
+        reason: 'sem-sede-e-sem-vinculo',
+        deletedTicketId: null,
+        citedTicketId: null,
+        status: 'pendente',
+        receivedAt: umaHoraAtras,
+        createdAt: umaHoraAtras,
+      });
+    }
+    await loginWithPassword(page, usuario ? usuarioEmail : loginEmail, loginPassword);
+    await irPara(page, titulo);
+    // ⚠️ A TELA MONTADA, E NÃO SÓ UM TEMPO FIXO: com o servidor frio a Gestão ficou mais de
+    // 1,5 s em "Carregando…", e duas leituras vazias iguais passavam por "estável" (F3.12e).
+    await expect(page.locator('main').first()).not.toContainText(/Carregando/, { timeout: 20000 });
     await page.waitForTimeout(1200);
     if (aba) {
       // `first()`: com a lista vazia, "Novo terceiro" aparece também no aviso de vazio.
@@ -113,7 +164,8 @@ for (const tela of [
       await page.waitForTimeout(300);
     }
 
-    expect(alvos.length, `${tela}: nenhum controle encontrado — o teste não mediu nada`).toBeGreaterThan(3);
+    // Ao menos 3: "Minhas solicitações" do Usuario tem exatamente três (Nova solicitação, Etapa, Ver).
+    expect(alvos.length, `${tela}: nenhum controle encontrado — o teste não mediu nada`).toBeGreaterThanOrEqual(3);
 
     const pequenos = alvos.filter(a => a.menor < MINIMO);
     expect(

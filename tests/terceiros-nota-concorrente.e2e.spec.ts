@@ -1,6 +1,7 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test } from '@playwright/test';
 import { getApps, initializeApp } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
+import { abrirNaGestao, campoDoCompositor } from './e2e/gestaoNova';
 import { loginWithPassword } from './e2e/login';
 
 /**
@@ -17,7 +18,8 @@ import { loginWithPassword } from './e2e/login';
  *
  * O PAINEL tinha o mesmo defeito pelo caminho inverso: ele compara a escolha com a OS
  * já refrescada, e por isso o refresh é o que o expõe. Mudar só a urgência e salvar
- * devolvia o terceiro tirado pela outra pessoa (cenário S6 do auditor).
+ * devolvia o terceiro tirado pela outra pessoa (cenário S6 do auditor). Esse caso mora
+ * no "Editar OS" da Gestão, em `gestao-editar-os`, desde a F3.12.
  */
 const loginEmail = process.env.E2E_LOGIN_EMAIL || 'admin@test.local';
 const loginPassword = process.env.E2E_LOGIN_PASSWORD || 'Test@123456';
@@ -38,7 +40,7 @@ function db() {
 
 const lerOs = async () => (await db().collection('tickets').doc(OS_ID).get()).data() || {};
 
-test.describe('nota e painel com a escolha de terceiros mudada por outra pessoa', () => {
+test.describe('nota com a escolha de terceiros mudada por outra pessoa', () => {
   test.use({ viewport: { width: 1680, height: 950 } });
 
   test.beforeEach(async ({ page }) => {
@@ -88,76 +90,20 @@ test.describe('nota e painel com a escolha de terceiros mudada por outra pessoa'
     for (const v of [COM_EMAIL, SEM_EMAIL]) await db().collection('vendors').doc(v.id).delete();
   });
 
-  /** Abre a OS com o diretório já lido e o painel aberto: a seleção tem os dois. */
-  async function abrirOs(page: Page) {
-    await loginWithPassword(page, loginEmail, loginPassword);
-    const diretorio = page.waitForResponse(r => new URL(r.url()).pathname === '/api/directory' && r.request().method() === 'GET');
-    await page.getByTitle('Caixa de Entrada', { exact: true }).click();
-    await diretorio;
-    await page.getByText(ASSUNTO).first().click();
-    await expect(page.getByText(OS_ID).first()).toBeVisible();
-    await page.getByRole('button', { name: 'Atualizar OS' }).click();
-    await expect(page.getByRole('button', { name: 'Gerenciar terceiros' })).toBeVisible();
-  }
-
   /** Outro gestor tira o terceiro sem e-mail, pelo servidor. */
   const outraPessoaTiraOSemEmail = () =>
     db().collection('tickets').doc(OS_ID).update({ vendorIds: [COM_EMAIL.id], updatedAt: new Date() });
 
-  /**
-   * O refresh traz a OS atualizada para a tela, mas não refaz a seleção. É o que o
-   * auditor esperava 33 s para acontecer; aqui ele vem pelo gatilho que o próprio app
-   * já tem (voltar o foco à janela), e o teste espera a leitura incremental chegar.
-   */
-  /**
-   * ⚠️ A leitura incremental precisa TRAZER a mudança da outra pessoa. Sem conferir o
-   * corpo, uma leitura vazia deixaria a tela com a OS antiga, o painel não veria
-   * diferença nenhuma e o teste passaria sem exercitar o defeito (auditor, 03/12).
-   */
-  async function refrescar(page: Page, vendorIdsEsperados: string[]) {
-    const leitura = page.waitForResponse(
-      r => new URL(r.url()).pathname === '/api/tickets' && new URL(r.url()).searchParams.has('since') && r.request().method() === 'GET'
-    );
-    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
-    const corpo = (await (await leitura).json()) as { tickets?: Array<{ id: string; vendorIds?: string[] }> };
-    const os = (corpo.tickets || []).find(t => t.id === OS_ID);
-    expect(os?.vendorIds, 'a leitura incremental trouxe a OS com a escolha da outra pessoa').toEqual(vendorIdsEsperados);
-    await page.waitForTimeout(300);
-  }
-
-  const urgencia = (page: Page) => page.locator('select:has(option:text("Selecione a urgência..."))');
-
-  test('o painel que muda só a urgência mantém o terceiro que a outra pessoa gravou', async ({ page }) => {
-    await abrirOs(page);
-    await outraPessoaTiraOSemEmail();
-    await refrescar(page, [COM_EMAIL.id]);
-
-    await urgencia(page).selectOption('Urgente');
-    await page.getByRole('button', { name: 'Salvar painel' }).first().click();
-
-    await expect.poll(async () => (await lerOs()).priority, { timeout: 15000 }).toBe('Urgente');
-    const depois = await lerOs();
-    expect(depois.vendorIds).toEqual([COM_EMAIL.id]);
-    expect(depois.assignedEmail).toBe(COM_EMAIL.email);
-  });
-
-  test('contraprova: tirar o terceiro no painel ainda grava', async ({ page }) => {
-    await abrirOs(page);
-    await page.getByRole('button', { name: 'Gerenciar terceiros' }).click();
-    await page.getByRole('dialog').getByRole('button', { name: `Remover ${SEM_EMAIL.name}` }).click();
-    await page.getByRole('dialog').getByRole('button', { name: 'Fechar', exact: true }).last().click();
-    await page.getByRole('button', { name: 'Salvar painel' }).first().click();
-
-    await expect.poll(async () => JSON.stringify((await lerOs()).vendorIds), { timeout: 15000 }).toBe(JSON.stringify([COM_EMAIL.id]));
-  });
-
+  // F3.12 (g1): a nota é a do compositor da Gestão (a Caixa sai na virada). A tela abriu a
+  // OS com os dois terceiros; a outra pessoa tira um logo depois.
   test('o documento mantém o que a outra pessoa gravou', async ({ page }) => {
-    await abrirOs(page);
+    await loginWithPassword(page, loginEmail, loginPassword);
+    const painel = await abrirNaGestao(page, OS_ID);
     await outraPessoaTiraOSemEmail();
 
     const nota = `nota sem mexer em terceiro ${Date.now()}`;
-    await page.getByPlaceholder('Adicione uma nota interna...').fill(nota);
-    await page.getByRole('button', { name: 'Salvar Nota' }).click();
+    await campoDoCompositor(page, OS_ID).fill(nota);
+    await painel.getByRole('button', { name: 'Registrar' }).click();
 
     await expect.poll(async () => JSON.stringify((await lerOs()).history || []), { timeout: 15000 }).toContain(nota);
     const depois = await lerOs();

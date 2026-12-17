@@ -187,8 +187,10 @@ test.describe('Triagem', () => {
   test('o número do menu vem da rota contar e é o tamanho da lista; o corpo do e-mail é texto', async ({ page }) => {
     // ⚠️ NA GESTÃO PRIMEIRO, antes de a Triagem existir na página: o número só pode ter
     // vindo do `contar=1` (auditor, F3.6 — conferido depois da Triagem, ele era o da lista).
-    await loginWithPassword(page, adminEmail, password);
+    // A espera vem ANTES do login (F3.12): ele cai no Início, que já tem o menu do topo e
+    // conta ali; a Gestão não reconta (o intervalo é de 5 min).
     const contagem = page.waitForResponse(r => r.url().includes('route=dropped-inbound') && r.url().includes('contar=1'));
+    await loginWithPassword(page, adminEmail, password);
     await irPara(page, 'Gestão');
     const json = await (await contagem).json();
     expect(json.ok).toBe(true);

@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { getApps, initializeApp } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
-import { loginWithPassword } from './e2e/login';
+import { loginWithPassword, desligarNovidades } from './e2e/login';
 import { irPara, menuDoTopo } from './e2e/navegar';
 import { textoDoPdf } from './pdfTexto';
 
@@ -170,6 +170,8 @@ test.describe('Indicadores (F3.10)', () => {
       const original = window.localStorage.getItem.bind(window.localStorage);
       window.localStorage.getItem = (key: string) => (key.startsWith(PREFIX) ? '1' : original(key));
     });
+    // A tela chega por link, sem o `loginWithPassword`: as Novidades (F3.12) ficam desligadas aqui.
+    await desligarNovidades(page);
     await page.goto('/?view=kpi');
     await page.getByLabel('E-mail institucional').fill(adminEmail);
     await page.getByLabel('Senha').fill(password);

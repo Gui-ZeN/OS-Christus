@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { loginWithPassword } from './e2e/login';
+import { irPara } from './e2e/navegar';
 
 /**
  * GUARDA DO FOCO DE TECLADO (WCAG 2.4.7 e 1.4.11).
@@ -62,11 +63,11 @@ const SONDA = `(() => {
 
 type Parada = { tag: string; via: string; razao: number; focusVisible: boolean; texto: string };
 
-// Configurações (F3.8) entra: as abas e a lista de Acessos são da moldura nova.
-for (const tela of ['Gestão de OS', 'Hoje', 'Caixa de Entrada', 'Configurações']) {
+// Desde a virada (F3.12) são as telas do menu do topo; a Caixa, a Gestão de OS e a Hoje saíram.
+for (const tela of ['Início', 'Gestão', 'Financeiro', 'Indicadores', 'Triagem', 'Terceiros', 'Catálogo', 'Configurações']) {
   test(`quem navega ${tela} por teclado enxerga onde está`, async ({ page }) => {
     await loginWithPassword(page, loginEmail, loginPassword);
-    await page.getByTitle(tela, { exact: true }).click();
+    await irPara(page, tela);
     await page.waitForTimeout(1200);
 
     // Sem isto a medição mente, e mente de um jeito convincente: `transition-colors`

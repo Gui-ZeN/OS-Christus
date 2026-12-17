@@ -19,7 +19,7 @@ import { ApiError } from '../../services/apiClient';
 import type { Ticket } from '../../types';
 import { mensagemDeErro } from '../../utils/errorMessage';
 import { repairMojibake } from '../../utils/text';
-import { opcoesComOAtual } from '../inbox/classificacao';
+import { opcoesComOAtual } from '../../utils/classificacao';
 import { chaveDaEspecialidade } from '../terceiros/especialidades';
 import { FormularioDoTerceiro, type RascunhoDoTerceiro } from '../terceiros/FormularioDoTerceiro';
 import { CamposDoLocal } from './CamposDoLocal';

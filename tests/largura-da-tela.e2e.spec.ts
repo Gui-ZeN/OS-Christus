@@ -26,12 +26,13 @@ import { botaoDaConta, descobrirTelas, irPara } from './e2e/navegar';
  * Por que agora: o comentário de `alvo-de-clique` registra que a tabela da Gestão
  * cabe com "folga zero" em 1280px. Folga zero é o estado anterior a estourar.
  *
- * As telas saem dos menus em tempo de execução (a lateral das telas antigas e, desde a
- * F3.1, a barra do topo das remodeladas), igual à varredura WCAG.
+ * As telas saem do menu do topo em tempo de execução (o único desde a virada, F3.12),
+ * igual à varredura WCAG.
  */
 
 const loginEmail = process.env.E2E_LOGIN_EMAIL || 'admin@test.local';
 const loginPassword = process.env.E2E_LOGIN_PASSWORD || 'Test@123456';
+const usuarioEmail = process.env.E2E_TERRITORY_USER_EMAIL || 'usuario.pe@test.local';
 
 /**
  * As larguras que a operação usa de verdade.
@@ -66,7 +67,7 @@ interface Estouro {
 /**
  * ⚠️ MEDIR DURANTE UMA ANIMAÇÃO DÁ NÚMERO FALSO.
  *
- * O painel lateral da Caixa de Entrada desliza. Parado, ele está inteiro fora da
+ * O painel lateral da Caixa (tela antiga, até a F3.12) desliza. Parado, ele está inteiro fora da
  * tela (e a regra da gaveta o ignora); no MEIO do deslize, ele atravessa a borda e
  * vira "conteúdo inalcançável". Resultado: a suíte reprovava em 2 de 3 rodadas, com
  * números diferentes a cada vez (+260px, +206px, +58px) — e o valor mudando é a
@@ -84,11 +85,21 @@ async function aguardarAnimacoes(page: Page) {
 }
 
 /**
+ * ⚠️ `networkidle` COM PRAZO CURTO (F3.12e). Sem prazo, ele espera para sempre (o padrão do
+ * Playwright é 0): o teste travou 229 s em Configurações › Comunicação a 768 px com NENHUM
+ * pedido de rede no ar depois do clique (trace da g1). O `networkidle` da página espera também
+ * o de cada iframe, e a prévia do e-mail é um `<iframe srcDoc sandbox="">`: de vez em quando o
+ * dele nunca chega. Não era um poll. A espera de verdade é a `aguardarTelaMontada`; esta é só
+ * um respiro, e passa adiante no prazo.
+ */
+const ESPERA_DA_REDE = 5000;
+
+/**
  * ⚠️ `networkidle` NÃO ESPERA A TELA NOVA — e por isso este teste ficou intermitente.
  *
  * `waitForLoadState('networkidle')` responde na hora se a página JÁ passou por esse
  * estado desde o carregamento — e passou, no login. Trocar de tela pela barra lateral
- * não é carregamento de página. Resultado: a Caixa de Entrada era medida ainda em
+ * não é carregamento de página. Resultado: a Caixa (tela antiga) era medida ainda em
  * "Carregando..." (o módulo dela é carregado sob demanda) e passava; só quando a suíte
  * anterior tinha deixado o módulo em cache a Caixa aparecia a tempo e o estouro real
  * de +6px no tablet surgia — 1 rodada em 3, sem mudança nenhuma no código.
@@ -164,7 +175,7 @@ async function medirUmaVez(page: Page) {
  * SÓ CONTA O QUE PERSISTE — duas medidas, mesmo culpado nas duas.
  *
  * Esperar `document.getAnimations()` ajudou, mas não bastou: sobrava 1 reprovação a
- * cada 3 rodadas, sempre no painel lateral da Caixa de Entrada e sempre com número
+ * cada 3 rodadas, sempre no painel lateral da Caixa (tela antiga) e sempre com número
  * diferente (+260px, +206px, +58px). Valor que muda a cada rodada é a assinatura de
  * estado transitório, e o estado dependia do que o teste ANTERIOR da suíte tinha
  * deixado aberto.
@@ -201,7 +212,7 @@ test('nada fica inalcançável fora da borda, em nenhuma largura', async ({ page
   await loginWithPassword(page, loginEmail, loginPassword);
 
   const telas = await descobrirTelas(page);
-  expect(telas.length, 'os menus precisam ter telas para medir').toBeGreaterThan(3);
+  expect(telas).toEqual(['Início', 'Gestão', 'Financeiro', 'Indicadores', 'Triagem', 'Terceiros', 'Catálogo', 'Configurações']);
 
   const estouros: Estouro[] = [];
   const medidas: Array<Record<string, string>> = [];
@@ -211,7 +222,7 @@ test('nada fica inalcançável fora da borda, em nenhuma largura', async ({ page
     for (const { nome, largura, altura } of LARGURAS) {
       await page.setViewportSize({ width: largura, height: altura });
       await irPara(page, tela);
-      await page.waitForLoadState('networkidle').catch(() => {});
+      await page.waitForLoadState('networkidle', { timeout: ESPERA_DA_REDE }).catch(() => {});
       await aguardarTelaMontada(page);
       await aguardarAnimacoes(page);
 
@@ -234,7 +245,7 @@ test('nada fica inalcançável fora da borda, em nenhuma largura', async ({ page
       await page.setViewportSize({ width: largura, height: altura });
       await irPara(page, 'Configurações');
       await secoes.getByRole('button', { name: aba, exact: true }).click();
-      await page.waitForLoadState('networkidle').catch(() => {});
+      await page.waitForLoadState('networkidle', { timeout: ESPERA_DA_REDE }).catch(() => {});
       await aguardarTelaMontada(page);
       await aguardarAnimacoes(page);
       const { sobra, culpado } = await medirEstouro(page);
@@ -275,35 +286,58 @@ test('nada fica inalcançável fora da borda, em nenhuma largura', async ({ page
   ).toEqual([]);
 });
 
-/**
- * O CABEÇALHO DA CAIXA DEPENDE DA OS ABERTA — então mede com cada uma delas.
- *
- * A varredura acima só vê a OS que abre por padrão, e qual é ela depende do que os
- * specs anteriores mexeram. Foi assim que o estouro de +6px no tablet aparecia e
- * sumia: com `#OS-99501 Fixture E2E - pagame…` na aba, o bloco da direita ("Painel da
- * OS" + quem está logado) era empurrado para fora da borda; com `#OS-0001 Lâmpada…`,
- * cabia. O conteúdo do cabeçalho é dado, não layout — então o teste percorre a lista.
- */
-test('o cabeçalho da Caixa cabe no tablet com qualquer OS aberta', async ({ page }) => {
+/** As telas do Usuario (o solicitante, muitas vezes no celular): as mesmas quatro larguras. */
+test('nada fica inalcançável fora da borda nas telas do Usuario', async ({ page }) => {
   test.setTimeout(120000);
+  await loginWithPassword(page, usuarioEmail, loginPassword);
+  const telas = await descobrirTelas(page);
+  expect(telas).toEqual(['Minhas solicitações', 'Indicadores']);
+
+  const estouros: Estouro[] = [];
+  for (const tela of telas) {
+    for (const { nome, largura, altura } of LARGURAS) {
+      await page.setViewportSize({ width: largura, height: altura });
+      await irPara(page, tela);
+      await aguardarTelaMontada(page);
+      await aguardarAnimacoes(page);
+      const { sobra, culpado } = await medirEstouro(page);
+      if (sobra > 0) estouros.push({ tela, largura: nome, sobra, culpado });
+    }
+  }
+  const novos = estouros.filter(e => !ehPendencia(e));
+  expect(novos, `conteúdo inalcançável fora da borda: ${novos.map(e => `${e.tela} em ${e.largura} (+${e.sobra}px, ${e.culpado})`).join(' | ')}`).toEqual([]);
+});
+
+/**
+ * O CABEÇALHO DA OS ABERTA DEPENDE DA OS — então mede com cada uma delas.
+ *
+ * A varredura acima só vê a tela sem OS escolhida. Foi assim que o estouro de +6px no
+ * tablet aparecia e sumia na Caixa: com `#OS-99501 Fixture E2E - pagame…` na aba, o bloco
+ * da direita ("Painel da OS" + quem está logado) era empurrado para fora da borda; com
+ * `#OS-0001 Lâmpada…`, cabia. O conteúdo do cabeçalho é dado, não layout — então o teste
+ * percorre a lista.
+ *
+ * F3.12 (g1): era a Caixa, que sai na virada; agora é o painel da Gestão, no mesmo tablet.
+ * (O teste de baixo mede o painel nas larguras do escritório, com as 6 primeiras OS.)
+ */
+test('o cabeçalho da OS aberta na Gestão cabe no tablet com qualquer OS', async ({ page }) => {
+  test.setTimeout(240000);
   await loginWithPassword(page, loginEmail, loginPassword);
   await page.setViewportSize({ width: 768, height: 1024 });
-  await page.getByTitle('Caixa de Entrada', { exact: true }).click();
+  await irPara(page, 'Gestão');
   await aguardarTelaMontada(page);
 
-  const itens = page.locator('#ticket-list-drawer button[class*="border-l-4"]');
-  const total = await itens.count();
-  expect(total, 'a lista da Caixa precisa ter OS para abrir').toBeGreaterThan(3);
+  const linhas = page.locator('table tbody tr[data-os]');
+  await expect.poll(() => linhas.count(), { timeout: 20000 }).toBeGreaterThan(3);
+  const ids = await linhas.evaluateAll(trs => trs.map(tr => tr.getAttribute('data-os') || ''));
 
   const estouros: string[] = [];
-  for (let i = 0; i < total; i++) {
-    const item = itens.nth(i);
-    const rotulo = ((await item.innerText()).match(/OS-\d+/) || ['?'])[0];
-    await item.click();
-    await expect(item).toHaveAttribute('aria-current', 'true');
+  for (const id of ids) {
+    await page.locator(`tr[data-os="${id}"] button`).first().click();
+    await expect(page.getByRole('region', { name: `OS ${id}` }).getByRole('heading', { name: id, level: 2 })).toBeVisible({ timeout: 20000 });
     await aguardarAnimacoes(page);
     const { sobra, culpado } = await medirEstouro(page);
-    if (sobra > 0) estouros.push(`${rotulo} (+${sobra}px, ${culpado})`);
+    if (sobra > 0) estouros.push(`${id} (+${sobra}px, ${culpado})`);
   }
 
   expect(estouros, `cabeçalho fora da borda no tablet com: ${estouros.join(' | ')}`).toEqual([]);
@@ -359,7 +393,7 @@ async function medirTextoNoPainel(page: Page, id: string) {
 test('a Gestão nova com o painel aberto cabe no notebook e no 1024', async ({ page }) => {
   test.setTimeout(180000);
   await loginWithPassword(page, loginEmail, loginPassword);
-  await page.getByTitle('Gestão', { exact: true }).click();
+  await irPara(page, 'Gestão');
   await expect(page.getByRole('heading', { name: 'Gestão', exact: true })).toBeVisible();
   const linhas = page.locator('table tbody tr[data-os]');
   await expect.poll(() => linhas.count()).toBeGreaterThan(0);
@@ -489,7 +523,7 @@ test('a porta pública cabe no celular', async ({ page }) => {
   // problema na parede. É a largura que mais importa dele.
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/');
-  await page.waitForLoadState('networkidle').catch(() => {});
+  await page.waitForLoadState('networkidle', { timeout: ESPERA_DA_REDE }).catch(() => {});
   await aguardarAnimacoes(page);
 
   const login = await medirEstouro(page);
@@ -497,7 +531,7 @@ test('a porta pública cabe no celular', async ({ page }) => {
 
   await page.getByRole('button', { name: /abrir chamado/i }).click();
   await expect(page.getByRole('heading', { name: 'Nova Ordem de Serviço' })).toBeVisible();
-  await page.waitForLoadState('networkidle').catch(() => {});
+  await page.waitForLoadState('networkidle', { timeout: ESPERA_DA_REDE }).catch(() => {});
   await aguardarAnimacoes(page);
 
   const formulario = await medirEstouro(page);

@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { loginWithPassword } from './e2e/login';
+import { irPara } from './e2e/navegar';
 
 /**
  * A TELA NÃO PODE AFIRMAR O QUE AINDA NÃO SABE.
@@ -19,6 +20,10 @@ import { loginWithPassword } from './e2e/login';
  *   · vazio       — sabemos, e não há nada
  *
  * Antes deste teste, "carregando" e "vazio" eram a MESMA tela.
+ *
+ * F3.12 (g1): os casos eram da Gestão antiga e da Caixa, que saem na virada; agora medem a
+ * Gestão. As frases mudaram com a tela ("As OS não carregaram." no lugar de "Nenhuma OS
+ * carregada"; as placas sem número no lugar do "— OS"), e o que cada caso cobra é o mesmo.
  */
 
 const loginEmail = process.env.E2E_LOGIN_EMAIL || 'admin@test.local';
@@ -43,7 +48,7 @@ test.describe('os três estados são distinguíveis', () => {
     });
 
     await loginWithPassword(page, loginEmail, loginPassword);
-    await page.getByTitle('Gestão de OS', { exact: true }).click();
+    await irPara(page, 'Gestão');
 
     /**
      * ⚠️ ESPERAR A VIEW MONTAR ANTES DE AFIRMAR — senão o teste é vácuo.
@@ -59,7 +64,7 @@ test.describe('os três estados são distinguíveis', () => {
      * A barra de filtros só existe depois que a view montou: é a âncora do passo 2.
      */
     const conteudo = page.locator('main');
-    await expect(conteudo).toContainText('Sede:', { timeout: 15000 });
+    await expect(page.getByRole('toolbar', { name: 'Filtrar a lista de OS' })).toBeVisible({ timeout: 15000 });
 
     await expect(
       conteudo,
@@ -68,7 +73,7 @@ test.describe('os três estados são distinguíveis', () => {
     await expect(
       conteudo,
       'enquanto carrega, a tela não pode afirmar que não há OS'
-    ).not.toContainText('Nenhuma OS carregada');
+    ).not.toContainText(/Nenhuma OS/i);
   });
 
   test('FALHOU precisa aparecer, e com caminho de saída', async ({ page }) => {
@@ -79,7 +84,7 @@ test.describe('os três estados são distinguíveis', () => {
     );
 
     await loginWithPassword(page, loginEmail, loginPassword);
-    await page.getByTitle('Gestão de OS', { exact: true }).click();
+    await irPara(page, 'Gestão');
 
     await expect(page.getByText(/não foi possível atualizar os tickets/i)).toBeVisible({
       timeout: 15000,
@@ -89,7 +94,7 @@ test.describe('os três estados são distinguíveis', () => {
     await expect(page.getByRole('button', { name: /tentar novamente/i })).toBeVisible();
   });
 
-  test('o vazio de falha diz "carregada", não "encontrada"', async ({ page }) => {
+  test('o vazio de falha diz que não carregou, não que não há OS', async ({ page }) => {
     /**
      * Uma palavra, e ela é a diferença entre verdade e mentira.
      *
@@ -103,11 +108,11 @@ test.describe('os três estados são distinguíveis', () => {
     );
 
     await loginWithPassword(page, loginEmail, loginPassword);
-    await page.getByTitle('Gestão de OS', { exact: true }).click();
+    await irPara(page, 'Gestão');
 
     const conteudo = page.locator('main');
-    await expect(conteudo).toContainText('Nenhuma OS carregada', { timeout: 15000 });
-    await expect(conteudo).not.toContainText(/nenhuma OS encontrada/i);
+    await expect(conteudo).toContainText('As OS não carregaram.', { timeout: 15000 });
+    await expect(conteudo).not.toContainText(/nenhuma OS/i);
     await expect(conteudo).not.toContainText(/não há OS/i);
   });
 });
@@ -125,7 +130,7 @@ test('“Tentar novamente” recupera de verdade', async ({ page }) => {
   });
 
   await loginWithPassword(page, loginEmail, loginPassword);
-  await page.getByTitle('Gestão de OS', { exact: true }).click();
+  await irPara(page, 'Gestão');
 
   const aviso = page.getByText(/não foi possível atualizar os tickets/i);
   await expect(aviso).toBeVisible({ timeout: 15000 });
@@ -134,7 +139,8 @@ test('“Tentar novamente” recupera de verdade', async ({ page }) => {
   await page.getByRole('button', { name: /tentar novamente/i }).click();
 
   await expect(aviso, 'com a API de volta, o aviso tem que sair').toBeHidden({ timeout: 15000 });
-  await expect(page.locator('main')).not.toContainText('Nenhuma OS carregada');
+  await expect(page.locator('main')).not.toContainText('As OS não carregaram');
+  await expect.poll(() => page.locator('table tbody tr[data-os]').count(), { timeout: 15000 }).toBeGreaterThan(0);
 });
 
 test('o contador não inventa um número que não conhece', async ({ page }) => {
@@ -154,18 +160,25 @@ test('o contador não inventa um número que não conhece', async ({ page }) => 
   );
 
   await loginWithPassword(page, loginEmail, loginPassword);
-  await page.getByTitle('Gestão de OS', { exact: true }).click();
+  await irPara(page, 'Gestão');
 
   await expect(page.getByText(/não foi possível atualizar os tickets/i)).toBeVisible({
     timeout: 15000,
   });
 
-  const conteudo = page.locator('main');
-  await expect(conteudo).toContainText('— OS');
-  await expect(conteudo, 'zero é uma afirmação, e o sistema não sabe').not.toContainText('0 OS');
+  // Na Gestão o número mora nas placas: com a lista sem carregar, elas ficam sem número
+  // (e desligadas), em vez de "0".
+  const placas = page.getByRole('toolbar', { name: 'Filtrar a lista de OS' }).getByRole('button');
+  const todas = placas.filter({ hasText: /^Todas/ });
+  await expect(todas).toBeDisabled();
+  await expect(todas).toHaveText(/^Todas$/);
+  const textos = await placas.allInnerTexts();
+  expect(textos.length, 'a barra de placas montou').toBeGreaterThan(3);
+  for (const texto of textos) expect(texto, 'zero é uma afirmação, e o sistema não sabe').not.toMatch(/\d/);
+  await expect(page.locator('main')).not.toContainText(/\b0 OS\b/);
 });
 
-test('a Caixa de Entrada não culpa a permissão de quem está esperando', async ({ page }) => {
+test('a Gestão não culpa a permissão de quem está esperando', async ({ page }) => {
   /**
    * O PIOR DOS VAZIOS, e o motivo de este teste existir.
    *
@@ -176,6 +189,9 @@ test('a Caixa de Entrada não culpa a permissão de quem está esperando', async
    * Uma gestora com acesso correto lia que o acesso dela estava errado, e ia pedir o
    * que já tinha. Explicação específica e errada é pior que nenhuma explicação: manda
    * a pessoa resolver um problema que não existe.
+   *
+   * F3.12 (g1): era a Caixa. Na Gestão a explicação do vazio é o território ("Nenhuma OS no
+   * seu território."): é ela que não pode aparecer enquanto a lista carrega.
    */
   await page.route(ROTA_TICKETS, async rota => {
     await new Promise(r => setTimeout(r, 6000));
@@ -183,12 +199,12 @@ test('a Caixa de Entrada não culpa a permissão de quem está esperando', async
   });
 
   await loginWithPassword(page, loginEmail, loginPassword);
-  await page.getByTitle('Caixa de Entrada', { exact: true }).click();
+  await irPara(page, 'Gestão');
 
   const conteudo = page.locator('main');
   await expect(conteudo).toContainText(/carregando as OS/i, { timeout: 15000 });
   await expect(
     conteudo,
     'enquanto carrega, a tela não pode culpar a permissão de quem está esperando'
-  ).not.toContainText(/permissões atuais/i);
+  ).not.toContainText(/permiss|território/i);
 });

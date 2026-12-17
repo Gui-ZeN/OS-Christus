@@ -27,9 +27,6 @@ const PERMITIDAS = [
   /^border-white(\/\d{1,3})?$/,
   // Cortina de modal: preto translúcido é escuro em qualquer tema, de propósito.
   /^bg-black(\/\d{1,3})?$/,
-  // Tom semântico do TodayView, aplicado como TINTA sobre a superfície do tema
-  // (`/10`) e não como pastel fixo — funciona nos quatro temas. Ver GROUP_TONE.
-  /^bg-(red|slate)-500\/10$/,
   // Azul do Google no botão "Entrar com Google". É marca de TERCEIRO: tematizá-la
   // seria descaracterizar o logo de outra empresa, não harmonizar o nosso.
   /^text-\[#4285F4\]$/i,
@@ -97,7 +94,7 @@ describe('paleta: só token do tema', () => {
   it('e não pega o que é permitido, nem o que está em comentário', () => {
     const fonte = semComentarios(`
       /* documentação citando bg-red-50/60 e bg-stone-100 */
-      const y = "bg-black/50 text-white/70 bg-red-500/10";
+      const y = "bg-black/50 text-white/70";
     `);
     const achadas = (fonte.match(RX_COR_CRUA) || []).filter(c => !PERMITIDAS.some(r => r.test(c)));
     expect(achadas).toEqual([]);

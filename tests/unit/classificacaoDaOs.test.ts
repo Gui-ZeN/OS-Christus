@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { opcoesComOAtual, resolverClassificacao } from '../../src/views/inbox/classificacao';
+import { opcoesComOAtual, resolverClassificacao } from '../../src/utils/classificacao';
 
 /**
  * A CLASSIFICAÇÃO NÃO PODE SUMIR PORQUE O CATÁLOGO MUDOU.

@@ -36,15 +36,15 @@ import { textoPassaDoTeto, useEscrever } from './useEscrever';
 const SEM_MUDANCA_NAS_COPIAS: PlanoDasCopias = { gravar: null, erro: null };
 
 /**
- * ESCREVER NA OS — nota interna ou resposta ao solicitante — o MESMO caminho para a
- * conversa da Gestão antiga (`ConversaModal`) e para o painel da Gestão nova.
+ * ESCREVER NA OS — nota interna ou resposta ao solicitante — pelo compositor do painel
+ * da Gestão.
  *
- * ⚠️ UM CAMINHO SÓ. O envio nasceu dentro do `ConversaModal`, que proíbe um segundo
- * jeito de mandar e-mail; quando a Gestão nova precisou do compositor, ele saiu para cá
- * em vez de ser copiado. A ordem é a do modal: anexos sobem, as cópias mexidas gravam
- * (só na resposta ao solicitante, F3.3), a ação `escrever` grava (e, na resposta ao
- * solicitante, enfileira o e-mail na mesma gravação), e só então `entregarOEmail` pede a
- * entrega daquele item — o mesmo caminho da Caixa.
+ * ⚠️ UM CAMINHO SÓ. O envio nasceu dentro do `ConversaModal` (Gestão antiga, apagado na
+ * F3.12), que proíbe um segundo jeito de mandar e-mail; quando a Gestão nova precisou do
+ * compositor, ele saiu para cá em vez de ser copiado. A ordem é a do modal: anexos sobem,
+ * as cópias mexidas gravam (só na resposta ao solicitante, F3.3), a ação `escrever` grava
+ * (e, na resposta ao solicitante, enfileira o e-mail na mesma gravação), e só então
+ * `entregarOEmail` pede a entrega daquele item.
  *
  * `guarda`: onde os rascunhos ficam. Sem ela, cada chamada tem a sua (o modal, que
  * mostra uma OS só). A Gestão nova passa a dela para o rascunho sobreviver ao painel

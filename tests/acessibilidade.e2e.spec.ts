@@ -10,9 +10,9 @@ import { botaoDaConta, descobrirTelas, irPara } from './e2e/navegar';
  * que alguém reparou no problema. O mesmo limite da lista de autorização escrita à
  * mão: a tela nova de amanhã não está nela, e ninguém percebe que não está.
  *
- * Aqui as telas são DESCOBERTAS na barra lateral em tempo de execução. Tela nova
+ * Aqui as telas são DESCOBERTAS no menu do topo em tempo de execução. Tela nova
  * entra na varredura no dia em que aparece no menu — e, de brinde, a varredura se
- * ajusta ao papel de quem entrou, porque a barra já é montada por permissão.
+ * ajusta ao papel de quem entrou, porque o menu já é montado por permissão.
  *
  * ⚠️ O QUE ISTO NÃO É. Axe pega o que dá para checar por máquina — rótulo ausente,
  * contraste, ARIA inválida, ordem de cabeçalho. Ele não diz se o texto faz sentido,
@@ -22,12 +22,16 @@ import { botaoDaConta, descobrirTelas, irPara } from './e2e/navegar';
 
 const loginEmail = process.env.E2E_LOGIN_EMAIL || 'admin@test.local';
 const loginPassword = process.env.E2E_LOGIN_PASSWORD || 'Test@123456';
+const usuarioEmail = process.env.E2E_TERRITORY_USER_EMAIL || 'usuario.pe@test.local';
 
 /**
  * WCAG 2.1 nível AA — o mesmo alvo que `alvo-de-clique` já adota. `best-practice`
  * fica FORA: é conselho de usabilidade, não norma, e misturar os dois faz a suíte
  * cobrar do time coisas que ninguém acordou em cumprir.
  */
+/** `networkidle` com prazo: sem ele a espera é infinita (ver `largura-da-tela`, a prévia do e-mail em iframe). */
+const ESPERA_DA_REDE = 5000;
+
 const NORMAS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'];
 
 /** Só o que quebra o uso. `minor` vira ruído e ensina a ignorar o vermelho. */
@@ -118,20 +122,9 @@ async function varrer(page: Page, tela: string): Promise<Achado[]> {
  * Cada linha carrega a medida atual de proposito: se piorar, o numero no diff
  * denuncia; se melhorar ate a norma, a linha sai daqui.
  */
-const PENDENCIAS = [
-  {
-    regra: 'color-contrast',
-    regiao: 'barra lateral',
-    medida: '2,37:1 a 2,94:1 (norma 4,5:1)',
-    motivo:
-      'rotulo do item ATIVO da barra lateral: `text-roman-primary` (o dourado da marca) ' +
-      'sobre a superficie a 7%. Ironia da coisa: o nome da tela em que a pessoa esta é o ' +
-      'texto menos legivel da barra. O conserto natural é o rotulo virar branco e o ' +
-      'dourado ficar so no icone e na barrinha lateral -- que sao elementos graficos e ' +
-      'respondem a 3:1, nao a 4,5:1. Mexe na identidade visual da navegacao, entao é ' +
-      'decisao sua, nao minha.',
-  },
-];
+// A única pendência aceita (o rótulo ativo da barra lateral, 2,37:1 a 2,94:1) saiu com a
+// lateral na virada (F3.12). A lista continua: a próxima dívida aceita entra aqui, com a medida.
+const PENDENCIAS: Array<{ regra: string; regiao: string; medida: string; motivo: string }> = [];
 
 function ehPendenciaConhecida(achado: Achado) {
   return PENDENCIAS.some(p => achado.regra === p.regra && achado.regiao === p.regiao);
@@ -155,18 +148,17 @@ test('varredura WCAG em todas as telas do Admin', async ({ page }) => {
   test.setTimeout(180000);
   await loginWithPassword(page, loginEmail, loginPassword);
 
-  // As telas vêm dos próprios menus: nada de lista digitada que envelhece. Desde a F3.1
-  // são dois — a lateral das telas antigas e a barra do topo das remodeladas (com as
-  // "Telas antigas" do menu da conta) — e o percurso anda pelo que a tela atual oferece.
+  // As telas vêm do próprio menu do topo, o único desde a virada (F3.12). A lista abaixo
+  // não as escolhe: confere que o Admin alcança as telas novas, e só elas.
   const telas = await descobrirTelas(page);
-  expect(telas.length, 'os menus precisam ter telas para varrer').toBeGreaterThan(3);
+  expect(telas).toEqual(['Início', 'Gestão', 'Financeiro', 'Indicadores', 'Triagem', 'Terceiros', 'Catálogo', 'Configurações']);
   console.log(`\ntelas descobertas: ${telas.join(', ')}`);
 
   const achados: Achado[] = [];
   for (const tela of telas) {
     await irPara(page, tela);
     // Sem espera, o axe mede a tela ainda montando e acusa problema que não existe.
-    await page.waitForLoadState('networkidle').catch(() => {});
+    await page.waitForLoadState('networkidle', { timeout: ESPERA_DA_REDE }).catch(() => {});
     achados.push(...(await varrer(page, tela)));
   }
 
@@ -177,13 +169,13 @@ test('varredura WCAG em todas as telas do Admin', async ({ page }) => {
   expect(abas.length, 'o Admin precisa ter abas além da primeira em Configurações').toBeGreaterThan(3);
   for (const aba of abas) {
     await secoes.getByRole('button', { name: aba, exact: true }).click();
-    await page.waitForLoadState('networkidle').catch(() => {});
+    await page.waitForLoadState('networkidle', { timeout: ESPERA_DA_REDE }).catch(() => {});
     achados.push(...(await varrer(page, `Configurações › ${aba}`)));
   }
 
   // O menu da conta da barra do topo só existe aberto: varre também assim.
   await irPara(page, 'Gestão');
-  await page.waitForLoadState('networkidle').catch(() => {});
+  await page.waitForLoadState('networkidle', { timeout: ESPERA_DA_REDE }).catch(() => {});
   await botaoDaConta(page).click();
   achados.push(...(await varrer(page, 'Gestão › menu da conta')));
   await page.keyboard.press('Escape');
@@ -197,6 +189,24 @@ test('varredura WCAG em todas as telas do Admin', async ({ page }) => {
   ).toEqual([]);
 });
 
+test('varredura WCAG nas telas do Usuario', async ({ page }) => {
+  test.setTimeout(120000);
+  await loginWithPassword(page, usuarioEmail, loginPassword);
+  const telas = await descobrirTelas(page);
+  expect(telas).toEqual(['Minhas solicitações', 'Indicadores']);
+
+  const achados: Achado[] = [];
+  for (const tela of telas) {
+    await irPara(page, tela);
+    await page.waitForLoadState('networkidle', { timeout: ESPERA_DA_REDE }).catch(() => {});
+    achados.push(...(await varrer(page, `Usuario › ${tela}`)));
+  }
+  relatar(achados);
+
+  const novas = achados.filter(a => !ehPendenciaConhecida(a));
+  expect(novas, `violação fora da lista de pendências: ${novas.map(a => `${a.tela}/${a.regra} ${a.medida}`).join(' | ')}`).toEqual([]);
+});
+
 test('varredura WCAG na porta pública: login e formulário', async ({ page }) => {
   test.setTimeout(120000);
   const achados: Achado[] = [];
@@ -204,7 +214,7 @@ test('varredura WCAG na porta pública: login e formulário', async ({ page }) =
   // Estas duas telas pesam mais que as internas: quem as usa não tem conta, não teve
   // treinamento e não tem a quem pedir ajuda quando algo não funciona.
   await page.goto('/');
-  await page.waitForLoadState('networkidle').catch(() => {});
+  await page.waitForLoadState('networkidle', { timeout: ESPERA_DA_REDE }).catch(() => {});
   achados.push(...(await varrer(page, 'login')));
 
   // O formulário não tem URL própria: abre por botão na mesma página do login.

@@ -65,11 +65,56 @@ export interface CatalogVendorPreference {
 }
 
 /**
+ * O CATÁLOGO FICA GUARDADO 5 MIN NA SESSÃO (16/12/2026).
+ *
+ * ⚠️ Cada leitura do `/api/catalog` custa ~161 leituras do Firestore (uma por documento
+ * de região, sede, macroserviço, serviço, material e preferência), e quase toda tela
+ * pede a sua ao abrir. No plano Spark (50 mil/dia) isso pesava sozinho.
+ *
+ * - Só a variante "só ativos" é guardada; "com inativos" (telas de edição) busca sempre.
+ * - Guarda a PROMESSA: duas telas pedindo juntas fazem uma requisição só.
+ * - Falha não fica guardada: a próxima chamada tenta de novo.
+ * - Gravar ou excluir nesta aba (`saveCatalogEntry`/`deleteCatalogEntry`) apaga o guardado.
+ * - A chave leva o e-mail de quem pede, e o `AppContext` limpa tudo ao trocar de login ou
+ *   sair: o catálogo muda com o escopo do Gestor e com ter login (materiais, preferências).
+ * - O preço: mudança feita por OUTRA pessoa demora até 5 min para aparecer aqui. Quem
+ *   confere classificação contra o catálogo (`ModalTrocarEtapa`) aceita isso porque o
+ *   servidor confere de novo ao gravar e recusa se divergir.
+ */
+export const VALIDADE_DO_CATALOGO_MS = 5 * 60_000;
+
+type Catalogo = Awaited<ReturnType<typeof buscarCatalogo>>;
+const guardados = new Map<string, { promessa: Promise<Catalogo>; desde: number }>();
+
+/** Esquece o catálogo guardado (troca de login, saída, gravação nesta aba). */
+export function limparCacheDoCatalogo() {
+  guardados.clear();
+}
+
+/**
  * @param incluirInativos só a tela de Configurações pede — é ela que precisa ver o
  *   que está desativado para poder reativar. Em todo o resto do sistema o catálogo
  *   devolve apenas o ativo, que é o que faz desativar valer como limpeza.
  */
-export async function fetchCatalog({ incluirInativos = false } = {}) {
+export function fetchCatalog({ incluirInativos = false } = {}): Promise<Catalogo> {
+  // ⚠️ "Com inativos" NUNCA vem do guardado: só as telas de edição pedem (Catálogo,
+  // Território, Acessos), e o Admin tem de ver o que outro Admin acabou de gravar.
+  if (incluirInativos) return buscarCatalogo(true);
+  const chave = getActorHeaders()['X-Actor-Email'] || '';
+  const agora = Date.now();
+  const guardado = guardados.get(chave);
+  if (guardado && agora - guardado.desde < VALIDADE_DO_CATALOGO_MS) return guardado.promessa;
+
+  const promessa = buscarCatalogo(incluirInativos);
+  guardados.set(chave, { promessa, desde: agora });
+  promessa.catch(() => {
+    // Só apaga se ainda for esta: uma limpeza no meio pode já ter posto outra no lugar.
+    if (guardados.get(chave)?.promessa === promessa) guardados.delete(chave);
+  });
+  return promessa;
+}
+
+async function buscarCatalogo(incluirInativos: boolean) {
   // Envia headers de auth quando o usuário está logado (assim recebe materiais e
   // preferências de fornecedor). No formulário público segue anônimo.
   const authHeaders = await getAuthenticatedActorHeaders().catch(() => ({}));
@@ -96,11 +141,13 @@ export async function saveCatalogEntry(
   record: Record<string, unknown>
 ) {
   const headers = await getAuthenticatedActorHeaders();
+  // Esquece o catálogo guardado quando a resposta chega — com qualquer status, e também
+  // o que outra tela tenha pedido durante a gravação (leu o de antes).
   const response = await fetch('/api/catalog', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...headers, ...getActorHeaders() },
     body: JSON.stringify({ entity, record }),
-  });
+  }).finally(limparCacheDoCatalogo);
   const json = await expectApiJson<any>(response, 'Falha ao salvar item do catálogo.');
   if (!json.ok) {
     // Mesmo corte do excluir: salvar também recusa por conflito (código repetido,
@@ -156,7 +203,7 @@ export async function deleteCatalogEntry(
     method: 'DELETE',
     headers: { 'Content-Type': 'application/json', ...headers, ...getActorHeaders() },
     body: JSON.stringify({ entity, id }),
-  });
+  }).finally(limparCacheDoCatalogo); // mesmo motivo do salvar
   const json = await readApiJson<any>(response);
   if (!response.ok || !json?.ok) {
     throw erroDoCatalogo(response.status, json, 'Falha ao excluir item do catálogo.');

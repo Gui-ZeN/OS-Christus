@@ -17,23 +17,25 @@ describe('autorDoRegistro — quem aparece no balão do sistema', () => {
   });
 });
 
-/* O balão de verdade: o nome sai NA TELA, ao lado do texto (renderização no servidor). */
+/* O registro de verdade: o nome sai NA TELA, ao lado do texto (renderização no servidor). */
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { TicketHistory } from '../../src/views/inbox/TicketHistory';
+import { LinhaDoTempo } from '../../src/views/gestao/LinhaDoTempo';
 
-describe('o balão do sistema no chat da OS', () => {
+describe('o registro do sistema na linha do tempo da OS', () => {
+  // A linha é "Sistema · {data} · {autor}". O React separa textos vizinhos com `<!-- -->`;
+  // tirá-los deixa a asserção ler o que a pessoa lê.
   const montar = (sender?: string) =>
     renderToStaticMarkup(
-      createElement(TicketHistory, {
+      createElement(LinhaDoTempo, {
         ticketId: 't1',
         history: [{ id: 'h1', type: 'system', sender, time: new Date('2026-11-30T12:00:00Z'), text: 'Transição manual via Gestão: A -> Encerrada. Motivo: feito.' }],
-        canManageStatus: false,
-        isSending: false,
-        onUpdateItemTime: () => {},
-        onOpenAttachment: () => {},
+        temAnteriores: false,
+        carregandoAnteriores: false,
+        onAbrirAnexo: () => {},
       }),
-    );
+    ).replace(/<!-- -->/g, '');
+  const separadores = (html: string) => html.split('·').length - 1;
 
   it('mostra quem encerrou', () => {
     const html = montar('Maria Teste');
@@ -41,8 +43,11 @@ describe('o balão do sistema no chat da OS', () => {
     expect(html).toContain('· Maria Teste');
   });
 
-  it('sem pessoa, não inventa nome', () => {
-    expect(montar('Sistema')).not.toContain('·');
-    expect(montar(undefined)).not.toContain('·');
+  it('sem pessoa, não inventa nome: só o "Sistema · data", sem um segundo separador', () => {
+    for (const sender of ['Sistema', undefined]) {
+      const html = montar(sender);
+      expect(separadores(html), String(sender)).toBe(1);
+      expect(html).not.toContain('· Sistema');
+    }
   });
 });

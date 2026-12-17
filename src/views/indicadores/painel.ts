@@ -7,6 +7,7 @@ import { TICKET_STATUS } from '../../constants/ticketStatus';
 import { isTicketOpen } from '../../constants/ticketLifecycle';
 import { bloqueioParaAvancar } from '../../utils/statusChangeGuard';
 import { lerMarcos } from '../../utils/marcos';
+import { recurrentPlaces, type RecurrentPlace } from '../../utils/placeTags';
 import { repairMojibake } from '../../utils/text';
 import { getTicketGroupLabel, getTicketRegionLabel, getTicketSiteLabel } from '../../utils/ticketTerritory';
 import { granularidadeSugerida, serieDeFluxo, type Granularidade, type PontoDeFluxo } from '../../utils/fluxoDemandas';
@@ -118,6 +119,12 @@ export interface Painel {
     porSede: ComIds<VolumeAgrupado>[];
     porCategoria: ComIds<VolumeAgrupado>[];
     regua: ReguaDosMarcos;
+    /**
+     * LOCAIS COM REPETIÇÃO (F3.12, a "Reincidência" da Gestão antiga): lugares com mais de
+     * uma OS entre as ABERTAS NO PERÍODO, pela mesma regra de lá (`recurrentPlaces`). `agua`
+     * é o "só goteira": a conta refeita só com as OS de goteira, e não um filtro da outra.
+     */
+    reincidencia: { todos: RecurrentPlace[]; agua: RecurrentPlace[] };
   };
   fluxo: {
     pontos: PontoDoFluxo[];
@@ -349,6 +356,7 @@ export function calcularPainel(entrada: EntradaDoPainel): Painel {
     porSede: comIds(volumeAgrupado(periodoF, sedeDe), agruparIds(periodoF, sedeDe)),
     porCategoria: comIds(volumeAgrupado(periodoF, categoriaDe), agruparIds(periodoF, categoriaDe)),
     regua: reguaDosMarcos(saidas, lerMarcos),
+    reincidencia: { todos: recurrentPlaces(periodoF), agua: recurrentPlaces(periodoF.filter(t => t.waterIssue)) },
   };
 
   // ── Fluxo ────────────────────────────────────────────────────────────────────

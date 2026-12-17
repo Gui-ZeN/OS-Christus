@@ -1,3 +1,4 @@
+import { useNovidadesDaTela } from '../../novidades/estado';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
   AlertaCirculoIcon,
@@ -15,6 +16,7 @@ import { pedirRecorteNaUrl } from '../../navegacao/url';
 import { getAuthenticatedActorHeaders } from '../../services/actorHeaders';
 import { fetchCatalog, type CatalogMacroService, type CatalogRegion, type CatalogSite } from '../../services/catalogApi';
 import { UserFacingError, mensagemDeErro } from '../../utils/errorMessage';
+import { PLACE_LABEL } from '../../utils/placeTags';
 import type { KpiReportData } from '../kpi/reportTypes';
 import { Figura, type Tabela } from './Figura';
 import { FiltroDoPainel } from './FiltroDoPainel';
@@ -136,6 +138,8 @@ export function IndicadoresView() {
       return novo;
     });
   const [dica, setDica] = useState<Dica | null>(null);
+  // "Só goteira" dos Locais com repetição (F3.12): só da tela, não entra na memória dos filtros.
+  const [soGoteira, setSoGoteira] = useState(false);
 
   // ── Clicar abre na Gestão ───────────────────────────────────────────────────
   const abrir = (ids: string[], oQue: string, doPeriodoDaTela: boolean, abrirOs: string | null = null) => {
@@ -195,6 +199,8 @@ export function IndicadoresView() {
       setGerando(false);
     }
   };
+
+  useNovidadesDaTela('indicadores', canAccess && !carregando && !falhou);
 
   if (!canAccess) {
     return (
@@ -275,6 +281,24 @@ export function IndicadoresView() {
         <Secao id="categoria" titulo="Por categoria" sub="Abertas no período, por categoria de serviço.">
           {figCategoria}
         </Secao>
+        {/* ⚠️ SÓ ADMIN E GESTOR (decisão do dono, 16/12). A OS que o Usuario recebe é projetada
+            (`api/_lib/projecaoDaOs.js`) e não leva `ambientes`: para ele só contaria o lugar lido
+            no assunto, e a OS triada ficaria de fora em silêncio. Liberar é a F4, com o
+            `seguranca` (pôr `ambientes` na lista da projeção). */}
+        {abreNaGestao && (
+          <Secao
+            id="repeticao"
+            titulo="Locais com repetição"
+            sub={
+              <>
+                <b>Abertas no período</b>, mais de uma no mesmo lugar da mesma sede. O lugar é o escolhido na triagem ou, na OS antiga, o lido no assunto.
+                Clique no número para abrir essas OS na Gestão.
+              </>
+            }
+          >
+            {repeticao()}
+          </Secao>
+        )}
         {regua()}
       </>
     );
@@ -783,6 +807,62 @@ export function IndicadoresView() {
     ),
   });
 
+  // ── Locais com repetição (F3.12) ────────────────────────────────────────────
+  /*
+   * A "Reincidência" da Gestão antiga, que saiu com ela: o mesmo lugar voltando (em 17/07 o
+   * PQL1 abriu cinco OS de goteira num dia: era um telhado, não cinco problemas). A regra é
+   * a de lá (`recurrentPlaces`), sobre as abertas no período com os filtros desta tela.
+   */
+  const repeticao = () => {
+    const lugares = soGoteira ? doPeriodo.reincidencia.agua : doPeriodo.reincidencia.todos;
+    return (
+      <>
+        <div className="mb-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-[14px]">
+          <span aria-live="polite" className="text-sv-tinta-2">
+            <b className="font-semibold text-sv-tinta tabular-nums">{plural(lugares.length, 'lugar', 'lugares')}</b> com mais de uma OS
+            {soGoteira ? ' de goteira' : ''}
+          </span>
+          <label className="inline-flex min-h-6 items-center gap-2">
+            <input type="checkbox" className="h-4 w-4" checked={soGoteira} onChange={event => setSoGoteira(event.target.checked)} />
+            Só goteira
+          </label>
+        </div>
+        {lugares.length === 0 ? (
+          <p className="py-3 text-[14px] text-sv-tinta-2">
+            {soGoteira ? 'Nenhum lugar com mais de uma OS de goteira neste período.' : 'Nenhum lugar com mais de uma OS neste período.'}
+          </p>
+        ) : (
+          <ul aria-label="Locais com repetição" className="grid grid-cols-1 gap-x-[22px] border-t border-sv-regua min-[761px]:grid-cols-2 min-[1201px]:grid-cols-3">
+            {lugares.map(g => {
+              const local = PLACE_LABEL[g.tag] || g.tag;
+              const quantas = plural(g.ticketIds.length, 'OS', 'OS');
+              return (
+                <li
+                  key={`${g.sede}::${g.tag}`}
+                  data-lugar={`${g.sede} · ${local}`}
+                  className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-3 border-b border-sv-regua py-1.5 text-[14px]"
+                >
+                  <span className="min-w-0 [overflow-wrap:anywhere]">
+                    <b className="font-placa text-[14px] font-bold tracking-[0.02em]">{g.sede}</b> · {local}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => abrir(g.ticketIds, `Repetição em ${g.sede} · ${local}${soGoteira ? ', só goteira' : ''}`, true)}
+                    aria-label={`Abrir as ${quantas} de ${g.sede} · ${local} na Gestão`}
+                    title="Abrir essas OS na Gestão"
+                    className="min-h-6 min-w-6 whitespace-nowrap rounded-[2px] border-0 bg-transparent p-0 font-semibold tabular-nums underline decoration-sv-tinta-3 decoration-dotted decoration-2 underline-offset-4 hover:text-sv-azul hover:decoration-sv-azul"
+                  >
+                    {quantas}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </>
+    );
+  };
+
   // ── A régua da coordenação ──────────────────────────────────────────────────
   const regua = () => {
     const R = doPeriodo.regua;
@@ -1017,7 +1097,7 @@ function Registro({
           onClick={abrir}
           aria-label={rotuloDoAbrir || `Abrir as ${valor} OS de “${rot}” na Gestão`}
           title="Abrir essas OS na Gestão"
-          className={`${classeDoValor} min-h-6 rounded-[2px] border-0 bg-transparent p-0 underline decoration-sv-tinta-3 decoration-dotted decoration-2 underline-offset-4 hover:text-sv-azul hover:decoration-sv-azul`}
+          className={`${classeDoValor} min-h-6 min-w-6 rounded-[2px] border-0 bg-transparent p-0 underline decoration-sv-tinta-3 decoration-dotted decoration-2 underline-offset-4 hover:text-sv-azul hover:decoration-sv-azul`}
         >
           {numero}
         </button>
@@ -1041,8 +1121,10 @@ function Ficha({ children }: { children: ReactNode }) {
 function FichaQueAbre({ children, alerta, abrir, rotuloDoAbrir }: { children: ReactNode; alerta?: boolean; abrir?: () => void; rotuloDoAbrir?: string }) {
   const cor = alerta ? 'border-sv-vermelho font-semibold text-sv-vermelho' : 'border-sv-regua text-sv-tinta-2';
   if (!abrir) return <span className={`${ficha} ${cor}`}>{children}</span>;
+  // ⚠️ `min-h-6!`: sem o `!` o `min-h-[22px]` da ficha vencia, e o alvo media 22 px (a WCAG 2.5.8
+  // pede 24). Achado pelo `alvo-de-clique` quando os Indicadores entraram na lista (F3.12).
   return (
-    <button type="button" onClick={abrir} aria-label={rotuloDoAbrir} className={`${ficha} ${cor} min-h-6 bg-transparent underline decoration-dotted underline-offset-2 hover:bg-sv-chao`}>
+    <button type="button" onClick={abrir} aria-label={rotuloDoAbrir} className={`${ficha} ${cor} min-h-6! bg-transparent underline decoration-dotted underline-offset-2 hover:bg-sv-chao`}>
       {children}
     </button>
   );

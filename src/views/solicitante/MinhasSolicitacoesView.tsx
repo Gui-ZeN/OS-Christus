@@ -1,3 +1,4 @@
+import { useNovidadesDaTela } from '../../novidades/estado';
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import {
   AbrirForaIcon,
@@ -193,6 +194,8 @@ export function MinhasSolicitacoesView() {
   };
 
   const mudar = (mudou: Partial<FiltrosDoSolicitante>) => setFiltros(f => ({ ...f, ...mudou }));
+
+  useNovidadesDaTela('minhas', tela === 'lista' && !carregando && !falhou);
 
   if (tela === 'form') {
     return (

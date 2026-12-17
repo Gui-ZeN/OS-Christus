@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { getApps, initializeApp } from 'firebase-admin/app';
 import { FieldValue, getFirestore } from 'firebase-admin/firestore';
 import { loginWithPassword } from './e2e/login';
-import { botaoDaConta, irPara, menuDoTopo, telasAntigas } from './e2e/navegar';
+import { botaoDaConta, irPara, menuDoTopo } from './e2e/navegar';
 
 /**
  * CONFIGURAÇÕES NA MOLDURA (F3.8): abas por papel, Território pelo protótipo aprovado
@@ -194,10 +194,11 @@ test.describe('Configurações (F3.8)', () => {
 
   test('Auditoria: a rota antiga abre a aba, só do Admin, e os filtros são de múltipla escolha', async ({ page }) => {
     await loginWithPassword(page, adminEmail, password);
-    // Saiu das "Telas antigas" e da lateral.
+    // Não está no menu do topo nem no da conta (as "Telas antigas" saíram na virada, F3.12).
     await irPara(page, 'Configurações');
+    await expect(menuDoTopo(page).getByRole('button', { name: 'Auditoria' })).toHaveCount(0);
     await botaoDaConta(page).click();
-    await expect(telasAntigas(page).getByRole('button')).toHaveText(['Caixa de Entrada', 'Gestão de OS', 'Hoje']);
+    await expect(page.getByRole('group', { name: 'Conta' }).getByRole('button', { name: /Auditoria/ })).toHaveCount(0);
     await page.keyboard.press('Escape');
 
     await page.goto('/?view=audit-logs');
@@ -223,7 +224,7 @@ test.describe('Configurações (F3.8)', () => {
   test('o Gestor que chega pela rota da Auditoria não a vê', async ({ page }) => {
     await loginWithPassword(page, managerEmail, password);
     await page.goto('/?view=audit-logs');
-    await expect(page.locator('aside nav, nav[aria-label="Telas"]').first()).toBeVisible({ timeout: 20000 });
+    await expect(menuDoTopo(page)).toBeVisible({ timeout: 20000 });
     await expect(aba(page, 'Auditoria')).toHaveCount(0);
     await expect(page.getByRole('toolbar', { name: 'Filtrar a auditoria' })).toHaveCount(0);
   });

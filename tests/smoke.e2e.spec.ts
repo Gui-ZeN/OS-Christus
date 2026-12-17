@@ -8,11 +8,14 @@ const loginPassword = process.env.E2E_LOGIN_PASSWORD || 'Test@123456';
 test('login e navegação principal do Admin', async ({ page }) => {
   await loginWithPassword(page, loginEmail, loginPassword);
 
-  await page.getByTitle('Caixa de Entrada').click();
-  await expect(page.getByRole('heading', { name: 'Caixa de Entrada' })).toBeVisible();
+  // F3.12: a equipe entra no Início, e a Gestão é a tela de trabalho (a Caixa saiu na virada).
+  await expect(page.getByRole('heading', { name: 'Início', level: 1 })).toBeVisible({ timeout: 20000 });
+  await expect(menuDoTopo(page).getByRole('button', { name: 'Início' })).toHaveAttribute('aria-current', 'page');
+  await irPara(page, 'Gestão');
+  await expect(page.getByRole('heading', { name: 'Gestão', exact: true })).toBeVisible();
 
   // Configurações é remodelada (F3.8): abre na barra do topo, sem a lateral.
-  await page.getByTitle('Configurações').click();
+  await irPara(page, 'Configurações');
   await expect(page.getByRole('heading', { name: 'Configurações', exact: true, level: 1 })).toBeVisible();
   await expect(page.locator('aside')).toHaveCount(0);
 
@@ -27,19 +30,18 @@ test('login e navegação principal do Admin', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Indicadores', level: 1 })).toBeVisible();
 });
 
-test('notificações e responsividade básica em 390 px', async ({ page }) => {
+test('responsividade básica em 390 px, e o sino saiu com a lateral', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await loginWithPassword(page, loginEmail, loginPassword);
 
-  // exact: o popover tem também "Atualizar notificações" — sem isto o seletor casa
-  // dois elementos e o Playwright falha por strict mode.
-  const notificationButton = page.getByTitle('Notificações', { exact: true });
-  await notificationButton.click();
-  await expect(page.getByRole('heading', { name: 'Notificações' })).toBeVisible();
-  await notificationButton.click();
+  // O sino morava na lateral antiga e saiu com ela na virada (F3.12): a barra do topo não o
+  // tem, cortado por medição no ADR-037 (o `moldura` confere o mesmo na Gestão).
+  await expect(menuDoTopo(page)).toBeVisible();
+  await expect(page.getByTitle('Notificações', { exact: true })).toHaveCount(0);
 
-  await page.getByTitle('Caixa de Entrada').click();
-  await expect(page.getByRole('heading', { name: 'Caixa de Entrada' })).toBeVisible();
+  await irPara(page, 'Gestão');
+  await expect(page.getByRole('heading', { name: 'Gestão', exact: true })).toBeVisible();
+  await expect.poll(() => page.locator('table tbody tr[data-os]').count(), { timeout: 20000 }).toBeGreaterThan(0);
   const hasHorizontalOverflow = await page.evaluate(
     () => document.documentElement.scrollWidth > document.documentElement.clientWidth + 1
   );

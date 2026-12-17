@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { getApps, initializeApp } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
+import { desligarNovidades } from './e2e/login';
 
 /**
  * O COMPOSITOR DA GESTÃO NOVA EDITA AS CÓPIAS DA OS (F3.3, 12/2026).
@@ -73,6 +74,8 @@ async function entrarPeloLink(page: Page, url: string) {
     const original = storage.getItem.bind(storage);
     storage.getItem = (key: string) => (key.startsWith(PREFIX) ? '1' : original(key));
   });
+  // A tela chega por link, sem o `loginWithPassword`: as Novidades (F3.12) ficam desligadas aqui.
+  await desligarNovidades(page);
   await page.goto(url);
   await page.getByLabel('E-mail institucional').fill(adminEmail);
   await page.getByLabel('Senha').fill(password);

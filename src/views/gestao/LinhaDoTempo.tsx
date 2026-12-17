@@ -5,21 +5,19 @@ import type { useAttachmentPreview } from '../../context/AttachmentPreviewContex
 import type { HistoryItem } from '../../types';
 import { formatDateTimeSafe } from '../../utils/date';
 import { autorDoRegistro, cleanForwardedMessageText } from '../../utils/text';
-import { lerEntrada } from '../inbox/TicketHistory';
+import { lerEntrada } from '../../utils/lerEntrada';
 import { CorpoDaMensagem } from './CorpoDaMensagem';
 
 /**
  * A LINHA DO TEMPO DA OS NA GESTÃO NOVA (F2.1c, 12/2026), na Sinalização de Obra.
  *
  * Desenho: a `.conversa` de `.impeccable/prototipo/gestao.html` — autor · data, a
- * etiqueta "Nota interna" e os anexos em chips, sem balão nem avatar. A Caixa e a
- * conversa da Gestão antiga continuam no `TicketHistory`, com a cara delas.
+ * etiqueta "Nota interna" e os anexos em chips, sem balão nem avatar.
  *
- * ⚠️ SÓ A PELE É NOVA. O que a entrada é (nota interna, avaliação, anexos e a ordem
- * deles) vem do `lerEntrada` do `TicketHistory`, e o corte da conversa citada é o
- * `splitMessageQuote` que o `MessageBody` da Caixa também usa: uma regra de visibilidade
- * ou de anexo copiada aqui divergiria na primeira correção. Desde a F3.2 o corpo tem pele
- * própria (`CorpoDaMensagem`), sem as variáveis `roman-*` trocadas por cima.
+ * ⚠️ O que a entrada é (nota interna, avaliação, anexos e a ordem deles) vem de
+ * `utils/lerEntrada`, e o corte da conversa citada é o `splitMessageQuote`: uma regra de
+ * visibilidade ou de anexo copiada aqui divergiria na primeira correção. Desde a F3.2 o
+ * corpo tem pele própria (`CorpoDaMensagem`).
  */
 
 type AbrirAnexo = ReturnType<typeof useAttachmentPreview>['openAttachment'];
@@ -121,7 +119,7 @@ function LinhaDoTempoComponent({
   onCarregarAnteriores,
   onAbrirAnexo,
 }: LinhaDoTempoProps) {
-  // A mais antiga em cima, como na Caixa: a conversa termina junto do compositor.
+  // A mais antiga em cima: a conversa termina junto do compositor.
   const emOrdem = history.map((item, i) => ({ item, i })).sort((a, b) => a.item.time.getTime() - b.item.time.getTime());
   return (
     <div className="grid gap-3.5">

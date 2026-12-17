@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { adicionarDestinatario } from '../../src/components/ui/ListaDeDestinatarios';
 import { SUSPENSION_REASON } from '../../src/constants/agenda';
 import type { Ticket } from '../../src/types';
-import { atalhosDeQuando, problemaNaProximaAcao, problemaNaSuspensao } from '../../src/views/agenda/logicaDaAcao';
+import { atalhosDeQuando, problemaNaProximaAcao, problemaNaSuspensao } from '../../src/utils/logicaDaAcao';
 import { comoFechou } from '../../src/views/gestao/comoFechou';
 import {
   atalhoDaEtapa,

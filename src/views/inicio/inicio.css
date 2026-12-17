@@ -1,0 +1,33 @@
+/*
+ * AS GOTAS DO TEMPO NO INÍCIO (F3.12), do protótipo aprovado (`.impeccable/prototipo/inicio.html`).
+ * Só na faixa de 90% ou mais, DENTRO do bloco e atrás do texto. É desenho de previsão:
+ * o texto nunca diz "chovendo". Com movimento reduzido, as gotas ficam paradas.
+ */
+.inicio-gotas {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+}
+.inicio-gotas i {
+  position: absolute;
+  top: -14px;
+  left: var(--x);
+  width: 1.5px;
+  height: 11px;
+  border-radius: 1px;
+  background: var(--sv-azul);
+  opacity: 0.35;
+  animation: inicio-cair 1.15s linear var(--d) infinite;
+}
+@keyframes inicio-cair {
+  to {
+    transform: translateY(78px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .inicio-gotas i {
+    animation: none;
+    top: var(--y);
+  }
+}

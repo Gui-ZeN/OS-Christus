@@ -4,7 +4,7 @@ import {
   normalizeForMatching,
   parseEmailTokens,
   sugerirInteressados,
-} from '../../src/views/inbox/recipients';
+} from '../../src/utils/recipients';
 
 describe('parseEmailTokens', () => {
   it('aceita os separadores que as pessoas realmente usam ao colar', () => {

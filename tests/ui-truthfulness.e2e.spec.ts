@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { loginWithPassword } from './e2e/login';
+import { abrirNaGestao } from './e2e/gestaoNova';
 import { LIFECYCLE_TICKET_IDS, readTicketState, resetLifecycleFixtures } from './e2e/lifecycle-state';
 
 /**
@@ -10,6 +11,10 @@ import { LIFECYCLE_TICKET_IDS, readTicketState, resetLifecycleFixtures } from '.
  * Com o PATCH falhando, o usuário via "OS cancelada" e a OS continuava ativa.
  *
  * Este teste força o PATCH a falhar e exige que a tela conte a verdade.
+ *
+ * F3.12 (g1): o cancelamento é o da Gestão, "Trocar etapa › Cancelar OS…" (a Caixa sai na
+ * virada). A gravação é a mesma ação `trocar-etapa`; a verdade da tela, agora, é o modal
+ * ficar aberto com a recusa, e a etapa não mudar na lista.
  */
 
 const managerEmail = process.env.E2E_MANAGER_EMAIL || 'gestor.e2e@test.local';
@@ -22,6 +27,19 @@ test.describe('a interface não declara sucesso sem confirmação do servidor', 
     await resetLifecycleFixtures();
   });
 
+  /** Trocar etapa › Cancelar OS… › motivo › "Cancelar a OS". Devolve o modal. */
+  async function cancelarNaGestao(page: import('@playwright/test').Page, ticketId: string, motivo: string) {
+    const painel = await abrirNaGestao(page, ticketId);
+    await painel.getByRole('button', { name: 'Trocar etapa', exact: true }).click();
+    const dialogo = page.getByRole('dialog', { name: 'Trocar etapa' });
+    await dialogo.getByRole('button', { name: 'Cancelar OS…' }).click();
+    const campo = dialogo.getByLabel(/^Motivo do cancelamento/);
+    await expect(campo).toBeVisible();
+    await campo.fill(motivo);
+    await dialogo.getByRole('button', { name: 'Cancelar a OS', exact: true }).click();
+    return dialogo;
+  }
+
   test('gravação falhando: cancelamento mostra erro, não sucesso — e a OS continua ativa', async ({
     page,
   }) => {
@@ -30,9 +48,6 @@ test.describe('a interface não declara sucesso sem confirmação do servidor', 
     const ticketId = LIFECYCLE_TICKET_IDS.payment;
     const estadoInicial = await readTicketState(ticketId);
     expect(estadoInicial?.status).not.toBe('Cancelada');
-
-    await page.getByTitle('Caixa de Entrada').click();
-    await page.getByText(ticketId, { exact: false }).first().click();
 
     // Só a gravação é derrubada: o resto da tela continua funcionando, então o teste
     // isola exatamente o caminho de gravação. Desde a F2.0b (03/12/2026) o cancelamento
@@ -51,19 +66,14 @@ test.describe('a interface não declara sucesso sem confirmação do servidor', 
       await route.fallback();
     });
 
-    await page.getByRole('button', { name: 'Ações da OS' }).click();
-    await page.getByRole('button', { name: 'Cancelar OS' }).click();
+    const dialogo = await cancelarNaGestao(page, ticketId, 'Teste de falha de persistência');
 
-    const motivo = page.locator('#confirm-modal-reason');
-    await expect(motivo).toBeVisible();
-    await motivo.fill('Teste de falha de persistência');
-    await page.getByRole('button', { name: 'Confirmar cancelamento' }).click();
-
-    // A afirmação central: a tela NÃO pode dizer que cancelou.
-    await expect(page.getByText(/não foi cancelada|falha ao cancelar/i)).toBeVisible({
-      timeout: 10000,
-    });
-    await expect(page.getByText(`OS ${ticketId} cancelada.`)).toHaveCount(0);
+    // A afirmação central: a tela NÃO pode dizer que cancelou. Ela diz que não mudou, o
+    // modal fica aberto com o motivo, e a lista continua com a etapa de antes.
+    await expect(dialogo.getByRole('alert')).toContainText(/a etapa não mudou/i, { timeout: 10000 });
+    await expect(dialogo).toBeVisible();
+    await expect(dialogo.getByLabel(/^Motivo do cancelamento/)).toHaveValue('Teste de falha de persistência');
+    await expect(page.locator(`tr[data-os="${ticketId}"]`)).not.toContainText('Cancelada');
 
     // E a prova de que o toast estaria mentindo: o dado não mudou.
     const estadoFinal = await readTicketState(ticketId);
@@ -75,18 +85,11 @@ test.describe('a interface não declara sucesso sem confirmação do servidor', 
     await loginWithPassword(page, managerEmail, password);
 
     const ticketId = LIFECYCLE_TICKET_IDS.payment;
-    await page.getByTitle('Caixa de Entrada').click();
-    await page.getByText(ticketId, { exact: false }).first().click();
+    const dialogo = await cancelarNaGestao(page, ticketId, 'Cancelamento legítimo do teste');
 
-    await page.getByRole('button', { name: 'Ações da OS' }).click();
-    await page.getByRole('button', { name: 'Cancelar OS' }).click();
-
-    const motivo = page.locator('#confirm-modal-reason');
-    await expect(motivo).toBeVisible();
-    await motivo.fill('Cancelamento legítimo do teste');
-    await page.getByRole('button', { name: 'Confirmar cancelamento' }).click();
-
-    await expect(page.getByText(`OS ${ticketId} cancelada.`)).toBeVisible({ timeout: 10000 });
+    // Sucesso de verdade: o modal fecha sem recusa, e o painel mostra a etapa nova.
+    await expect(dialogo).toHaveCount(0, { timeout: 10000 });
+    await expect(page.getByRole('region', { name: `OS ${ticketId}` }).getByText('Cancelada', { exact: true }).first()).toBeVisible();
     const estadoFinal = await readTicketState(ticketId);
     expect(estadoFinal?.status).toBe('Cancelada');
   });

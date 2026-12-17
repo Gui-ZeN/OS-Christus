@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { getApps, initializeApp } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
+import { abrirNaGestao, campoDoCompositor } from './e2e/gestaoNova';
 import { loginWithPassword } from './e2e/login';
 
 /**
@@ -75,12 +76,6 @@ async function derrubarDiretorio(page: Page) {
   );
 }
 
-async function abrirOs(page: Page) {
-  await page.getByTitle('Caixa de Entrada', { exact: true }).click();
-  await page.getByText(ASSUNTO).first().click();
-  await expect(page.getByText(OS_ID).first()).toBeVisible();
-}
-
 test.describe('triagem com o diretório fora do ar', () => {
   test.describe.configure({ mode: 'serial' });
   // O painel rápido da OS só fica ao lado da conversa em tela larga.
@@ -102,35 +97,16 @@ test.describe('triagem com o diretório fora do ar', () => {
   test('a nota interna grava, e o vínculo com o terceiro fica como estava', async ({ page }) => {
     await loginWithPassword(page, loginEmail, loginPassword);
     await derrubarDiretorio(page);
-    await abrirOs(page);
+    // F3.12 (g1): a nota é a do compositor da Gestão (a Caixa sai na virada).
+    const painel = await abrirNaGestao(page, OS_ID);
 
     const nota = `nota com o diretório fora ${Date.now()}`;
-    await page.getByPlaceholder('Adicione uma nota interna...').fill(nota);
-    await page.getByRole('button', { name: 'Salvar Nota' }).click();
+    await campoDoCompositor(page, OS_ID).fill(nota);
+    await painel.getByRole('button', { name: 'Registrar' }).click();
 
     // Espera a nota chegar ao documento: sem isto, o teste leria o doc antes do PATCH
     // e passaria por não ter acontecido nada.
     await expect.poll(async () => JSON.stringify((await lerOs()).history || []), { timeout: 15000 }).toContain(nota);
-    const depois = await lerOs();
-    expect(depois.vendorIds).toEqual(VINCULO.vendorIds);
-    expect(depois.assignedEmail).toBe(VINCULO.assignedEmail);
-  });
-
-  test('o painel não salva sem o diretório, e diz por quê', async ({ page }) => {
-    await loginWithPassword(page, loginEmail, loginPassword);
-    await derrubarDiretorio(page);
-    await abrirOs(page);
-
-    const patches: string[] = [];
-    page.on('request', r => {
-      if (r.method() === 'PATCH' && new URL(r.url()).pathname === '/api/tickets') patches.push(r.postData() || '');
-    });
-    await page.getByRole('button', { name: 'Atualizar OS' }).click();
-    await page.getByRole('button', { name: 'Salvar painel' }).first().click();
-
-    await expect(page.getByText(/terceiros e as equipes não carregaram/i).first()).toBeVisible();
-    await page.waitForTimeout(1000);
-    expect(patches, 'o painel mandou PATCH sem o diretório').toEqual([]);
     const depois = await lerOs();
     expect(depois.vendorIds).toEqual(VINCULO.vendorIds);
     expect(depois.assignedEmail).toBe(VINCULO.assignedEmail);

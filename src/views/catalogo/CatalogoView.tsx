@@ -1,3 +1,4 @@
+import { useNovidadesDaTela } from '../../novidades/estado';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   AdicionarIcon,
@@ -481,6 +482,8 @@ export function CatalogoView() {
     () => gruposVisiveis(macros, servicos, { busca, macros: marcados, desativados }),
     [macros, servicos, busca, marcados, desativados]
   );
+
+  useNovidadesDaTela('catalogo', canAccess && carga === 'ok');
 
   if (!canAccess) {
     return (

@@ -4,8 +4,8 @@ import { ApiError } from '../services/apiClient';
 import type { DirectoryTeam, DirectoryVendor } from '../services/directoryApi';
 import type { HistoryItem, Ticket } from '../types';
 import { formatDateTimeSafe, formatInputDateTime, parseInputDateTime } from '../utils/date';
-import { resolverClassificacao, type ItemDeCatalogo } from '../views/inbox/classificacao';
-import { normalizeForMatching } from '../views/inbox/recipients';
+import { resolverClassificacao, type ItemDeCatalogo } from '../utils/classificacao';
+import { normalizeForMatching } from '../utils/recipients';
 import { escolhaMudou, resolverVendorIds, terceirosDaOs, vendorIdsMudaram, type EscolhaDeTerceiros } from '../views/terceiros/vinculo';
 
 /**

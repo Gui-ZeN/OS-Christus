@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { passaNoRecorte, type EscolhasDeCategoria, type LinhaDoRecorte } from '../../src/views/osboard/recorte';
+import { passaNoRecorte, type EscolhasDeCategoria, type LinhaDoRecorte } from '../../src/utils/recorte';
 
 /**
  * O RECORTE DA GESTÃO, COM MÚLTIPLA ESCOLHA.

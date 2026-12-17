@@ -1,35 +1,57 @@
 import { expect, test, type Page } from '@playwright/test';
 import { loginWithPassword } from './e2e/login';
-import { botaoDaConta, menuDoTopo, telasAntigas } from './e2e/navegar';
+import { botaoDaConta, irPara, menuDoTopo } from './e2e/navegar';
 
 /**
- * A MOLDURA NOVA (F3.1, ADR-037): a barra do topo das telas remodeladas.
+ * A MOLDURA (F3.1, ADR-037): a barra do topo, desde a virada (F3.12) a única do app.
  *
- * O que ela promete: o menu de telas sai das MESMAS flags de acesso da lateral (o Gestor
- * não vê o que é só do Admin); a tela atual está marcada; o tema alterna num clique; o
- * menu da conta mostra o papel, leva às telas antigas até a virada e faz o Sair; e a
- * busca da tela, agora no topo, continua com o Ctrl K e o Enter de antes.
+ * O que ela promete: o menu de telas sai das flags de acesso do papel (o Gestor não vê o
+ * que é só do Admin); a equipe entra no Início, aceso no menu; a tela atual está marcada;
+ * a lateral e o menu "Telas antigas" não existem mais; o tema alterna num clique; o menu
+ * da conta mostra o papel e faz o Sair; e a busca da tela, no topo, continua com o Ctrl K
+ * e o Enter de antes.
  */
 const adminEmail = process.env.E2E_LOGIN_EMAIL || 'admin@test.local';
 const managerEmail = process.env.E2E_MANAGER_EMAIL || 'gestor.e2e@test.local';
 const password = process.env.E2E_LOGIN_PASSWORD || 'Test@123456';
 
-// A lateral das telas antigas (a Caixa tem outro aside, a lista de OS).
-const barraLateral = (page: Page) => page.locator('aside:has(nav button[title="Hoje"])');
 const menuDaConta = (page: Page) => page.getByRole('group', { name: 'Conta' });
 
 // A Triagem (F3.6) entra entre Indicadores e Terceiros. O número dela é desenhado pelo CSS
 // (`::after`), fora do texto do botão: a lista continua comparando só os nomes. O
-// Catálogo (F3.7) entra entre Terceiros e Configurações.
-const TELAS_DA_EQUIPE = ['Gestão', 'Financeiro', 'Indicadores', 'Triagem', 'Terceiros', 'Catálogo', 'Configurações'];
+// Catálogo (F3.7) entra entre Terceiros e Configurações; o Início (F3.12), na frente.
+const TELAS_DA_EQUIPE = ['Início', 'Gestão', 'Financeiro', 'Indicadores', 'Triagem', 'Terceiros', 'Catálogo', 'Configurações'];
 
 async function abrirGestao(page: Page, email: string) {
   await loginWithPassword(page, email, password);
-  await page.getByTitle('Gestão', { exact: true }).click();
+  await irPara(page, 'Gestão');
   await expect(page.getByRole('heading', { name: 'Gestão', exact: true })).toBeVisible();
 }
 
 test.describe('Moldura do topo', () => {
+  test('o Admin entra no Início, aceso no menu, e não há lateral nem "Telas antigas"', async ({ page }) => {
+    await loginWithPassword(page, adminEmail, password);
+    await expect(page.getByRole('heading', { name: 'Início', level: 1 })).toBeVisible({ timeout: 20000 });
+    await expect(menuDoTopo(page).getByRole('button', { name: 'Início' })).toHaveAttribute('aria-current', 'page');
+    // `aside nav`: o Início tem um aside (a agenda); a lateral era um aside com o menu de telas.
+    await expect(page.locator('aside nav')).toHaveCount(0);
+
+    // Cada tela do menu abre na mesma moldura, acesa no menu, sem lateral.
+    for (const tela of TELAS_DA_EQUIPE) {
+      await irPara(page, tela);
+      await expect(menuDoTopo(page).getByRole('button', { name: tela })).toHaveAttribute('aria-current', 'page');
+      await expect(menuDoTopo(page).locator('[aria-current]')).toHaveCount(1);
+      await expect(page.locator('aside nav')).toHaveCount(0);
+    }
+
+    await botaoDaConta(page).click();
+    await expect(menuDaConta(page)).toBeVisible();
+    await expect(menuDaConta(page).getByText('Telas antigas')).toHaveCount(0);
+    for (const antiga of ['Caixa de Entrada', 'Gestão de OS', 'Hoje']) {
+      await expect(page.getByRole('button', { name: antiga, exact: true })).toHaveCount(0);
+    }
+  });
+
   test('o Admin vê as telas da equipe, com a atual marcada, e a lateral sai', async ({ page }) => {
     await abrirGestao(page, adminEmail);
 
@@ -50,7 +72,7 @@ test.describe('Moldura do topo', () => {
     await menuDoTopo(page).getByRole('button', { name: 'Configurações' }).click();
     await expect(page.getByRole('heading', { name: 'Configurações', exact: true, level: 1 })).toBeVisible();
     await expect(menuDoTopo(page).getByRole('button', { name: 'Configurações' })).toHaveAttribute('aria-current', 'page');
-    await expect(barraLateral(page)).toHaveCount(0);
+    await expect(page.locator('aside nav')).toHaveCount(0);
   });
 
   test('o tema alterna entre Claro e Escuro num clique', async ({ page }) => {
@@ -72,8 +94,8 @@ test.describe('Moldura do topo', () => {
     await conta.click();
     await expect(conta).toHaveAttribute('aria-expanded', 'true');
     await expect(menuDaConta(page).getByText('Admin', { exact: true })).toBeVisible();
-    // A Auditoria saiu daqui: virou aba de Configurações (F3.8).
-    await expect(telasAntigas(page).getByRole('button')).toHaveText(['Caixa de Entrada', 'Gestão de OS', 'Hoje']);
+    // A Auditoria saiu daqui (virou aba de Configurações, F3.8), e as "Telas antigas" na virada (F3.12).
+    await expect(menuDaConta(page).getByRole('button')).toHaveText([/^Novidades/, 'Sair']);
 
     await page.keyboard.press('Escape');
     await expect(conta).toHaveAttribute('aria-expanded', 'false');
@@ -92,21 +114,13 @@ test.describe('Moldura do topo', () => {
     await expect(page.getByLabel('E-mail institucional')).toBeVisible({ timeout: 20000 });
   });
 
-  test('"Telas antigas" leva à Caixa de Entrada', async ({ page }) => {
-    await abrirGestao(page, adminEmail);
-    await botaoDaConta(page).click();
-    await telasAntigas(page).getByRole('button', { name: 'Caixa de Entrada' }).click();
-    await expect(page.getByRole('heading', { name: 'Caixa de Entrada' })).toBeVisible();
-    await expect(barraLateral(page)).toBeVisible();
-    await expect(menuDoTopo(page)).toHaveCount(0);
-  });
-
-  test('o Gestor tem o menu da equipe e as mesmas telas antigas', async ({ page }) => {
-    await abrirGestao(page, managerEmail);
+  test('o Gestor entra no Início e tem o menu da equipe, sem telas antigas', async ({ page }) => {
+    await loginWithPassword(page, managerEmail, password);
+    await expect(page.getByRole('heading', { name: 'Início', level: 1 })).toBeVisible({ timeout: 20000 });
     await expect(menuDoTopo(page).getByRole('button')).toHaveText(TELAS_DA_EQUIPE);
     await botaoDaConta(page).click();
     await expect(menuDaConta(page).getByText('Gestor', { exact: true })).toBeVisible();
-    await expect(telasAntigas(page).getByRole('button')).toHaveText(['Caixa de Entrada', 'Gestão de OS', 'Hoje']);
+    await expect(menuDaConta(page).getByText('Telas antigas')).toHaveCount(0);
   });
 
   test('a busca da Gestão mora no topo: Ctrl K foca, Enter abre a primeira OS', async ({ page }) => {
@@ -145,7 +159,7 @@ test.describe('Moldura do topo', () => {
 
   test('a busca do Terceiros também sobe para o topo', async ({ page }) => {
     await loginWithPassword(page, adminEmail, password);
-    await page.getByTitle('Terceiros', { exact: true }).click();
+    await irPara(page, 'Terceiros');
     await expect(page.getByRole('heading', { name: 'Terceiros', exact: true })).toBeVisible();
     await page.keyboard.press('Control+k');
     await expect(

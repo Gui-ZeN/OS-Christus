@@ -1,8 +1,9 @@
 import { ETAPA, ORDEM_DAS_ETAPAS } from '../../../api/_lib/etapas.js';
+import { coerceDate } from '../../utils/date';
 import type { LinhaDeOs } from '../../utils/linhaDaOs';
 import { matchesSearch } from '../../utils/search';
 import { repairMojibake } from '../../utils/text';
-import { passaNoRecorte } from '../osboard/recorte';
+import { NENHUM_RESPONSAVEL, passaNoRecorte } from '../../utils/recorte';
 
 /**
  * A FILA DA GESTÃO NOVA — quais OS a lista mostra, em que ordem, e quanto cada placa
@@ -39,6 +40,16 @@ export const PLACAS_DA_FILA: DefinicaoDaPlaca[] = [
   { id: 'sem-responsavel', rotulo: 'Sem responsável', tom: 'neutra' },
 ];
 
+/**
+ * A ORDEM DA LISTA (F3.12, paridade com a Gestão antiga): "mais paradas" é a ordem da
+ * fila (`ordenarFila`); "mais recentes" é quem entrou na etapa por último primeiro.
+ */
+export type OrdemDaFila = 'parada' | 'recente';
+export const ORDENS_DA_FILA: OrdemDaFila[] = ['parada', 'recente'];
+
+/** O valor da opção "Sem responsável" do filtro Responsável. */
+export const SEM_RESPONSAVEL = NENHUM_RESPONSAVEL;
+
 export interface EscolhasDaFila {
   placa: PlacaDaFila;
   minhas: boolean;
@@ -53,6 +64,24 @@ export interface EscolhasDaFila {
    * é exatamente essas OS, como a busca: placa, Minhas, Sedes e Concluídas não valem.
    */
   recorte?: string[] | null;
+  /** Padrão: `parada`. */
+  ordem?: OrdemDaFila;
+  /** Nomes de equipe (F3.12); vazio = todas. */
+  equipes?: string[];
+  /** E-mails em minúsculas, e `SEM_RESPONSAVEL` para "Sem responsável" (F3.12); vazio = todos. */
+  responsaveis?: string[];
+}
+
+/** A equipe da OS como o filtro Equipe a mostra. */
+export const equipeDaLinha = (linha: LinhaDeOs) => repairMojibake(linha.ticket.assignedTeam || '').trim();
+
+/**
+ * "MINHAS": a OS é de quem está logado. Exportado para o Início contar igual à Gestão (C2).
+ * ⚠️ Sem e-mail de quem está logado não casa com ninguém, em vez de virar "todas".
+ */
+export function ehMinha(linha: LinhaDeOs, meuEmail: string): boolean {
+  const meu = meuEmail.trim().toLowerCase();
+  return Boolean(meu) && linha.responsavelEmail === meu;
 }
 
 export function passaNaPlaca(linha: LinhaDeOs, placa: PlacaDaFila): boolean {
@@ -65,32 +94,32 @@ export function passaNaPlaca(linha: LinhaDeOs, placa: PlacaDaFila): boolean {
 }
 
 /**
- * O que sobra depois de Minhas, Sedes e Concluídas — a base das placas.
+ * O que sobra depois de Minhas, Sedes, Equipe, Responsável e Concluídas — a base das placas.
  *
  * ⚠️ AS CONTAGENS DAS PLACAS SAEM DESTA BASE, e não das OS todas: o número da placa é
  * o tamanho da lista que aparece ao clicá-la. No protótipo elas ignoravam Minhas e
  * Sedes, e "Em análise 9" abria uma lista de 2 com a sede marcada.
  */
 function baseDaFila(linhas: LinhaDeOs[], escolhas: EscolhasDaFila): LinhaDeOs[] {
-  const meu = escolhas.meuEmail.trim().toLowerCase();
   const recorte = {
     sede: escolhas.sedes,
     macroService: [],
     service: [],
-    team: [],
+    team: escolhas.equipes ?? [],
     status: [],
-    // Minhas sem e-mail de quem está logado não casa com ninguém, em vez de virar "todas".
-    responsible: escolhas.minhas ? [meu || ':sem-email'] : [],
+    // Dentro da lista é OU, e "Sem responsável" soma com nomes (a regra de `utils/recorte`).
+    responsible: escolhas.responsaveis ?? [],
   };
   return linhas.filter(
     linha =>
       (escolhas.concluidas || !linha.encerrada) &&
+      (!escolhas.minhas || ehMinha(linha, escolhas.meuEmail)) &&
       passaNoRecorte(
         {
           siteLabel: linha.sede,
           macro: '',
           service: '',
-          team: '',
+          team: equipeDaLinha(linha),
           etapa: linha.etapa,
           // `undefined`, e não null: o recorte lê "sem e-mail" como a opção "Sem responsável".
           responsibleEmail: linha.responsavelEmail ?? undefined,
@@ -98,6 +127,26 @@ function baseDaFila(linhas: LinhaDeOs[], escolhas: EscolhasDaFila): LinhaDeOs[] 
         recorte
       )
   );
+}
+
+/**
+ * QUANTAS OS CADA OPÇÃO DE EQUIPE E DE RESPONSÁVEL TRAZ (F3.12), como nos outros menus:
+ * o número é o tamanho da lista se só ela estivesse marcada naquele menu. Vale a placa e
+ * os outros filtros; o próprio menu, não (senão a opção desmarcada contaria zero).
+ */
+export function contarOpcoesDaFila(
+  linhas: LinhaDeOs[],
+  escolhas: EscolhasDaFila
+): { equipes: Map<string, number>; responsaveis: Map<string, number> } {
+  const contar = (base: LinhaDeOs[], chave: (l: LinhaDeOs) => string) => {
+    const mapa = new Map<string, number>();
+    for (const l of base) if (passaNaPlaca(l, escolhas.placa)) mapa.set(chave(l), (mapa.get(chave(l)) || 0) + 1);
+    return mapa;
+  };
+  return {
+    equipes: contar(baseDaFila(linhas, { ...escolhas, equipes: [] }), equipeDaLinha),
+    responsaveis: contar(baseDaFila(linhas, { ...escolhas, responsaveis: [] }), l => l.responsavelEmail || SEM_RESPONSAVEL),
+  };
 }
 
 export function contarPlacas(linhas: LinhaDeOs[], escolhas: EscolhasDaFila): Record<PlacaDaFila, number> {
@@ -132,11 +181,21 @@ export function textoDaBusca(linha: LinhaDeOs): string {
  * de cada grupo, a parada há mais tempo na etapa: é a ordem de quem vai atacar a fila.
  */
 const peso = (linha: LinhaDeOs) => (linha.encerrada ? 0 : linha.travada ? 3 : linha.semAndamento ? 2 : 1);
+const porNumero = (a: LinhaDeOs, b: LinhaDeOs) => a.ticket.id.localeCompare(b.ticket.id, 'pt-BR', { numeric: true });
+const entrouNaEtapa = (linha: LinhaDeOs) => coerceDate(linha.ticket.stageEnteredAt, linha.ticket.time).getTime();
 
-export function ordenarFila(linhas: LinhaDeOs[]): LinhaDeOs[] {
-  return [...linhas].sort(
-    (a, b) => peso(b) - peso(a) || b.dias - a.dias || a.ticket.id.localeCompare(b.ticket.id, 'pt-BR', { numeric: true })
-  );
+/**
+ * "Mais recentes" (`recente`), como o "Parada há ↑" da Gestão antiga: a que entrou na etapa
+ * por último primeiro, sem os grupos de travada e sem andamento. ⚠️ As encerradas continuam
+ * no fim nas duas ordens: a recém-concluída no topo esconderia a fila que ainda anda.
+ */
+export function ordenarFila(linhas: LinhaDeOs[], ordem: OrdemDaFila = 'parada'): LinhaDeOs[] {
+  if (ordem === 'recente') {
+    return [...linhas].sort(
+      (a, b) => Number(a.encerrada) - Number(b.encerrada) || entrouNaEtapa(b) - entrouNaEtapa(a) || porNumero(a, b)
+    );
+  }
+  return [...linhas].sort((a, b) => peso(b) - peso(a) || b.dias - a.dias || porNumero(a, b));
 }
 
 /**
@@ -151,12 +210,14 @@ export function ordenarFila(linhas: LinhaDeOs[]): LinhaDeOs[] {
  */
 export function recortarFila(linhas: LinhaDeOs[], escolhas: EscolhasDaFila): LinhaDeOs[] {
   const termo = escolhas.busca.trim();
-  if (termo) return ordenarFila(linhas.filter(linha => matchesSearch(textoDaBusca(linha), termo)));
+  // A ordem vale nos três caminhos: ela não esconde OS, só as arruma.
+  const { ordem } = escolhas;
+  if (termo) return ordenarFila(linhas.filter(linha => matchesSearch(textoDaBusca(linha), termo)), ordem);
   if (escolhas.recorte) {
     const ids = new Set(escolhas.recorte);
-    return ordenarFila(linhas.filter(linha => ids.has(linha.ticket.id)));
+    return ordenarFila(linhas.filter(linha => ids.has(linha.ticket.id)), ordem);
   }
-  return ordenarFila(baseDaFila(linhas, escolhas).filter(linha => passaNaPlaca(linha, escolhas.placa)));
+  return ordenarFila(baseDaFila(linhas, escolhas).filter(linha => passaNaPlaca(linha, escolhas.placa)), ordem);
 }
 
 /**
@@ -167,12 +228,23 @@ export function recortarFila(linhas: LinhaDeOs[], escolhas: EscolhasDaFila): Lin
  * Concluídas. Mandar a placa marcada junto escreveria no papel um filtro que a lista
  * não aplicou.
  */
-export function filtrosDoPdf(escolhas: EscolhasDaFila): Record<string, unknown> {
+export function filtrosDoPdf(
+  escolhas: EscolhasDaFila,
+  /** O nome de cada responsável marcado (o papel não mostra e-mail no lugar de gente). */
+  nomeDoResponsavel: (valor: string) => string = valor => (valor === SEM_RESPONSAVEL ? 'Sem responsável' : valor)
+): Record<string, unknown> {
+  // "fila" e "recentes" são as duas frases de `descreverRecorte` para as duas ordens desta tela.
+  const ordem = escolhas.ordem === 'recente' ? 'recentes' : 'fila';
   const termo = escolhas.busca.trim();
-  if (termo) return { busca: termo, mostrarEncerradas: true, ordem: 'fila' };
+  if (termo) return { busca: termo, mostrarEncerradas: true, ordem };
   const { placa } = escolhas;
+  const equipe = escolhas.equipes ?? [];
+  const responsavel = (escolhas.responsaveis ?? []).map(nomeDoResponsavel);
   return {
     sede: escolhas.sedes,
+    // Só quando marcados: sem eles, o pedido é o mesmo de antes da F3.12.
+    ...(equipe.length ? { equipe } : {}),
+    ...(responsavel.length ? { responsavel } : {}),
     etapa: placa.startsWith('etapa:') ? [placa.slice('etapa:'.length)] : [],
     travadas: placa === 'travadas',
     suspensas: placa === 'suspensas',
@@ -183,6 +255,6 @@ export function filtrosDoPdf(escolhas: EscolhasDaFila): Record<string, unknown> 
     // as etapas nunca a mostram, com Concluídas ligado ou não. Seguir só o botão escrevia
     // "Inclui encerradas" num papel sem nenhuma (auditor, F2.1d).
     mostrarEncerradas: escolhas.concluidas && placa === 'todas',
-    ordem: 'fila',
+    ordem,
   };
 }

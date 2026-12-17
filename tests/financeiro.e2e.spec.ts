@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { getApps, initializeApp } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
-import { loginWithPassword } from './e2e/login';
+import { loginWithPassword, desligarNovidades } from './e2e/login';
 import { irPara, menuDoTopo } from './e2e/navegar';
 
 /**
@@ -304,11 +304,17 @@ test.describe('Financeiro', () => {
   });
 
   test('com o catálogo fora do ar, o recorte lembrado não é podado', async ({ page }) => {
-    await loginWithPassword(page, adminEmail, password);
-    await page.evaluate(([chave, valor]) => localStorage.setItem(chave, valor), [CHAVE_DOS_FILTROS, lembrado(['PQL3', 'SEDE-QUE-SUMIU'])]);
     // Sem o catálogo, a sede da OS sai do texto gravado: podar ali apagaria escolha válida.
+    // ⚠️ O CATÁLOGO SAI DO AR ANTES DO LOGIN (F3.12). O login cai no Início, que já pede o
+    // catálogo: com a rota instalada depois, o Início o guardava (5 min, `catalogApi`) e o
+    // Financeiro nem pedia — o cenário "fora do ar" não acontecia. Falha não fica guardada,
+    // então o Financeiro pede de novo e recebe o 500.
     await page.route('**/api/catalog**', rota => rota.fulfill({ status: 500, contentType: 'application/json', body: '{"ok":false}' }));
-    const pedido = page.waitForResponse(r => r.url().includes('/api/catalog'));
+    const doInicio = page.waitForResponse(r => r.url().includes('/api/catalog'));
+    await loginWithPassword(page, adminEmail, password);
+    await doInicio;
+    await page.evaluate(([chave, valor]) => localStorage.setItem(chave, valor), [CHAVE_DOS_FILTROS, lembrado(['PQL3', 'SEDE-QUE-SUMIU'])]);
+    const pedido = page.waitForResponse(r => r.url().includes('/api/catalog') && r.status() === 500);
     await irPara(page, 'Financeiro');
     await pedido;
     await buscar(page, 'E2E Fin Dif');
@@ -324,6 +330,8 @@ test.describe('Financeiro', () => {
       const original = storage.getItem.bind(storage);
       storage.getItem = (key: string) => (key.startsWith('os-christus-release-seen:') ? '1' : original(key));
     });
+    // A tela chega por link, sem o `loginWithPassword`: as Novidades (F3.12) ficam desligadas aqui.
+    await desligarNovidades(page);
     await page.goto(`/?view=finance&ticketId=${OS.encerrada}`);
     await page.getByLabel('E-mail institucional').fill(adminEmail);
     await page.getByLabel('Senha').fill(password);

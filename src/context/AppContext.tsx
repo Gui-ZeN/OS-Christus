@@ -5,24 +5,23 @@ import {
   fetchUsers,
 } from '../services/directoryApi';
 import { isAuthEnabled, loginWithEmailPassword, loginWithGoogle, logoutFirebaseAuth, subscribeToAuthState } from '../services/authClient';
-import { CatalogRegion, CatalogSite, fetchCatalog } from '../services/catalogApi';
+import { limparCacheDoCatalogo } from '../services/catalogApi';
+import { deveFazerCargaCompleta, INTERVALO_DO_POLL_MS, LIMITE_DE_INATIVIDADE_MS, vigiarInatividade } from './ritmoDoPoll';
 import {
   createTicketInApi,
   createTicketWithFilesInApi,
   entregarAvisoAgora,
-  fetchTicketHistoryPage,
   fetchTicketsFromApi,
   normalizarIdDaOs,
   patchTicketInApi,
 } from '../services/ticketsApi';
-import { PARAMETRO_DA_OS } from '../navegacao/url';
+import { PARAMETRO_DA_OS, traduzirQueryAntiga, urlComEstadoDaGestao } from '../navegacao/url';
 import { requestPasswordResetInApi } from '../services/passwordResetApi';
-import { InboxFilter, OsBoardFilter, Ticket, ViewState } from '../types';
+import { Ticket, ViewState } from '../types';
 import { isPendingUpdateStillProtecting } from '../utils/pendingTicketUpdates';
 import { mensagemDeErro } from '../utils/errorMessage';
 import { UserFacingError } from '../utils/errorMessage';
 import { ApiError } from '../services/apiClient';
-import { precisaDaPrimeiraPagina } from '../hooks/gatilhoDoHistorico';
 interface TicketUpdateOptions {
   sendEmailUpdate?: boolean;
   /** Edição pontual do horário de UMA entrada de histórico já existente
@@ -38,8 +37,6 @@ interface TicketUpdateOptions {
 interface AppContextType {
   currentView: ViewState;
   navigateTo: (view: ViewState) => void;
-  activeTicketId: string;
-  setActiveTicketId: (id: string) => void;
   trackingTicketToken: string | null;
   tokenDeConfirmacaoDaVisita: string | null;
   tokenDaRevisaoSemanal: string | null;
@@ -48,10 +45,6 @@ interface AppContextType {
   osParaAcompanhar: string | null;
   setOsParaAcompanhar: (id: string | null) => void;
   setTrackingTicketToken: (token: string | null) => void;
-  inboxFilter: InboxFilter;
-  osBoardFilter: OsBoardFilter;
-  setOsBoardFilter: (filter: OsBoardFilter) => void;
-  setInboxFilter: (filter: InboxFilter) => void;
   tickets: Ticket[];
   ticketsLoading: boolean;
   ticketsError: string | null;
@@ -72,6 +65,8 @@ interface AppContextType {
   authorizationResolved: boolean;
   /** Por que o servidor recusou a pessoa que acabou de entrar (sem cadastro, inativa, papel aposentado). */
   acessoRecusado: string | null;
+  /** 12 min sem interação (`ritmoDoPoll`): quem lê em intervalo deve pausar enquanto for true. */
+  ocioso: boolean;
   theme: AppThemeId;
   setTheme: (theme: AppThemeId) => void;
   availableThemes: AppThemeOption[];
@@ -79,55 +74,30 @@ interface AppContextType {
 
 const AppContext = createContext<AppContextType | undefined>(undefined);
 
-const DEFAULT_OS_BOARD_FILTER: OsBoardFilter = {
-  search: '',
-  // Listas vazias = todas. Ver o comentário do tipo: com os valores todos marcados,
-  // a OS de uma sede nova nasceria fora da tela.
-  sede: [],
-  macroService: [],
-  service: [],
-  team: [],
-  status: [],
-  responsible: [],
-  // Encerradas e canceladas ficam FORA por padrão: são 65 das 268 OS, e quem abre
-  // a Gestão está olhando o que ainda dá trabalho.
-  showClosed: false,
-  bloqueadas: false,
-  agua: false,
-  suspensas: false,
-  // A fila abre pela OS mais parada. A ordem anterior vinha da API e não
-  // significava nada — com 97 OS na mesma etapa, sem ordenação não havia como
-  // perguntar "qual ataco primeiro".
-  ordem: 'parada',
-};
-
-const DEFAULT_FILTER: InboxFilter = {
-  status: [],
-  priority: [],
-  region: [],
-  site: [],
-  type: [],
-};
-
 const DIRECTORY_FETCH_FAILED = 'DIRECTORY_FETCH_FAILED';
-const OPERATIONAL_POLL_INTERVAL_MS = 30_000;
-// A cada N ms o poll faz uma carga COMPLETA (em vez de delta) para reconciliar
-// exclusões de OS — o delta por `updatedAt` não enxerga docs apagados.
-// ⚠️ Era 5 min: cada carga completa relê TODAS as OS (~330 leituras para Admin), ou
-// ~4 mil leituras por hora por aba só para notar exclusão, que é rara. Em 30 min, a
-// OS apagada some da tela de quem já estava aberto em até meia hora (25/09/2026).
-const FULL_RECONCILE_INTERVAL_MS = 30 * 60_000;
+// O ritmo (delta de 30 s, reconciliação de 2 h, pausa por inatividade) e o porquê de
+// cada número estão em `./ritmoDoPoll`.
 
 function getInitialView(): ViewState {
   if (typeof window === 'undefined') return 'landing';
+  // ⚠️ A TRADUÇÃO DAS URLS ANTIGAS VEM ANTES DE QUALQUER LEITURA (F3.12, C1): este é o
+  // primeiro código que olha a URL, e o efeito de montagem, o redirecionamento do login
+  // (`redirectView`) e a Gestão (`os`) leem a URL já traduzida. Idempotente: na 2ª
+  // chamada (StrictMode) não há mais nada antigo e a URL não é regravada.
+  const traduzida = traduzirQueryAntiga(window.location.search);
+  if (traduzida !== window.location.search) {
+    window.history.replaceState(window.history.state, '', `${window.location.pathname}${traduzida}${window.location.hash}`);
+  }
   const params = new URLSearchParams(window.location.search);
   const requestedView = params.get('view');
-  const queryAllowed: ViewState[] = ['landing', 'login', 'public-form', 'home', 'inbox', 'os-board', 'gestao', 'kpi', 'settings', 'terceiros', 'triagem', 'catalogo', 'tracking', 'finance', 'audit-logs', 'users', 'email-health'];
+  const queryAllowed: ViewState[] = ['landing', 'login', 'public-form', 'home', 'gestao', 'kpi', 'settings', 'terceiros', 'triagem', 'catalogo', 'tracking', 'finance', 'audit-logs', 'users', 'email-health'];
   if (queryAllowed.includes(requestedView as ViewState)) {
     return requestedView as ViewState;
   }
+  // A tela guardada que saiu na virada (`inbox`, `os-board`, `today`) não está na lista:
+  // cai na `landing`, e o App leva quem está logado à tela de entrada.
   const stored = window.localStorage.getItem('serv3-current-view');
-  const allowed: ViewState[] = ['landing', 'login', 'public-form', 'home', 'inbox', 'os-board', 'gestao', 'users', 'kpi', 'settings', 'terceiros', 'triagem', 'catalogo', 'tracking', 'finance', 'email-health', 'audit-logs'];
+  const allowed: ViewState[] = ['landing', 'login', 'public-form', 'home', 'gestao', 'users', 'kpi', 'settings', 'terceiros', 'triagem', 'catalogo', 'tracking', 'finance', 'email-health', 'audit-logs'];
   return allowed.includes(stored as ViewState) ? (stored as ViewState) : 'landing';
 }
 
@@ -207,21 +177,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
     typeof document === 'undefined' ? true : document.visibilityState === 'visible'
   );
   const [currentView, setCurrentView] = useState<ViewState>(getInitialView);
-  const [activeTicketId, setActiveTicketId] = useState('');
   const [trackingTicketToken, setTrackingTicketToken] = useState<string | null>(null);
   const [tokenDeConfirmacaoDaVisita, setTokenDeConfirmacaoDaVisita] = useState<string | null>(null);
   const [tokenDaRevisaoSemanal, setTokenDaRevisaoSemanal] = useState<string | null>(null);
   const [tokenDeAvaliacao, setTokenDeAvaliacao] = useState<string | null>(null);
   const [osParaAcompanhar, setOsParaAcompanhar] = useState<string | null>(null);
-  const [inboxFilter, setInboxFilterState] = useState<InboxFilter>(DEFAULT_FILTER);
-  const [osBoardFilter, setOsBoardFilter] = useState<OsBoardFilter>(DEFAULT_OS_BOARD_FILTER);
   const [allTickets, setAllTickets] = useState<Ticket[]>([]);
   const [ticketsLoading, setTicketsLoading] = useState(true);
   const [ticketsError, setTicketsError] = useState<string | null>(null);
   const [currentUserEmail, setCurrentUserEmailState] = useState(getInitialUserEmail());
   const [currentUser, setCurrentUser] = useState<DirectoryUser | null>(null);
-  const [, setCatalogRegions] = useState<CatalogRegion[]>([]);
-  const [, setCatalogSites] = useState<CatalogSite[]>([]);
+  const [ocioso, setOcioso] = useState(false);
   const [theme, setThemeState] = useState<AppThemeId>(getInitialTheme);
 
   const refreshCountRef = useRef(0);
@@ -234,7 +200,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
   // Leitura incremental: `since` do último poll e quando foi a última carga completa.
   const lastSyncTimeRef = useRef<string | null>(null);
   const lastFullSyncAtRef = useRef<number>(0);
-  const historyPageRequestsRef = useRef<Set<string>>(new Set());
 
   const prunePendingTicketUpdates = () => {
     const now = Date.now();
@@ -387,10 +352,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
       // polls, DELTA: só o que mudou desde o último `serverTime` — corta as
       // leituras do Firestore de ~164/ciclo para ~0.
       const now = Date.now();
-      const forceFull =
-        !silent ||
-        !lastSyncTimeRef.current ||
-        now - lastFullSyncAtRef.current > FULL_RECONCILE_INTERVAL_MS;
+      const forceFull = deveFazerCargaCompleta({
+        silencioso: silent,
+        ultimoSync: lastSyncTimeRef.current,
+        ultimaCompletaEm: lastFullSyncAtRef.current,
+        agora: now,
+      });
 
       const result = await fetchTicketsFromApi(forceFull ? null : lastSyncTimeRef.current);
       if (generation !== refreshCountRef.current) return;
@@ -452,6 +419,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return () => document.removeEventListener('visibilitychange', handleVisibilityChange);
   }, []);
 
+  // Pausa o poll (delta e reconciliação) depois de 12 min sem interação, mesmo com a aba à
+  // vista. Ao voltar, `shouldPollOperationalData` religa e o efeito do poll lê o delta na hora.
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined;
+    return vigiarInatividade(window, LIMITE_DE_INATIVIDADE_MS, setOcioso);
+  }, []);
+
   useEffect(() => {
     void refreshTickets();
   }, [refreshTickets]);
@@ -461,15 +435,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
       return false;
     }
 
-    if (!pageVisible) return false;
+    if (!pageVisible || ocioso) return false;
 
-    return ['home', 'inbox', 'finance', 'kpi', 'gestao'].includes(currentView);
-  }, [authEnabled, authResolved, authorizationResolved, currentUser, currentUserEmail, currentView, pageVisible]);
+    return ['home', 'finance', 'kpi', 'gestao'].includes(currentView);
+  }, [authEnabled, authResolved, authorizationResolved, currentUser, currentUserEmail, currentView, pageVisible, ocioso]);
 
   useEffect(() => {
     if (!shouldPollOperationalData) return undefined;
     void refreshTickets({ silent: true });
-    const timer = setInterval(() => void refreshTickets({ silent: true }), OPERATIONAL_POLL_INTERVAL_MS);
+    const timer = setInterval(() => void refreshTickets({ silent: true }), INTERVALO_DO_POLL_MS);
     return () => clearInterval(timer);
   }, [refreshTickets, shouldPollOperationalData]);
 
@@ -484,27 +458,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return () => window.removeEventListener('focus', handleFocus);
   }, [refreshTickets, shouldPollOperationalData]);
 
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      try {
-        const catalog = await fetchCatalog();
-        if (!cancelled) {
-          setCatalogRegions(catalog.regions);
-          setCatalogSites(catalog.sites);
-        }
-      } catch {
-        if (!cancelled) {
-          setCatalogRegions([]);
-          setCatalogSites([]);
-        }
-      }
-    })();
-
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+  // ⚠️ O contexto NÃO carrega o catálogo (16/12/2026). Carregava na montagem — até nas
+  // páginas públicas, ~161 leituras por carga — e guardava num estado que ninguém lia.
+  // Cada tela pede o seu `fetchCatalog`, que memoriza por 5 min.
 
   useEffect(() => {
     let cancelled = false;
@@ -571,6 +527,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
     } else {
       window.localStorage.removeItem('serv3-user-email');
     }
+    // O catálogo depende de quem pede (escopo do Gestor, materiais só para quem tem
+    // login): trocou a pessoa ou saiu, o guardado não vale mais.
+    limparCacheDoCatalogo();
   }, [currentUserEmail]);
 
   useEffect(() => {
@@ -597,16 +556,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [theme]);
 
   const tickets = allTickets;
-
-  useEffect(() => {
-    if (tickets.length === 0) {
-      if (activeTicketId !== '') setActiveTicketId('');
-      return;
-    }
-    if (!tickets.some(ticket => ticket.id === activeTicketId)) {
-      setActiveTicketId(tickets[0].id);
-    }
-  }, [tickets, activeTicketId]);
 
   const updateTicket = (id: string, updates: Partial<Ticket>, options?: TicketUpdateOptions): Promise<boolean> => {
     const previousTicket = allTickets.find(ticket => ticket.id === id);
@@ -687,27 +636,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }));
   };
 
-  // Só a Caixa: a Gestão busca pela OS que ELA mostra (`hooks/useHistoricoDaOs`), não pela ativa.
-  useEffect(() => {
-    if (currentView !== 'inbox' || !activeTicketId) return;
-    const ticket = allTickets.find(item => item.id === activeTicketId);
-    if (!precisaDaPrimeiraPagina(ticket) || historyPageRequestsRef.current.has(activeTicketId)) {
-      return;
-    }
-
-    historyPageRequestsRef.current.add(activeTicketId);
-    void fetchTicketHistoryPage(activeTicketId, { limit: 50 })
-      .then(page => {
-        mergeTicketHistoryPage(activeTicketId, page.history, page.nextCursor);
-      })
-      .catch(error => {
-        console.error('[AppContext] Failed to load active ticket history', activeTicketId, error);
-      })
-      .finally(() => {
-        historyPageRequestsRef.current.delete(activeTicketId);
-      });
-  }, [activeTicketId, allTickets, currentView, mergeTicketHistoryPage]);
-
   const addTicket = async (ticket: Ticket, files: File[] = []) => {
     const createdTicket = files.length > 0 ? await createTicketWithFilesInApi(ticket, files) : await createTicketInApi(ticket);
     setAllTickets(prev => [createdTicket, ...prev.filter(item => item.id !== createdTicket.id)]);
@@ -763,42 +691,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
 
     const requestedView = params.get('view');
-    const allowedViews: ViewState[] = ['public-form', 'login', 'home', 'inbox', 'os-board', 'gestao', 'finance', 'kpi', 'settings', 'terceiros', 'triagem', 'catalogo', 'audit-logs'];
+    const allowedViews: ViewState[] = ['public-form', 'login', 'home', 'gestao', 'finance', 'kpi', 'settings', 'terceiros', 'triagem', 'catalogo', 'audit-logs'];
     if (allowedViews.includes(requestedView as ViewState)) {
       setCurrentView(requestedView as ViewState);
-      const requestedTicketId = params.get('ticketId');
-      if (requestedTicketId) {
-        setActiveTicketId(requestedTicketId);
-      }
     }
   }, []);
-
-  useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const newFilter: InboxFilter = { ...DEFAULT_FILTER };
-
-    if (params.has('status')) newFilter.status = params.get('status')?.split(',') || [];
-    if (params.has('priority')) newFilter.priority = params.get('priority')?.split(',') || [];
-    if (params.has('region')) newFilter.region = params.get('region')?.split(',') || [];
-    if (params.has('site')) newFilter.site = params.get('site')?.split(',') || [];
-    if (params.has('type')) newFilter.type = params.get('type')?.split(',') || [];
-
-    setInboxFilterState(newFilter);
-  }, []);
-
-  const setInboxFilter = (filter: InboxFilter) => {
-    setInboxFilterState(filter);
-    const params = new URLSearchParams();
-
-    if (filter.status.length > 0) params.set('status', filter.status.join(','));
-    if (filter.priority.length > 0) params.set('priority', filter.priority.join(','));
-    if (filter.region.length > 0) params.set('region', filter.region.join(','));
-    if (filter.site.length > 0) params.set('site', filter.site.join(','));
-    if (filter.type.length > 0) params.set('type', filter.type.join(','));
-
-    const newUrl = `${window.location.pathname}${params.toString() ? `?${params.toString()}` : ''}`;
-    window.history.replaceState({}, '', newUrl);
-  };
 
   const navigateTo = (view: ViewState) => {
     setCurrentView(view);
@@ -930,7 +827,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
         params.delete('apiKey');
         params.delete('lang');
         params.delete('issuedAt');
-        params.delete('view');
+        // ⚠️ NA GESTÃO, COM ESTADO DELA NA URL, O `view` FICA (auditor, F3.12). Com o pedaço
+        // da Gestão já carregado, ela monta neste mesmo desenho e o efeito dela (que roda
+        // antes deste) já achou a URL certa: tirar o `view` aqui deixava `?placa=…` sozinho,
+        // e o link copiado ou a volta do login não levavam mais à Gestão.
+        if (!(currentView === 'gestao' && urlComEstadoDaGestao(params))) params.delete('view');
       }
     }
 
@@ -944,8 +845,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
       value={{
         currentView,
         navigateTo,
-        activeTicketId,
-        setActiveTicketId,
         trackingTicketToken,
         tokenDeConfirmacaoDaVisita,
         tokenDaRevisaoSemanal,
@@ -953,10 +852,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
         osParaAcompanhar,
         setOsParaAcompanhar,
         setTrackingTicketToken,
-        inboxFilter,
-        setInboxFilter,
-        osBoardFilter,
-        setOsBoardFilter,
         tickets,
         ticketsLoading,
         ticketsError,
@@ -976,6 +871,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         authResolved,
         authorizationResolved,
         acessoRecusado,
+        ocioso,
         theme,
         setTheme,
         availableThemes: APP_THEMES,

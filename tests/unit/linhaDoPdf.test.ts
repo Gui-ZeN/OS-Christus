@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Ticket } from '../../src/types';
-import { linhaDoPdf } from '../../src/views/osboard/linhaDoPdf';
+import { linhaDoPdf } from '../../src/utils/linhaDoPdf';
 
 /**
  * UMA LINHA DO "PDF DA LISTA" (F2.1d): saiu da Gestão antiga para as duas Gestões usarem.

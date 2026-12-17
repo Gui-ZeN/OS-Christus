@@ -1,3 +1,4 @@
+import { useNovidadesDaTela } from '../../novidades/estado';
 import { useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import { abaInicialDoPapel, abasDoPapel, ROTULO_DA_ABA, type Aba } from './abas';
@@ -26,6 +27,7 @@ export function ConfiguracoesView({ abaPedida }: { abaPedida?: Aba }) {
   const abas = abasDoPapel(papel);
   const [aba, setAba] = useState<Aba | null>(() => abaInicialDoPapel(papel, abaPedida));
   const atual = aba && abas.includes(aba) ? aba : abaInicialDoPapel(papel);
+  useNovidadesDaTela('configuracoes', Boolean(atual));
 
   return (
     <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden bg-sv-chao font-sv text-[14px] leading-[1.45] text-sv-tinta caret-sv-azul accent-sv-azul selection:bg-[var(--sv-selecao)] selection:text-sv-tinta [--color-roman-primary:var(--sv-azul)]">

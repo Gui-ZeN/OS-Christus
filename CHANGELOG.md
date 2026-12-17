@@ -3,6 +3,42 @@
 Registro consolidado das mudanças. O histórico granular (com o "porquê") está
 nas mensagens de commit; este arquivo agrupa por tema para leitura rápida.
 
+## 2026-12-17 (F3.12: a virada — Início, Novidades, barra lateral e telas antigas fora, cortes de leitura)
+
+- **Entrada nova**: Admin e Gestor entram no **Início** (`src/views/inicio/`): "o que precisa de você" em
+  números que abrem a Gestão filtrada (contados pela mesma regra das placas), "Avaliadas como não
+  resolvidas", **agenda secundária** Vencidas/Hoje/Esta semana (fuso de Fortaleza; o que venceu hoje
+  cedo é Vencida) e o **tempo** (Open-Meteo; <40% linha, 40–89% "Pode chover", ≥90% "Chuva quase
+  certa" com gotas paradas sob movimento reduzido; nunca "chovendo"; botão de goteira). O Usuario
+  continua em Minhas solicitações. "Início" é o primeiro item do topo.
+- **A barra lateral, o menu "Telas antigas", o sino e o modal "O Serv3 está mudando" saíram**; toda
+  tela usa a moldura do topo (ADR-037). **Apagados 43 arquivos**: Caixa, Gestão antiga, Hoje, painel
+  operacional, sino, `WhatsNewModal`/`releaseNotes`, componentes só deles e 8 specs só das telas
+  velhas (inclusive o `lifecycle` legado). A lógica que as telas novas usavam foi antes para
+  `src/utils`/`src/hooks` (`recipients`, `classificacao`, `recorte`, `linhaDoPdf`,
+  `logicaDaAcao`, `useProximaAcao`, `lerEntrada`).
+- **Links e favoritos antigos** passam por um tradutor (`traduzirQueryAntiga`): `?view=inbox&ticketId=`
+  → Gestão com a OS aberta; `os-board` → Gestão; `today` → Início; última tela guardada na Caixa →
+  Início, sem tela em branco.
+- **Novidades** (`src/novidades/`): um quadro por tela na 1ª visita (Admin/Gestor 8, Usuario 2),
+  Pular/Esc = visto, "Não mostrar de novo", rever pelo menu do nome; não abre em link direto. "Já vi"
+  no navegador, por pessoa. `docs/onde-esta-cada-coisa.md` mapeia antes → agora.
+- **Gestão cobre o que só a Caixa fazia** (paridade de 125 ações): **Nova OS** para Admin/Gestor
+  (formulário logado; o Gestor só vê as sedes do território), ordenar "Mais paradas/Mais recentes",
+  filtros múltiplos **Equipe** e **Responsável** (o responsável vai na URL como código opaco, nunca o
+  e-mail), botão **Lista** no compositor, "visita de fornecedor" escondida (confirmar/desmarcar saíram
+  com a Hoje); a Gestão lê `placa`, `minhas`, `ordem`, `equipe`, `responsavel` da URL.
+  **Locais com repetição** nos Indicadores (Admin/Gestor).
+- **Leituras do Firestore** (a virada aumentaria o gasto — estimado 60–130 mil/dia contra 50 mil do
+  Spark): catálogo morto do `AppContext` apagado; reconciliação completa 30 min → 2 h; poll pausa
+  após 12 min sem interação; contador da Triagem 60 s → 5 min e pausa ocioso; tela da Triagem pausa
+  ociosa; catálogo em cache de 5 min na sessão (as telas de edição sempre buscam).
+- Decisões do dono registradas no devlog (Etapa continua como placas; parciais cortados; avisos de
+  dead-letter sem tela para o Gestor e `gmail-sync` só Admin ficam para depois do deploy).
+- `seguranca`: LIBERA (na 1ª passada, COM RESSALVAS — e-mail na URL, corrigido). `auditor`: APROVADO
+  COM RESSALVAS (lacunas de teste e o `view=gestao` sumindo da URL, corrigidos). Servidor sem
+  mudança (só um comentário). Verificado: tsc, build, vitest 2489, E2E completo 266 + 1 login lento (`financeiro`, que passou rodando sozinho: 19/19 com `gestao-lacunas`).
+
 ## 2026-12-16 (F3.11: Minhas solicitações, a tela do solicitante)
 
 - **Minhas solicitações na barra do topo** (`src/views/solicitante/` no lugar do ramo

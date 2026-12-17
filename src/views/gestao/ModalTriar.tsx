@@ -21,7 +21,7 @@ import { useCadastrosDaOs } from '../../hooks/usePropriedadesDaOs';
 import { useTrocaDeEtapa } from '../../hooks/useTrocaDeEtapa';
 import type { Ticket } from '../../types';
 import { repairMojibake } from '../../utils/text';
-import { opcoesComOAtual } from '../inbox/classificacao';
+import { opcoesComOAtual } from '../../utils/classificacao';
 import { chaveDaEspecialidade } from '../terceiros/especialidades';
 import { CamposDoLocal } from './CamposDoLocal';
 import { oQueODestinoPede } from './destinosDaEtapa';

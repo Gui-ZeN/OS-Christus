@@ -1,4 +1,4 @@
-import { passaNoRecorte } from '../osboard/recorte';
+import { passaNoRecorte } from '../../utils/recorte';
 import { matchesSearch } from '../../utils/search';
 import { estadoDoOrcamento, previstoEfetivo, realizadoEfetivo } from './orcamento';
 import type { Ticket } from '../../types';

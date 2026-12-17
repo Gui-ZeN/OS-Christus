@@ -133,3 +133,39 @@ export function getPublicFormSubmitError(mensagem: string) {
   }
   return mensagem;
 }
+
+interface RegiaoDoCatalogo {
+  id: string;
+  name: string;
+}
+interface SedeDoCatalogo {
+  id: string;
+  code: string;
+  regionId: string;
+}
+
+/**
+ * O TERRITÓRIO NA "NOVA OS" DA GESTÃO (F3.12, decisão do dono em 16/12): o Gestor só
+ * escolhe região e sede do território dele; o Admin (`sedesDoEscopo` nulo), tudo.
+ *
+ * ⚠️ A REGRA NÃO É DAQUI: `sedesDoEscopo` vem do catálogo, calculado no servidor pela
+ * mesma `buildAllowedScope` que decide quais OS a pessoa lê (`api/catalog.js`). Aqui só se
+ * aplica a lista. Sem isso, a OS aberta numa sede de fora aparecia na volta à Gestão e
+ * sumia no recarregar seguinte. A região entra se tiver ao menos uma sede do território;
+ * com uma região só ela vem escolhida, e com uma sede só, a sede também.
+ */
+export function territorioDoFormulario<R extends RegiaoDoCatalogo, S extends SedeDoCatalogo>(
+  regioes: R[],
+  sedes: S[],
+  sedesDoEscopo: string[] | null
+): { regioes: R[]; sedes: S[]; preenchido: { region: string; sede: string } | null } {
+  const sedesVistas = sedesDoEscopo ? sedes.filter(s => sedesDoEscopo.includes(s.id)) : sedes;
+  const comSede = new Set(sedesVistas.map(s => s.regionId));
+  const regioesVistas = sedesDoEscopo ? regioes.filter(r => comSede.has(r.id)) : regioes;
+  const unica = regioesVistas.length === 1 ? regioesVistas[0] : null;
+  return {
+    regioes: regioesVistas,
+    sedes: sedesVistas,
+    preenchido: unica ? { region: unica.name, sede: sedesVistas.length === 1 ? sedesVistas[0].code : '' } : null,
+  };
+}

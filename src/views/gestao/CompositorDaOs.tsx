@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
-import { AdicionarIcon, AlertaCirculoIcon, AnexoIcon, CarregandoIcon, EnviarIcon, FecharIcon, OkIcon } from '../../components/icons/src';
+import { AdicionarIcon, AlertaCirculoIcon, AnexoIcon, CarregandoIcon, EnviarIcon, FecharIcon, ListaIcon, OkIcon } from '../../components/icons/src';
 import { acao, acaoPrincipal, botaoIcone, linkBotao } from '../../components/sv/denso';
 import { useApp } from '../../context/AppContext';
 import { inserirMencao, mencaoNoCursor, pessoasDaMencao, type GuardaDeRascunhos, type Mencao } from '../../hooks/compositorDaOs';
@@ -9,7 +9,8 @@ import { fetchDirectory, type DirectoryUser } from '../../services/directoryApi'
 import { enderecoDoSolicitante } from '../../services/ticketEmail/destinatarios';
 import type { Ticket } from '../../types';
 import { repairMojibake } from '../../utils/text';
-import { parseEmailTokens, sugerirInteressados } from '../inbox/recipients';
+import { parseEmailTokens, sugerirInteressados } from '../../utils/recipients';
+import { emLista } from './emLista';
 
 /** A tecla R da Gestão foca este campo. */
 export const ID_DO_TEXTO_DO_COMPOSITOR = 'compositor-da-os-texto';
@@ -231,6 +232,18 @@ export function CompositorDaOs({
     void c.enviar();
   };
 
+  /** "Lista": as linhas da seleção (ou a do cursor) viram itens "- "; o foco volta ao texto. */
+  const formatarLista = () => {
+    const campo = campoRef.current;
+    if (!campo) return;
+    const feito = emLista(c.texto, campo.selectionStart ?? c.texto.length, campo.selectionEnd ?? c.texto.length);
+    c.setTexto(feito.texto);
+    requestAnimationFrame(() => {
+      campo.focus();
+      campo.setSelectionRange(feito.inicio, feito.fim);
+    });
+  };
+
   const teclaNoTexto = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (mencao) {
       // ⚠️ Esc fecha SÓ a lista: sem parar aqui, a Gestão tiraria o foco do campo.
@@ -420,6 +433,16 @@ export function CompositorDaOs({
           onClick={() => arquivoRef.current?.click()}
         >
           <AnexoIcon size={16} />
+        </button>
+        {/* O ADR-037 manda a lista ficar (11 usos, 7 pessoas). Negrito e itálico, não. */}
+        <button
+          type="button"
+          className={botaoIcone}
+          aria-label="Lista"
+          title="Lista: põe “- ” no começo das linhas selecionadas (ou da linha do cursor)"
+          onClick={formatarLista}
+        >
+          <ListaIcon size={16} />
         </button>
         <input
           ref={arquivoRef}

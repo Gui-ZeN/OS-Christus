@@ -4,9 +4,9 @@ import { splitMessageQuote } from '../../utils/text';
 
 /**
  * O CORPO DE UMA MENSAGEM NA LINHA DO TEMPO DA GESTÃO NOVA (F3.2, 12/2026), na
- * Sinalização de Obra. Mesmo comportamento do `MessageBody` da Caixa, que continua lá
- * com a cara dela até a virada: a mensagem nova à vista e a conversa citada (respostas
- * e encaminhamentos de antes) recolhida atrás de um botão.
+ * Sinalização de Obra. Mesmo comportamento do `MessageBody` da Caixa (apagado na F3.12):
+ * a mensagem nova à vista e a conversa citada (respostas e encaminhamentos de antes)
+ * recolhida atrás de um botão.
  *
  * ⚠️ A REGRA DO CORTE NÃO MORA AQUI: é o `splitMessageQuote` de `utils/text`, o mesmo da
  * Caixa. Só a pele é desta tela (ADR-036: nada `roman-*` nas telas remodeladas).

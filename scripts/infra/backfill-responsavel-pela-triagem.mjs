@@ -2,7 +2,7 @@
  * Dá responsável às OS vivas que nunca tiveram um: quem fez a triagem.
  *
  * Desde 14/10/2026 aceitar a OS grava quem aceitou como responsável
- * (`src/views/inbox/responsavelAoAceitar.ts`). Antes disso aceitar não gravava
+ * (então em `src/views/inbox/responsavelAoAceitar.ts`, apagado na F3.5). Antes disso aceitar não gravava
  * ninguém, e a coluna "Responsável" da Gestão ficou cheia de "definir".
  *
  * De onde vem a pessoa: da entrada que o próprio sistema escreve ao aceitar —

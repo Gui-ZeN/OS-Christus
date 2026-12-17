@@ -1,3 +1,4 @@
+import { useNovidadesDaTela } from '../../novidades/estado';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ETAPA } from '../../../api/_lib/etapas.js';
 import {
@@ -7,18 +8,22 @@ import {
   AvisoIcon,
   BaixarDocumentoIcon,
   CarregandoIcon,
+  CriarOsIcon,
   FecharIcon,
   LocalIcon,
   OkCirculoIcon,
   PausaIcon,
   PessoaIcon,
+  PessoasIcon,
   SetaBaixoIcon,
   SetaDireitaIcon,
 } from '../../components/icons/src';
 import {
   acao,
+  acaoPrincipal,
   botaoIcone,
   linkBotao,
+  modo as botaoDeModo,
   numeroDaPlaca,
   placaFiltro,
   placaFiltroAzul,
@@ -33,11 +38,16 @@ import { useAtalhosDaLista } from '../../hooks/useAtalhosDaLista';
 import { useGravarResponsavel } from '../../hooks/useResponsavelDaOs';
 import { criarGuardaDeRascunhos, semRascunhoDe } from '../../hooks/compositorDaOs';
 import {
+  codigoDoResponsavel,
+  gravarFiltrosNaUrl,
   gravarOsNaUrl,
+  lerFiltrosDaUrl,
   lerOsDaUrl,
   lerRecorteDaUrl,
   lerTriarDaUrl,
   pedirRecorteNaUrl,
+  responsaveisDosCodigos,
+  tirarFiltrosDaUrl,
   tirarRecorteDaUrl,
   tirarTriarDaUrl,
 } from '../../navegacao/url';
@@ -46,8 +56,22 @@ import { baixarPdfDaLista } from '../../services/ticketsApi';
 import type { Ticket } from '../../types';
 import { mensagemDeErro } from '../../utils/errorMessage';
 import { linhaDaOs, type LinhaDeOs } from '../../utils/linhaDaOs';
-import { linhaDoPdf } from '../osboard/linhaDoPdf';
-import { ETAPAS_DA_FILA, PLACAS_DA_FILA, contarPlacas, filtrosDoPdf, recortarFila, type PlacaDaFila } from './fila';
+import { linhaDoPdf } from '../../utils/linhaDoPdf';
+import { MenuDeFiltro } from '../configuracoes/MenuDeFiltro';
+import { PublicFormView } from '../PublicFormView';
+import {
+  ETAPAS_DA_FILA,
+  ORDENS_DA_FILA,
+  PLACAS_DA_FILA,
+  SEM_RESPONSAVEL,
+  contarOpcoesDaFila,
+  contarPlacas,
+  equipeDaLinha,
+  filtrosDoPdf,
+  recortarFila,
+  type OrdemDaFila,
+  type PlacaDaFila,
+} from './fila';
 import { ID_DO_TEXTO_DO_COMPOSITOR } from './CompositorDaOs';
 import { ModalAtribuir } from './ModalAtribuir';
 import { ModalEditarOs } from './ModalEditarOs';
@@ -70,8 +94,8 @@ import {
 /**
  * GESTÃO (NOVA) — a lista de OS na Sinalização de Obra (F2.1a, 12/2026).
  *
- * Desenho: `.impeccable/prototipo/gestao.html`, aprovado pelo dono. Nasce AO LADO da
- * Gestão antiga (`OsBoardView`), que continua no menu até esta cobrir tudo. Selecionar
+ * Desenho: `.impeccable/prototipo/gestao.html`, aprovado pelo dono. Nasceu AO LADO da
+ * Gestão antiga (`OsBoardView`), que saiu na virada (F3.12). Selecionar
  * uma OS grava `?os=`, acende a linha e abre o painel de leitura (`PainelDaOs`, F2.1b);
  * o compositor do painel (F2.1c) escreve na OS; as ações (F2.1d) abrem modais, que desde
  * a F2.1e são os desta tela (nada da Gestão antiga); a água se aperta na linha e no painel,
@@ -158,7 +182,7 @@ function Dias({ linha }: { linha: LinhaDeOs }) {
 }
 
 export function GestaoView() {
-  const { currentUser, tickets, ticketsLoading, ticketsError, refreshTickets, navigateTo, setActiveTicketId } = useApp();
+  const { currentUser, tickets, ticketsLoading, ticketsError, refreshTickets } = useApp();
   const canAccess = currentUser?.role === 'Admin' || currentUser?.role === 'Gestor';
   const agora = useAgora();
 
@@ -196,8 +220,19 @@ export function GestaoView() {
   const bloqueado = osCarregando || osFalharam;
 
   // ── Tela ─────────────────────────────────────────────────────────────────────
-  const [placa, setPlaca] = useState<PlacaDaFila>('todas');
-  const [minhas, setMinhas] = useState(false);
+  // Placa, Minhas, ordem, Equipe e Responsável nascem da URL (F3.12, C2: a porta do Início),
+  // com a precedência de `filtrosDaQuery` (o recorte anula os filtros).
+  const [daUrl] = useState(lerFiltrosDaUrl);
+  const [placa, setPlaca] = useState<PlacaDaFila>(daUrl.placa);
+  const [minhas, setMinhas] = useState(daUrl.minhas);
+  const [ordem, setOrdem] = useState<OrdemDaFila>(daUrl.ordem);
+  const [equipes, setEquipes] = useState<string[]>(daUrl.equipes);
+  // ⚠️ CÓDIGOS, NÃO E-MAILS (`codigoDoResponsavel`): é o que vai para a URL. O filtro usa os
+  // e-mails, resolvidos contra a lista (`responsaveisValidos`).
+  const [responsaveis, setResponsaveis] = useState<string[]>(daUrl.responsaveis);
+  // A "Nova OS" (F3.12): o formulário logado ocupa a tela, e registrar volta com a OS aberta.
+  const [novaOs, setNovaOs] = useState(false);
+  const novaOsRef = useRef<HTMLButtonElement>(null);
   const [sedes, setSedes] = useState<string[]>([]);
   const [concluidas, setConcluidas] = useState(false);
   const [busca, setBusca] = useState('');
@@ -237,14 +272,68 @@ export function GestaoView() {
   // O que deu certo e não deixa rastro na tela (a OS excluída some): sem o vermelho do aviso.
   const [feito, setFeito] = useState<string | null>(null);
 
+  /*
+   * EQUIPE E RESPONSÁVEL (F3.12, paridade com a Gestão antiga): as opções saem das OS que a
+   * tela tem (todas, concluídas também), como lá: o diretório inteiro traria nomes sem OS.
+   * ⚠️ O QUE VEIO DA URL E NÃO É OPÇÃO NÃO VALE, mas só com a lista na mão: antes dela
+   * nenhuma equipe "existe", e a da URL se perderia antes de poder valer.
+   */
+  const opcoesDeEquipe = useMemo(
+    () => [...new Set(todas.map(equipeDaLinha).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pt-BR')),
+    [todas]
+  );
+  const nomesDosResponsaveis = useMemo(() => {
+    const nomes = new Map<string, string>();
+    for (const l of todas) if (l.responsavelEmail) nomes.set(l.responsavelEmail, l.responsavel || l.responsavelEmail);
+    return nomes;
+  }, [todas]);
+  const equipesValidas = useMemo(
+    () => (bloqueado ? equipes : equipes.filter(e => opcoesDeEquipe.includes(e))),
+    [bloqueado, equipes, opcoesDeEquipe]
+  );
+  const responsaveisValidos = useMemo(
+    () => (bloqueado ? [] : responsaveisDosCodigos(responsaveis, nomesDosResponsaveis.keys())),
+    [bloqueado, responsaveis, nomesDosResponsaveis]
+  );
+  // Antes da lista, o código da URL fica como veio (não dá para conferir ainda).
+  const responsaveisNaUrl = useMemo(
+    () => (bloqueado ? responsaveis : responsaveisValidos.map(codigoDoResponsavel)),
+    [bloqueado, responsaveis, responsaveisValidos]
+  );
+
   const termo = busca.trim();
   const meuEmail = currentUser?.email || '';
   const escolhas = useMemo(
-    () => ({ placa, minhas, sedes, concluidas, busca, meuEmail, recorte: recorte?.ids ?? null }),
-    [placa, minhas, sedes, concluidas, busca, meuEmail, recorte]
+    () => ({
+      placa,
+      minhas,
+      sedes,
+      concluidas,
+      busca,
+      meuEmail,
+      recorte: recorte?.ids ?? null,
+      ordem,
+      equipes: equipesValidas,
+      responsaveis: responsaveisValidos,
+    }),
+    [placa, minhas, sedes, concluidas, busca, meuEmail, recorte, ordem, equipesValidas, responsaveisValidos]
   );
   const linhas = useMemo(() => recortarFila(todas, escolhas), [todas, escolhas]);
   const contagem = useMemo(() => contarPlacas(todas, escolhas), [todas, escolhas]);
+  const contasDasOpcoes = useMemo(() => contarOpcoesDaFila(todas, escolhas), [todas, escolhas]);
+  const opcoesDoMenuDeEquipe = opcoesDeEquipe.map(e => ({ valor: e, rotulo: e, conta: contasDasOpcoes.equipes.get(e) || 0 }));
+  const opcoesDoMenuDeResponsavel = [
+    { valor: SEM_RESPONSAVEL, rotulo: 'Sem responsável', conta: contasDasOpcoes.responsaveis.get(SEM_RESPONSAVEL) || 0 },
+    ...[...nomesDosResponsaveis.entries()]
+      .sort((a, b) => a[1].localeCompare(b[1], 'pt-BR'))
+      .map(([email, nome]) => ({ valor: email, rotulo: nome, conta: contasDasOpcoes.responsaveis.get(email) || 0 })),
+  ];
+
+  // A URL acompanha os filtros (mexer num filtro reescreve); ao sair da tela, eles saem dela.
+  useEffect(() => {
+    gravarFiltrosNaUrl({ placa, minhas, ordem, equipes: equipesValidas, responsaveis: responsaveisNaUrl });
+  }, [placa, minhas, ordem, equipesValidas, responsaveisNaUrl]);
+  useEffect(() => () => tirarFiltrosDaUrl(), []);
 
   // Sedes das OS + as do cadastro que a pessoa alcança, como na Gestão antiga: sede
   // recém-criada, ainda sem OS, também aparece.
@@ -312,10 +401,6 @@ export function GestaoView() {
     setBusca('');
     buscaRef.current?.focus();
   };
-  const abrirNaCaixa = (id: string) => {
-    setActiveTicketId(id);
-    navigateTo('inbox');
-  };
   /** Qualquer filtro da Gestão tira o recorte dos Indicadores: ele não se soma a eles. */
   const sairDoRecorte = () => {
     if (!recorte) return;
@@ -327,6 +412,45 @@ export function GestaoView() {
     setBusca('');
     sairDoRecorte();
   };
+
+  /**
+   * A volta da "Nova OS" (F3.12). Registrada, a OS nova abre no painel (o `addTicket` já a
+   * pôs na lista) e o foco vai para a linha dela; desistindo, volta ao botão.
+   */
+  // `undefined`: não voltou; `null`: voltou sem registrar. Lido depois que a lista voltou à tela.
+  const voltouDaNovaOs = useRef<string | null | undefined>(undefined);
+  const voltarDaNovaOs = (criada?: string) => {
+    setNovaOs(false);
+    voltouDaNovaOs.current = criada || null;
+    if (criada) {
+      selecionar(criada);
+      setAviso(null);
+      setFeito(`${criada} registrada. Ela está aberta ao lado.`);
+    }
+  };
+  // ⚠️ Num efeito, e não num `requestAnimationFrame`: o registrar volta de um `await`, e o
+  // quadro seguinte podia chegar antes de a lista estar de volta no DOM.
+  useEffect(() => {
+    if (novaOs || voltouDaNovaOs.current === undefined) return;
+    const criada = voltouDaNovaOs.current;
+    voltouDaNovaOs.current = undefined;
+    const linha = criada ? document.querySelector<HTMLElement>(`[data-os="${CSS.escape(criada)}"] button`) : null;
+    if (criada) rolarAte(criada);
+    (linha || novaOsRef.current)?.focus();
+  }, [novaOs]);
+  // No formulário, o "Gestão" do menu do topo é o Voltar dele (pergunta antes de descartar o
+  // que foi escrito), como em Minhas solicitações. A tela já é a atual: sem isto, nada acontecia.
+  useEffect(() => {
+    if (!novaOs) return;
+    const noMenu = (event: globalThis.MouseEvent) => {
+      if (!(event.target as Element | null)?.closest('nav[aria-label="Telas"] button[aria-current="page"]')) return;
+      event.preventDefault();
+      event.stopPropagation();
+      document.querySelector<HTMLButtonElement>('[data-voltar-do-formulario]')?.click();
+    };
+    document.addEventListener('click', noMenu, true);
+    return () => document.removeEventListener('click', noMenu, true);
+  }, [novaOs]);
 
   /**
    * ⚠️ A ÁGUA DA LINHA NÃO ABRE A OS: o clique para no botão (`stopPropagation`), senão a
@@ -344,7 +468,7 @@ export function GestaoView() {
   /**
    * O PDF DA LISTA: as linhas são as da tela, na ordem da tela, e o recorte vai escrito
    * no papel (`filtrosDoPdf`). As colunas e o porquê de as linhas saírem daqui estão em
-   * `osboard/linhaDoPdf`; o servidor ainda confere o território de cada OS.
+   * `utils/linhaDoPdf`; o servidor ainda confere o território de cada OS.
    */
   const exportarPdf = async () => {
     if (gerandoPdf) return;
@@ -354,7 +478,9 @@ export function GestaoView() {
       const agoraDoPdf = new Date();
       const blob = await baixarPdfDaLista({
         linhas: linhas.map(l => linhaDoPdf(l.ticket, l.sede, agoraDoPdf)),
-        filtros: filtrosDoPdf(escolhas),
+        filtros: filtrosDoPdf(escolhas, valor =>
+          valor === SEM_RESPONSAVEL ? 'Sem responsável' : nomesDosResponsaveis.get(valor) || valor
+        ),
         total: tickets.length,
       });
       const url = URL.createObjectURL(blob);
@@ -463,7 +589,8 @@ export function GestaoView() {
   }, [selecionada, naLista]);
 
   useAtalhosDaLista({
-    ativo: canAccess,
+    // Com o formulário da Nova OS na tela, J/K/E/Esc não mexem na lista escondida.
+    ativo: canAccess && !novaOs,
     raizRef,
     buscaRef,
     total: linhas.length,
@@ -523,6 +650,8 @@ export function GestaoView() {
     return () => document.removeEventListener('mousedown', fora);
   }, [menuSedes]);
 
+  useNovidadesDaTela('gestao', canAccess && !osCarregando && !osFalharam);
+
   if (!canAccess) {
     return (
       <div className="flex min-h-0 flex-1 flex-col bg-sv-chao font-sv text-sv-tinta">
@@ -530,6 +659,28 @@ export function GestaoView() {
           <h1 className="text-[18px] font-semibold text-sv-tinta">A Gestão é do Admin e do Gestor.</h1>
           <p>Seu perfil{currentUser?.role ? ` (${currentUser.role})` : ''} acompanha as próprias solicitações pelo Início.</p>
         </div>
+      </div>
+    );
+  }
+
+  /*
+   * A NOVA OS (F3.12): o MESMO formulário logado de Minhas solicitações (F3.11), com o
+   * mesmo envio (`addTicket`). Nome e e-mail do cadastro, e-mail fixo: a OS nasce no nome
+   * de quem a abriu. Região e sede vêm do cadastro quando ele tem uma só; senão, escolhe-se.
+   */
+  if (novaOs) {
+    return (
+      <div className="flex min-h-0 flex-1 flex-col bg-sv-chao font-sv text-sv-tinta [--color-roman-primary:var(--sv-azul)]">
+        <PublicFormView
+          logado={{
+            nome: currentUser?.name || '',
+            email: currentUser?.email || '',
+            siteIds: currentUser?.siteIds,
+            regionIds: currentUser?.regionIds,
+            daGestao: true,
+          }}
+          onBack={voltarDaNovaOs}
+        />
       </div>
     );
   }
@@ -754,8 +905,10 @@ export function GestaoView() {
         aria-label="Buscar em todas as OS por número, assunto, sede, local, classificação, solicitante ou responsável"
       />
 
-      {/* Placas-filtro: as etapas, os recortes de problema e, à direita, os de quem olha. */}
-      <div role="toolbar" aria-label="Filtrar a lista de OS" className="flex flex-wrap items-center gap-1.5 border-b border-sv-regua px-[18px] py-3">
+      {/* Placas-filtro: as etapas, os recortes de problema e, à direita, os de quem olha.
+          A "Nova OS" fica fora da barra de filtros: ela não filtra, e o nome é o da placa. */}
+      <div className="flex items-start gap-3 border-b border-sv-regua px-[18px] py-3">
+      <div role="toolbar" aria-label="Filtrar a lista de OS" className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
         {PLACAS_DA_FILA.map(p => (
           <span key={p.id} className="contents">
             {p.separada && <span className="mx-1 w-px self-stretch bg-sv-regua" aria-hidden="true" />}
@@ -839,6 +992,36 @@ export function GestaoView() {
               </div>
             )}
           </div>
+          {/* Filtro de uma opção só não aparece (a mesma regra dos Indicadores), a não ser
+              que algo esteja marcado: sumir com o filtro ligado esconderia por que a lista encolheu. */}
+          {(opcoesDeEquipe.length > 1 || equipesValidas.length > 0) && (
+            <MenuDeFiltro
+              rotulo="Equipe"
+              icone={<PessoasIcon size={16} />}
+              opcoes={opcoesDoMenuDeEquipe}
+              marcados={equipesValidas}
+              disabled={bloqueado}
+              alinharDireita
+              onChange={valores => {
+                setEquipes(valores);
+                sairDoRecorte();
+              }}
+            />
+          )}
+          {(opcoesDoMenuDeResponsavel.length > 1 || responsaveisValidos.length > 0) && (
+            <MenuDeFiltro
+              rotulo="Responsável"
+              icone={<PessoaIcon size={16} />}
+              opcoes={opcoesDoMenuDeResponsavel}
+              marcados={responsaveisValidos}
+              disabled={bloqueado}
+              alinharDireita
+              onChange={valores => {
+                setResponsaveis(valores.map(codigoDoResponsavel));
+                sairDoRecorte();
+              }}
+            />
+          )}
           <button
             type="button"
             className={placaLeve}
@@ -875,7 +1058,30 @@ export function GestaoView() {
             )}
             {gerandoPdf ? 'Gerando PDF…' : 'PDF da lista'}
           </button>
+          {/* A ORDEM (F3.12, paridade com o "Parada há ↓↑" da Gestão antiga). Dois botões, e não
+              um que troca de nome: o leitor de tela diz qual está valendo. Não tira o recorte:
+              ordem não esconde OS. */}
+          <div role="group" aria-label="Ordem da lista" className="inline-flex items-center gap-1">
+            {ORDENS_DA_FILA.map(o => (
+              <button
+                key={o}
+                type="button"
+                className={botaoDeModo}
+                aria-pressed={ordem === o}
+                disabled={bloqueado}
+                title={o === 'parada' ? 'Travadas e sem andamento primeiro, depois as mais paradas na etapa' : 'As que entraram na etapa por último primeiro'}
+                onClick={() => setOrdem(o)}
+              >
+                {o === 'parada' ? 'Mais paradas' : 'Mais recentes'}
+              </button>
+            ))}
+          </div>
         </div>
+      </div>
+      <button ref={novaOsRef} type="button" className={acaoPrincipal} onClick={() => setNovaOs(true)}>
+        <CriarOsIcon size={16} />
+        Nova OS
+      </button>
       </div>
 
       {/* Sempre montada: região viva que nasce junto com o texto não é lida. */}
@@ -953,7 +1159,6 @@ export function GestaoView() {
                 sumiu={!aberta}
                 foraDoFiltro={Boolean(aberta) && !naLista}
                 onFechar={fechar}
-                onAbrirNaCaixa={abrirNaCaixa}
                 onAbrirOs={selecionar}
                 rascunhos={rascunhos}
                 onAcao={abrirAcao}

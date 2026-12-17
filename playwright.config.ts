@@ -16,10 +16,6 @@ export default defineConfig({
    * A convencao de nome ja existia; faltava o Playwright saber dela.
    */
   testMatch: '**/*.e2e.spec.ts',
-  // O spec legado tem skip condicional e IDs fixos (OS-0050): fora do glob padrão
-  // para não voltar por engano num `playwright test` sem argumentos. Ele continua
-  // disponível pelo script dedicado `test:e2e:lifecycle-legacy`.
-  testIgnore: ['lifecycle.e2e.spec.ts'],
   /**
    * SERIAL SEMPRE — no CI e aqui. Paralelo não é otimização, é ruído.
    *

@@ -60,8 +60,10 @@ export function descreverRecorte(filtros = {}, { total = 0, exibidas = 0 } = {})
   // "Minhas" de quem? De quem gerou: o nome sai no topo do papel ("Gerado em … · Fulano").
   if (filtros.minhas) estreita.push('Somente as minhas (responsável: quem gerou)');
 
-  // A Gestão nova não ordena por data: agrupa (travadas, sem andamento, o resto) e,
-  // dentro do grupo, a mais parada na etapa primeiro. "Mais recentes" ali seria falso.
+  // A Gestão manda `fila` (agrupa travadas, sem andamento e o resto; dentro do grupo, a
+  // mais parada na etapa primeiro) ou `recentes` (a que entrou na etapa por último
+  // primeiro). `parada` era da Gestão antiga, que saiu na F3.12: fica porque o servidor
+  // recebe o que um cliente em cache ainda mandar.
   const ordem = filtros.ordem === 'parada'
     ? 'Mais paradas primeiro'
     : filtros.ordem === 'fila'

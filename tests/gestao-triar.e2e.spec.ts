@@ -1,16 +1,14 @@
 import { expect, test, type Page } from '@playwright/test';
 import { getApps, initializeApp } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
-import { loginWithPassword } from './e2e/login';
-import { irPara } from './e2e/navegar';
+import { desligarNovidades } from './e2e/login';
 
 /**
  * O TRIAR NA GESTÃO (F3.5, 12/2026): a OS sai de Nova OS pela ação `aceitar` (equipe,
  * urgência e o LOCAL escolhido) ou recusada (cancelamento com motivo). Os testes conferem o
  * DOCUMENTO e o que a tela MANDOU: a tela diria "aceita" nos dois casos.
  *
- * Também: o "Aceitar OS" da Caixa leva a este modal (não grava mais por PATCH), e o "Editar
- * OS" corrige ambiente e andar pela ação `corrigir-local`.
+ * Também: o "Editar OS" corrige ambiente e andar pela ação `corrigir-local`.
  *
  * As OS nascem aqui e saem no fim.
  */
@@ -22,7 +20,6 @@ const OS = {
   outro: 'OS-99802',
   recusar: 'OS-99803',
   hostil: 'OS-99804',
-  caixa: 'OS-99805',
   velha: 'OS-99806',
   corrigir: 'OS-99807',
   vizinha: 'OS-99808',
@@ -102,6 +99,8 @@ async function entrarNaOs(page: Page, id: string, extra = '') {
     const original = storage.getItem.bind(storage);
     storage.getItem = (key: string) => (key.startsWith(PREFIX) ? '1' : original(key));
   });
+  // A tela chega por link, sem o `loginWithPassword`: as Novidades (F3.12) ficam desligadas aqui.
+  await desligarNovidades(page);
   await page.goto(`/?view=gestao&os=${id}${extra}`);
   await page.getByLabel('E-mail institucional').fill(adminEmail);
   await page.getByLabel('Senha').fill(password);
@@ -324,28 +323,6 @@ test.describe('Gestão: Triar (F3.5)', () => {
     // A escolha continua lá.
     await expect(chip(dialogo, /^Banheiro\/vestiário · do assunto$/)).toHaveAttribute('aria-pressed', 'true');
     expect((await lerOs(OS.velha)).status).toBe('Nova OS');
-  });
-
-  test('Caixa: "Aceitar OS" não grava nada e leva à Gestão nesta OS com o Triar aberto', async ({ page }) => {
-    await semearOs(OS.caixa, 'E2E Caixa leva ao Triar');
-    const { patches, acoes } = pedidos(page);
-    await loginWithPassword(page, adminEmail, password);
-    await irPara(page, 'Caixa de Entrada');
-    await page.getByText('E2E Caixa leva ao Triar').first().click();
-    // A 1366 o painel de propriedades da Caixa fica atrás do botão "Painel da OS".
-    const painelDaCaixa = page.getByRole('button', { name: 'Painel da OS', exact: true });
-    if (await painelDaCaixa.isVisible()) await painelDaCaixa.click();
-    await page.getByRole('button', { name: 'Aceitar OS' }).first().click();
-
-    const dialogo = page.getByRole('dialog', { name: `Triar ${OS.caixa}` });
-    await expect(dialogo).toBeVisible({ timeout: 20000 });
-    await expect(page.getByRole('region', { name: `OS ${OS.caixa}` })).toBeVisible();
-    // O pedido do Triar sai da URL: recarregar depois não reabre o modal. A OS fica.
-    await expect.poll(() => new URL(page.url()).searchParams.get('triar')).toBeNull();
-    expect(new URL(page.url()).searchParams.get('os')).toBe(OS.caixa);
-    expect(patches.filter(p => 'status' in (p.updates || {}))).toEqual([]);
-    expect(acoes).toEqual([]);
-    expect((await lerOs(OS.caixa)).status).toBe('Nova OS');
   });
 
   test('Editar OS: ambiente e andar pela ação corrigir-local, com a entrada interna; nada pelo PATCH', async ({ page }) => {

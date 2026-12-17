@@ -358,10 +358,11 @@ test.describe('Catálogo', () => {
 
   test('o Usuário não tem o Catálogo, nem pelo menu nem pela URL', async ({ page }) => {
     await loginWithPassword(page, usuarioEmail, password);
-    await expect(page.locator('aside nav').getByTitle('Catálogo', { exact: true })).toHaveCount(0);
+    await expect(menuDoTopo(page)).toBeVisible({ timeout: 20000 });
+    await expect(menuDoTopo(page).getByRole('button', { name: 'Catálogo', exact: true })).toHaveCount(0);
     await page.goto('/?view=catalogo');
     // Espera a tela do papel montar antes de conferir a ausência (senão passaria vazio).
-    await expect(page.locator('aside nav, nav[aria-label="Telas"]').first()).toBeVisible({ timeout: 20000 });
+    await expect(menuDoTopo(page)).toBeVisible({ timeout: 20000 });
     await expect(page.getByRole('heading', { name: 'Catálogo técnico' })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Novo serviço', exact: true })).toHaveCount(0);
   });

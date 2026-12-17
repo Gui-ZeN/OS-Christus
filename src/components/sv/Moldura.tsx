@@ -10,7 +10,8 @@ import {
   type Ref,
 } from 'react';
 import { createPortal } from 'react-dom';
-import { BuscarIcon, LuaIcon, SetaBaixoIcon, SolIcon } from '../icons/src';
+import { BuscarIcon, LuaIcon, NotificacaoIcon, SetaBaixoIcon, SolIcon } from '../icons/src';
+import { useIndiceDasNovidades } from '../../novidades/estado';
 import { Marca } from './Marca';
 
 /**
@@ -25,7 +26,12 @@ import { Marca } from './Marca';
  * passava da borda era a conta e o Sair (medido pelo `largura-da-tela`). Entre 1024 e
  * 1280 o "Escuro" vira só o ícone (o nome segue para o leitor de tela).
  *
- * Quem decide QUAIS telas aparecem é o `App`, com as mesmas flags de acesso da lateral:
+ * ⚠️ COM O INÍCIO NO MENU (F3.12, oito telas) A LINHA DE 1024 ESTOUROU 39px: a conta saía
+ * da borda com a busca da Gestão no topo (medido pelo `largura-da-tela`, painel em 1024).
+ * Entre 1024 e 1280 os vãos encolhem (22→16 entre os blocos, 16→14 entre as telas) e a
+ * busca cede até 120px.
+ *
+ * Quem decide QUAIS telas aparecem é o `App`, com as flags de acesso de cada papel:
  * aqui só se desenha a lista que chega. Esconder item é conforto; quem nega é o servidor.
  *
  * ⚠️ O ANEL DE FOCO vem da regra global de `index.css` (fora de `@layer`, vence o
@@ -54,14 +60,6 @@ export interface MolduraProps {
   telaAtual: string;
   /** O menu do topo, já filtrado pelo papel, na ordem dos protótipos. */
   telas: TelaDaMoldura[];
-  /**
-   * ⚠️ TRANSITÓRIO, SAI NA F3.12 (a virada): as telas antigas que ainda não têm lugar no
-   * topo (Caixa, Gestão de OS, Hoje) precisam continuar alcançáveis a partir de
-   * uma tela remodelada até a virada (ADR-037, "cuidado de momento"). A Auditoria saiu daqui
-   * na F3.8: virou aba de Configurações. Moram no menu da
-   * conta para não disputar o topo com as telas que ficam.
-   */
-  telasAntigas: TelaDaMoldura[];
   onIr: (view: string) => void;
   nome: string;
   papel: string;
@@ -75,7 +73,6 @@ export interface MolduraProps {
 export function Moldura({
   telaAtual,
   telas,
-  telasAntigas,
   onIr,
   nome,
   papel,
@@ -91,10 +88,10 @@ export function Moldura({
 
   return (
     <div className="flex h-screen flex-col overflow-hidden bg-sv-chao font-sv text-[14px] leading-[1.45] text-sv-tinta">
-      <header className="relative z-[90] flex min-h-[52px] shrink-0 items-center gap-[22px] bg-sv-topo px-[18px] text-sv-topo-tinta [--color-roman-primary:var(--sv-topo-tinta)] max-lg:flex-wrap max-lg:gap-x-3.5 max-lg:gap-y-2 max-lg:px-3 max-lg:py-2">
+      <header className="relative z-[90] flex min-h-[52px] shrink-0 items-center gap-[22px] bg-sv-topo px-[18px] max-xl:gap-4 text-sv-topo-tinta [--color-roman-primary:var(--sv-topo-tinta)] max-lg:flex-wrap max-lg:gap-x-3.5 max-lg:gap-y-2 max-lg:px-3 max-lg:py-2">
         <Marca tamanho={26} tom="escuro" className="shrink-0" />
-        <div ref={setEspacoDaBusca} className="flex min-w-[140px] max-w-[600px] flex-1 empty:hidden max-lg:order-4 max-lg:min-w-0 max-lg:max-w-none max-lg:basis-full" />
-        <nav aria-label="Telas" className="flex shrink-0 gap-5 max-xl:gap-4 max-lg:order-3 max-lg:shrink max-lg:basis-full max-lg:flex-wrap max-lg:gap-x-3.5 max-lg:gap-y-0">
+        <div ref={setEspacoDaBusca} className="flex min-w-[140px] max-w-[600px] flex-1 empty:hidden max-xl:min-w-[120px] max-lg:order-4 max-lg:min-w-0 max-lg:max-w-none max-lg:basis-full" />
+        <nav aria-label="Telas" className="flex shrink-0 gap-5 max-xl:gap-3.5 max-lg:order-3 max-lg:shrink max-lg:basis-full max-lg:flex-wrap max-lg:gap-x-3.5 max-lg:gap-y-0">
           {telas.map(tela => {
             const conta = tela.contador && tela.contador > 0 ? tela.contador : 0;
             return (
@@ -127,7 +124,7 @@ export function Moldura({
             <TemaIcon size={16} />
             <span className="max-xl:sr-only">{temaSeguinte.rotulo}</span>
           </button>
-          <MenuDaConta nome={nome} papel={papel} telasAntigas={telasAntigas} onIr={onIr} onSair={onSair} />
+          <MenuDaConta nome={nome} papel={papel} onSair={onSair} />
         </div>
       </header>
       <main className="flex min-h-0 flex-1 flex-col overflow-hidden">
@@ -149,18 +146,13 @@ const itemDoMenu =
  * são botões comuns, alcançados pelo Tab, sem as setas que um menu ARIA prometeria.
  * Fecha com Esc (o foco volta ao nome), clique fora e Tab para fora dele.
  */
-function MenuDaConta({
-  nome,
-  papel,
-  telasAntigas,
-  onIr,
-  onSair,
-}: Pick<MolduraProps, 'nome' | 'papel' | 'telasAntigas' | 'onIr' | 'onSair'>) {
+function MenuDaConta({ nome, papel, onSair }: Pick<MolduraProps, 'nome' | 'papel' | 'onSair'>) {
   const [aberto, setAberto] = useState(false);
   const raizRef = useRef<HTMLDivElement>(null);
   const botaoRef = useRef<HTMLButtonElement>(null);
   const idDoMenu = useId();
-  const idDasAntigas = useId();
+  // As Novidades da virada (F3.12): o item só existe com o `<Novidades>` montado no App.
+  const novidades = useIndiceDasNovidades();
 
   useEffect(() => {
     if (!aberto) return;
@@ -182,11 +174,6 @@ function MenuDaConta({
       document.removeEventListener('keydown', esc, true);
     };
   }, [aberto]);
-
-  const ir = (view: string) => {
-    setAberto(false);
-    onIr(view);
-  };
 
   return (
     <div
@@ -221,20 +208,23 @@ function MenuDaConta({
             <span className="font-semibold [overflow-wrap:anywhere]">{nome}</span>
             <span className="text-[13px] text-sv-tinta-2">{papel}</span>
           </div>
-          {telasAntigas.length > 0 && (
+          {novidades && (
             <div className="border-t border-sv-regua pt-1.5">
-              <span id={idDasAntigas} className="block px-2 pb-1 text-[12px] font-semibold text-sv-tinta-2">
-                Telas antigas
-              </span>
-              <ul aria-labelledby={idDasAntigas} className="m-0 grid list-none gap-0.5 p-0">
-                {telasAntigas.map(tela => (
-                  <li key={tela.view}>
-                    <button type="button" className={itemDoMenu} onClick={() => ir(tela.view)}>
-                      {tela.rotulo}
-                    </button>
-                  </li>
-                ))}
-              </ul>
+              <button
+                type="button"
+                className={`${itemDoMenu} gap-2 font-semibold`}
+                onClick={() => {
+                  // ⚠️ O foco vai ao nome ANTES: o índice devolve o foco a quem estava com ele
+                  // ao abrir, e este item some junto com o menu.
+                  botaoRef.current?.focus();
+                  setAberto(false);
+                  novidades.abrir();
+                }}
+              >
+                <NotificacaoIcon size={16} className="shrink-0 text-sv-tinta-2" />
+                Novidades
+                <small className="ml-auto text-[12.5px] font-normal text-sv-tinta-2 tabular-nums">{novidades.resumo}</small>
+              </button>
             </div>
           )}
           <div className="mt-1 border-t border-sv-regua pt-1.5">

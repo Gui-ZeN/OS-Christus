@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { getApps, initializeApp } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
+import { abrirNaGestao } from './e2e/gestaoNova';
 import { loginWithPassword } from './e2e/login';
 
 /**
@@ -14,6 +15,11 @@ import { loginWithPassword } from './e2e/login';
  *    etapa JÁ tinha mudado, com o 1º motivo, e a tela dizia "a etapa não mudou".
  *
  * O teste confere o DOCUMENTO, não só a tela.
+ *
+ * F3.12 (g1): era o modal da Gestão antiga (um select de etapa); agora é o "Trocar etapa" do
+ * painel da Gestão (`ModalTrocarEtapa`, destinos em botões). A ação e as duas garantias são
+ * as mesmas. O 1º caso também cobre o "liberar para orçamento" da Caixa
+ * (`inbox-stage-change`, caso 1): Em análise → Em orçamento grava "Aguardando Orçamento".
  */
 const loginEmail = process.env.E2E_LOGIN_EMAIL || 'admin@test.local';
 const loginPassword = process.env.E2E_LOGIN_PASSWORD || 'Test@123456';
@@ -70,17 +76,17 @@ async function semearOs(os: { id: string; subject: string }, extra: Record<strin
 }
 
 /**
- * Abre a Gestão e o modal "Trocar etapa" da OS. Os campos do modal são <label> que
- * envolvem o controle: o nome acessível inclui a opção escolhida, por isso o seletor de
- * etapa é pego como o 1º combobox do diálogo e os outros por prefixo.
+ * Abre a OS na Gestão e o modal "Trocar etapa" do painel. Os campos de classificação são
+ * <label> que envolvem o controle: o nome acessível inclui a opção escolhida, por isso são
+ * pegos por prefixo.
  */
 async function abrirTrocaDeEtapa(page: Page, osId: string) {
   await loginWithPassword(page, loginEmail, loginPassword);
-  await page.goto('/?view=os-board');
-  const linha = page.locator('table tbody tr').filter({ hasText: osId });
-  await expect(linha).toHaveCount(1);
-  await linha.getByTitle('Trocar a etapa').click();
-  await expect(page.getByRole('heading', { name: 'Trocar etapa' })).toBeVisible();
+  const painel = await abrirNaGestao(page, osId);
+  await painel.getByRole('button', { name: 'Trocar etapa', exact: true }).click();
+  const dialogo = page.getByRole('dialog', { name: 'Trocar etapa' });
+  await expect(dialogo).toBeVisible();
+  return dialogo;
 }
 
 test.describe('Trocar etapa na Gestão', () => {
@@ -116,21 +122,23 @@ test.describe('Trocar etapa na Gestão', () => {
       if (r.method() === 'POST' && url.searchParams.get('route') === 'acao') acoes.push(JSON.parse(r.postData() || '{}'));
     });
 
-    await abrirTrocaDeEtapa(page, SEM_CLASSIFICACAO.id);
-    await page.getByRole('dialog').getByRole('combobox').first().selectOption('Em orçamento');
+    const dialogo = await abrirTrocaDeEtapa(page, SEM_CLASSIFICACAO.id);
+    // Avançar não pede motivo (F2.1e); o "…" diz que este destino ainda pede algo.
+    await dialogo.getByRole('button', { name: 'Avançar · Em orçamento…' }).click();
 
-    // O campo aparece PORQUE o destino exige — e sem ele o botão não salva.
+    // O campo aparece PORQUE o destino exige — e sem ele nada é gravado.
     // Em análise sem classificação a OS está travada, e a frase é a da trava.
-    await expect(page.getByText('Falta classificar o serviço.')).toBeVisible();
-    await page.getByRole('dialog').getByLabel('Por quê').fill('Orçamento direto: escopo já conhecido.');
-    const salvar = page.getByRole('dialog').getByRole('button', { name: 'Trocar etapa', exact: true });
-    await expect(salvar).toBeDisabled();
-
-    await page.getByRole('dialog').getByLabel(/^Macroserviço/).selectOption(MACRO.id);
-    await page.getByRole('dialog').getByLabel(/^Serviço/).selectOption(SERVICO.id);
-    await expect(salvar).toBeEnabled();
+    await expect(dialogo.getByText('Falta classificar o serviço.', { exact: true })).toBeVisible();
+    const salvar = dialogo.getByRole('button', { name: 'Mover para Em orçamento', exact: true });
     await salvar.click();
-    await expect(page.getByRole('heading', { name: 'Trocar etapa' })).toHaveCount(0);
+    await expect(dialogo.getByRole('alert')).toContainText('Classifique o serviço');
+    await page.waitForTimeout(300);
+    expect(acoes).toEqual([]);
+
+    await dialogo.getByLabel(/^Macroserviço/).selectOption(MACRO.id);
+    await dialogo.getByLabel(/^Serviço/).selectOption(SERVICO.id);
+    await salvar.click();
+    await expect(dialogo).toHaveCount(0);
 
     await expect.poll(async () => (await lerOs(SEM_CLASSIFICACAO.id)).status, { timeout: 15000 }).toBe('Aguardando Orçamento');
     const os = await lerOs(SEM_CLASSIFICACAO.id);
@@ -175,18 +183,22 @@ test.describe('Trocar etapa na Gestão', () => {
     );
 
     await abrirTrocaDeEtapa(page, CHAVE_USADA.id);
-    await page.getByRole('dialog').getByRole('combobox').first().selectOption('Cancelada');
-    await page.getByRole('dialog').getByLabel('Por quê').fill(primeiroMotivo);
-    await page.getByRole('dialog').getByRole('button', { name: 'Trocar etapa', exact: true }).click();
+    // ⚠️ O diálogo é pego sem o nome: com a OS já Cancelada (o refresh depois da resposta
+    // perdida), o mesmo modal passa a se chamar "Reabrir a OS".
+    const dialogo = page.getByRole('dialog');
+    await dialogo.getByRole('button', { name: 'Cancelar OS…' }).click();
+    const motivo = dialogo.getByPlaceholder('Uma linha basta');
+    await motivo.fill(primeiroMotivo);
+    await dialogo.getByRole('button', { name: 'Cancelar a OS', exact: true }).click();
 
-    const alerta = page.getByRole('dialog').getByRole('alert');
+    const alerta = dialogo.getByRole('alert');
     await expect(alerta).toContainText('pode ter sido gravada');
     await expect(alerta).not.toContainText(/a etapa não mudou/i);
     await expect.poll(async () => (await lerOs(CHAVE_USADA.id)).status, { timeout: 15000 }).toBe('Cancelada');
 
     // A pessoa edita o motivo e tenta de novo: mesma chave, outro pedido.
-    await page.getByRole('dialog').getByLabel('Por quê').fill(segundoMotivo);
-    await page.getByRole('dialog').getByRole('button', { name: 'Trocar etapa', exact: true }).click();
+    await motivo.fill(segundoMotivo);
+    await dialogo.getByRole('button', { name: 'Cancelar a OS', exact: true }).click();
     await expect(alerta).toContainText('Uma tentativa anterior já foi gravada');
     await expect(alerta).not.toContainText(/a etapa não mudou/i);
 

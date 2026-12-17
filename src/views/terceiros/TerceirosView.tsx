@@ -1,3 +1,4 @@
+import { useNovidadesDaTela } from '../../novidades/estado';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { slugify } from '../../../api/_lib/text.js';
 import {
@@ -18,6 +19,7 @@ import { COMMITMENT_STATE } from '../../constants/agenda';
 import { useApp } from '../../context/AppContext';
 import { useAtalhosDaLista } from '../../hooks/useAtalhosDaLista';
 import { useToast } from '../../hooks/useToast';
+import { gravarOsNaUrl } from '../../navegacao/url';
 import { ApiError } from '../../services/apiClient';
 import { fetchCatalog, type CatalogSite } from '../../services/catalogApi';
 import { fetchCommitmentsComCobertura, type HydratedCommitment } from '../../services/commitmentsApi';
@@ -86,7 +88,7 @@ interface Confirmar {
 }
 
 export function TerceirosView() {
-  const { currentUser, tickets, ticketsLoading, navigateTo, setActiveTicketId } = useApp();
+  const { currentUser, tickets, ticketsLoading, navigateTo } = useApp();
   const canAccess = currentUser?.role === 'Admin' || currentUser?.role === 'Gestor';
 
   // ── Dados ────────────────────────────────────────────────────────────────────
@@ -280,9 +282,10 @@ export function TerceirosView() {
     buscaRef.current?.focus();
   };
 
+  // A OS abre na Gestão (`?os=`, lido ao montar), desde que a Caixa saiu (F3.12).
   const abrirOs = (id: string) => {
-    setActiveTicketId(id);
-    navigateTo('inbox');
+    gravarOsNaUrl(id);
+    navigateTo('gestao');
   };
 
   const copiar = (texto: string, aviso: string) => {
@@ -542,6 +545,8 @@ export function TerceirosView() {
     document.addEventListener('mousedown', fora);
     return () => document.removeEventListener('mousedown', fora);
   }, [menuAberto]);
+
+  useNovidadesDaTela('terceiros', canAccess && !(vendorsLoading && directoryVendors.length === 0) && !vendorsLoadFailed);
 
   if (!canAccess) {
     return (
@@ -1025,7 +1030,7 @@ export function TerceirosView() {
                 onDesativar={() => pedirDesativar(aberta)}
                 onReativar={() => void alternarAtivo(aberta, true)}
                 onAbrirOs={abrirOs}
-                onVerGestao={() => navigateTo('os-board')}
+                onVerGestao={() => navigateTo('gestao')}
                 onCopiar={copiar}
               />
             ) : (

@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { getApps, initializeApp } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
-import { loginWithPassword } from './e2e/login';
+import { loginWithPassword, desligarNovidades } from './e2e/login';
 import { irPara } from './e2e/navegar';
 import { textoDoPdf } from './pdfTexto';
 
@@ -28,6 +28,8 @@ async function entrarPeloLink(page: Page, url: string, email: string) {
     const original = storage.getItem.bind(storage);
     storage.getItem = (key: string) => (key.startsWith(PREFIX) ? '1' : original(key));
   });
+  // A tela chega por link, sem o `loginWithPassword`: as Novidades (F3.12) ficam desligadas aqui.
+  await desligarNovidades(page);
   await page.goto(url);
   await page.getByLabel('E-mail institucional').fill(email);
   await page.getByLabel('Senha').fill(password);
@@ -35,8 +37,8 @@ async function entrarPeloLink(page: Page, url: string, email: string) {
 }
 
 async function abrirGestaoNova(page: Page) {
-  // Da lateral (o login cai no Hoje); a Gestão abre na barra do topo (F3.1).
-  await page.getByTitle('Gestão', { exact: true }).click();
+  // O login cai no Início (F3.12); a Gestão é um item do menu do topo.
+  await irPara(page, 'Gestão');
   await expect(page.getByRole('heading', { name: 'Gestão', exact: true })).toBeVisible();
 }
 
@@ -74,9 +76,10 @@ test.describe('Gestão (nova)', () => {
     await expect(page.getByRole('region', { name: `OS ${id}` })).toBeVisible();
     await expect(page.locator(`tr[data-os="${id}"] button[aria-current="true"]`)).toBeVisible();
 
-    // Sair da tela leva o parâmetro embora: ele é da Gestão, não do app. Da Gestão, a
-    // Caixa só se alcança pelas "Telas antigas" do menu da conta (até a F3.12).
-    await irPara(page, 'Caixa de Entrada');
+    // Sair da tela leva o parâmetro embora: ele é da Gestão, não do app. (Era a Caixa até a
+    // F3.12; qualquer outra tela do menu do topo prova o mesmo.)
+    await irPara(page, 'Indicadores');
+    await expect(page.getByRole('heading', { name: 'Indicadores', level: 1 })).toBeVisible();
     await expect(page).not.toHaveURL(/[?&]os=/);
   });
 
@@ -145,7 +148,6 @@ test.describe('Gestão (nova)', () => {
   test('o papel aposentado (Diretor) não entra, nem pela URL da Gestão', async ({ page }) => {
     await entrarPeloLink(page, '/?view=gestao&os=OS-0001', directorEmail);
     await expect(page.getByText(/não existe mais no sistema/i)).toBeVisible({ timeout: 20000 });
-    await expect(page.getByTitle('Gestão', { exact: true })).toHaveCount(0);
     await expect(page.getByRole('navigation', { name: 'Telas' })).toHaveCount(0);
     await expect(page.getByRole('heading', { name: 'Gestão', exact: true })).toHaveCount(0);
     await expect(page.locator('table tbody tr[data-os]')).toHaveCount(0);
@@ -190,7 +192,6 @@ test.describe('Gestão (nova)', () => {
 
   test('o Usuario não vê o item no menu e é mandado embora pela URL', async ({ page }) => {
     await loginWithPassword(page, usuarioEmail, password);
-    await expect(page.getByTitle('Gestão', { exact: true })).toHaveCount(0);
     // Desde a F3.11 o Usuario está na moldura do topo: o menu existe, sem a Gestão.
     await expect(page.getByRole('navigation', { name: 'Telas' }).getByRole('button')).toHaveText(['Minhas solicitações', 'Indicadores']);
 
@@ -351,39 +352,6 @@ test.describe('Gestão (nova): o painel lê o histórico inteiro', () => {
     expect(falhas).toBe(1);
   });
 
-  /**
-   * ⚠️ O "carregar anteriores" saiu da InboxView para um hook que as duas telas usam.
-   * A Caixa precisa continuar igual: primeira página pelo gatilho dela (o do contexto),
-   * a anterior pelo botão.
-   */
-  test('na Caixa, o "carregar anteriores" continua trazendo a entrada mais antiga', async ({ page }) => {
-    const primeiras: string[] = [];
-    page.on('request', r => {
-      if (pedidoDaPrimeiraPagina(new URL(r.url()))) primeiras.push(r.url());
-    });
-    await loginWithPassword(page, adminEmail, password);
-    await irPara(page, 'Caixa de Entrada');
-    await page.getByText('E2E Gestão: histórico longo').first().click();
-    await expect(page.getByText(COM_SUBCOLECAO).first()).toBeVisible();
-
-    const botao = page.getByRole('button', { name: 'Carregar mensagens anteriores' });
-    await expect(botao).toBeVisible({ timeout: 15000 });
-    await expect(page.getByText(MAIS_ANTIGA)).toHaveCount(0);
-    await botao.click();
-    await expect(page.getByText(MAIS_ANTIGA)).toBeVisible({ timeout: 15000 });
-    expect(primeiras).toHaveLength(1);
-  });
-
-  test('"Abrir na Caixa" leva a Caixa para a OS do painel', async ({ page }) => {
-    await entrarPeloLink(page, `/?view=gestao&os=${SEM_HISTORICO}`, adminEmail);
-    const painel = page.getByRole('region', { name: `OS ${SEM_HISTORICO}` });
-    await expect(painel).toBeVisible({ timeout: 20000 });
-    await painel.getByRole('button', { name: 'Abrir na Caixa' }).click();
-    await expect(page.getByRole('heading', { name: 'Gestão', exact: true })).toHaveCount(0);
-    await expect(page.getByText('E2E Gestão: sem histórico').first()).toBeVisible();
-    await expect(page.locator('#ticket-list-drawer [aria-current="true"]')).toContainText(SEM_HISTORICO);
-  });
-
   test('OS sem histórico diz que não há nada, e o detalhe abre com os dados da OS', async ({ page }) => {
     await entrarPeloLink(page, `/?view=gestao&os=${SEM_HISTORICO}`, adminEmail);
     const painel = page.getByRole('region', { name: `OS ${SEM_HISTORICO}` });
@@ -518,20 +486,17 @@ test.describe('Gestão (nova): ressalvas da auditoria da F2.1b', () => {
     await expect(pa.getByText('As mensagens anteriores não carregaram')).toBeVisible();
   });
 
-  test('a OS some da lista com o painel aberto: aviso, sem "Abrir na Caixa", e o J vai para a primeira linha', async ({ page }) => {
+  test('a OS some da lista com o painel aberto: aviso, e o J vai para a primeira linha', async ({ page }) => {
     test.setTimeout(150000);
     await entrarPeloLink(page, `/?view=gestao&os=${SOME}`, adminEmail);
     const painel = painelDe(page, SOME);
     await expect(painel.getByText('E2E Gestão: vai sumir')).toBeVisible({ timeout: 20000 });
-    await expect(painel.getByRole('button', { name: 'Abrir na Caixa' })).toBeVisible();
+    // Desde a virada (F3.12) não há Caixa: o "Abrir na Caixa" não existe nem com a OS na lista.
+    await expect(painel.getByRole('button', { name: 'Abrir na Caixa' })).toHaveCount(0);
 
     await sumirComOPainelAberto(page, SOME);
     await expect(painel.getByText(/Esta OS saiu da sua lista/)).toBeVisible();
     await expect(painel.getByText('E2E Gestão: vai sumir')).toBeVisible();
-    // A Caixa cairia na primeira OS da lista: agir nela achando que era esta.
-    // `soft`: o J, logo abaixo, é outro defeito e precisa ser medido mesmo com este vermelho.
-    await expect.soft(painel.getByRole('button', { name: 'Abrir na Caixa' })).toHaveCount(0);
-
     const primeira = await page.locator('table tbody tr[data-os]').first().getAttribute('data-os');
     await page.keyboard.press('j');
     await expect(page).toHaveURL(new RegExp(`[?&]os=${primeira}(&|$)`));

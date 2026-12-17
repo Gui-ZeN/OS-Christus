@@ -2,7 +2,6 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { ETAPA } from '../../../api/_lib/etapas.js';
 import { rotuloDoAmbiente, rotuloDoAndar } from '../../../api/_lib/localDaOs.js';
 import {
-  AbrirForaIcon,
   AguaIcon,
   AlertaCirculoIcon,
   AnexoIcon,
@@ -49,7 +48,7 @@ import { MenuDaOs } from './MenuDaOs';
  * `ModalQuandoAnda`), e a OS encerrada diz "como fechou" no lugar do "quando anda". Desde
  * a F3.2 herda da Caixa os anexos da OS ("Anexos (N)", ao fim da linha de sede e local),
  * o "Ver como o solicitante vê" e o "Excluir OS" (só Admin), esses dois no "⋯" do
- * cabeçalho (`MenuDaOs`). O que ainda só a Caixa faz fica atrás do "Abrir na Caixa".
+ * cabeçalho (`MenuDaOs`). Desde a virada (F3.12) não há mais Caixa para onde mandar.
  *
  * ⚠️ OS QUE SUMIU DA LISTA NÃO TEM AÇÃO: foi apagada ou deixou o território, o servidor
  * recusaria, e os modais leem a OS viva do contexto, onde ela não está mais.
@@ -267,8 +266,8 @@ function ComoFechou({ ticket }: { ticket: Ticket }) {
 }
 
 /**
- * "Quando anda": a mesma leitura da faixa da Caixa (`NextActionStrip`) — a próxima ação
- * escrita por alguém ganha da proposta do sistema; suspensa diz até quando. Com
+ * "Quando anda": a mesma leitura da faixa da Caixa (`NextActionStrip`, apagada na F3.12):
+ * a próxima ação escrita por alguém ganha da proposta do sistema; suspensa diz até quando. Com
  * `onCombinar`, o link "combinar" (nada escrito por ninguém) ou "mudar" abre o modal.
  */
 function QuandoAnda({ ticket, agora, onCombinar }: { ticket: Ticket; agora: Date; onCombinar?: () => void }) {
@@ -481,7 +480,6 @@ export interface PainelDaOsProps {
   /** Está na lista, mas fora do filtro marcado. */
   foraDoFiltro: boolean;
   onFechar: () => void;
-  onAbrirNaCaixa: (id: string) => void;
   /** Abre outra OS no painel: o "Voltar à OS-A" do envio que falhou com a pessoa aqui (F3.3). */
   onAbrirOs: (id: string) => void;
   /** Os rascunhos do compositor, por OS: moram na Gestão para sobreviver ao painel fechado. */
@@ -517,7 +515,6 @@ export function PainelDaOs({
   sumiu,
   foraDoFiltro,
   onFechar,
-  onAbrirNaCaixa,
   onAbrirOs,
   rascunhos,
   onAcao,
@@ -547,7 +544,7 @@ export function PainelDaOs({
   const [anterioresFalharam, setAnterioresFalharam] = useState<ReadonlySet<string>>(() => new Set());
   const anteriores = useHistoricoAnterior(viva, id => setAnterioresFalharam(atual => new Set(atual).add(id)));
   const { carregar: carregarAnteriores } = anteriores;
-  // Estável: o `TicketHistory` é memo, e uma função nova a cada render o repintaria inteiro.
+  // Estável: a `LinhaDoTempo` é memo, e uma função nova a cada render o repintaria inteiro.
   const pedirAnteriores = useCallback(() => {
     setAnterioresFalharam(atual => {
       if (!atual.has(ticket.id)) return atual;
@@ -606,14 +603,6 @@ export function PainelDaOs({
     <>
       <div className="grid gap-2 border-b border-sv-regua px-4 pb-3 pt-3.5">
         <CabecalhoDoPainel id={ticket.id} onFechar={onFechar}>
-          {/* ⚠️ OS que sumiu da lista não vai para a Caixa: lá ela não existe, e o contexto cai
-              na primeira OS da lista. A pessoa agiria na OS errada achando que era esta (auditor). */}
-          {!sumiu && (
-            <button type="button" className={`${linkBotao} mr-1 gap-1 text-[13px]`} onClick={() => onAbrirNaCaixa(ticket.id)}>
-              <AbrirForaIcon size={14} />
-              Abrir na Caixa
-            </button>
-          )}
           {/* `key`: trocar de OS (J/K) com o menu aberto o fecha, em vez de mostrá-lo na OS seguinte.
               Excluir não vale para a OS que sumiu (o servidor recusaria, ou ela já não existe). */}
           <MenuDaOs

@@ -1,7 +1,7 @@
 import type { DadosDaEscrita, EmailDaEscrita } from '../services/acoesDaOsApi';
 import type { EntregaDoEmail } from '../services/ticketsApi';
 import type { Ticket, TicketAttachment } from '../types';
-import { mergeEmails, normalizeForMatching } from '../views/inbox/recipients';
+import { mergeEmails, normalizeForMatching } from '../utils/recipients';
 import { mesmosIds } from '../views/terceiros/vinculo';
 
 /**
@@ -83,7 +83,7 @@ export function semRascunhoDe(estado: EstadoDosRascunhos, osId: string): EstadoD
  *
  * `voltarParaInterna` (o compositor da Gestão nova, decisão do dono na F3.3): o modo
  * VOLTA para a nota interna, e a próxima mensagem não sai por e-mail só porque a anterior
- * saiu. A conversa da Gestão antiga (`ConversaModal`) mantém o modo, como sempre fez.
+ * saiu.
  */
 export function depoisDeGravar(
   estado: EstadoDosRascunhos,

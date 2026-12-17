@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ORDEM_DAS_ETAPAS, etapaDe, statusCanonicoDaEtapa } from '../../api/_lib/etapas.js';
-import { shouldNotifyRequesterForStatus } from '../../src/services/ticketEmail';
+import { avisoChegaAoSolicitante } from '../../api/_lib/avisoAoSolicitante.js';
 import { TICKET_STATUS } from '../../src/constants/ticketStatus';
 import type { Ticket } from '../../src/types';
 
@@ -10,14 +10,15 @@ const os = { id: 'OS-1' } as Ticket;
  * O que o SOLICITANTE recebe, etapa por etapa.
  *
  * Existe porque eu errei duas vezes lendo isso: `resolveStatusTrigger` só escolhe
- * o TEXTO, e quem decide se o e-mail sai é `shouldNotifyRequesterForStatus`. Ler
+ * o TEXTO, e quem decide se o e-mail sai é `avisoChegaAoSolicitante` (a regra do
+ * servidor, que a Gestão também lê em `destinosDaEtapa`). Ler
  * só o primeiro faz parecer que "Em orçamento" avisa — e ela não avisa.
  *
  * Com as seis etapas, este é o contrato inteiro numa tabela só.
  */
 describe('o solicitante acompanha o CICLO, não os degraus internos', () => {
   const avisa = (etapa: string, anterior: string = TICKET_STATUS.NEW) =>
-    shouldNotifyRequesterForStatus(os, statusCanonicoDaEtapa(etapa)!, anterior);
+    avisoChegaAoSolicitante(os, statusCanonicoDaEtapa(etapa)!, anterior);
 
   it('avisa quando a análise começa, vindo de Nova OS', () => {
     expect(avisa('Em análise', TICKET_STATUS.NEW)).toBe(true);

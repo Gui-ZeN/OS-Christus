@@ -29,6 +29,7 @@ import {
   getPublicFormSubmitError,
   parseEmailList,
   selecionarImagens,
+  territorioDoFormulario,
 } from './publicForm/regras';
 /**
  * QUEM ESTÁ LOGADO (F3.11, "Minhas solicitações"): o mesmo formulário, com nome e e-mail
@@ -41,6 +42,12 @@ export interface SolicitanteLogado {
   email: string;
   siteIds?: string[];
   regionIds?: string[];
+  /**
+   * A "Nova OS" da Gestão (F3.12, Admin e Gestor): o mesmo formulário e o mesmo envio. O
+   * voltar diz "Gestão", e registrar volta direto para ela (`onBack(id)`), que abre a OS
+   * nova: o painel dela é a confirmação, em vez da tela de sucesso do Usuario.
+   */
+  daGestao?: boolean;
 }
 
 interface PublicFormViewProps {
@@ -95,6 +102,9 @@ export function PublicFormView({ onBack, logado }: PublicFormViewProps) {
   const [catalogFailed, setCatalogFailed] = useState(false);
   const [catalogLoading, setCatalogLoading] = useState(true);
   const [catalogReloadKey, setCatalogReloadKey] = useState(0);
+  // Da Gestão: só o território (`territorioDoFormulario`), e o que ele já decide sozinho.
+  const soTerritorio = Boolean(logado?.daGestao);
+  const [preenchidoDoTerritorio, setPreenchidoDoTerritorio] = useState<{ region: string; sede: string } | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -103,8 +113,10 @@ export function PublicFormView({ onBack, logado }: PublicFormViewProps) {
       try {
         const catalog = await fetchCatalog();
         if (!cancelled) {
-          setCatalogRegions(catalog.regions);
-          setCatalogSites(catalog.sites);
+          const territorio = soTerritorio ? territorioDoFormulario(catalog.regions, catalog.sites, catalog.sedesDoEscopo) : null;
+          setCatalogRegions(territorio ? territorio.regioes : catalog.regions);
+          setCatalogSites(territorio ? territorio.sedes : catalog.sites);
+          setPreenchidoDoTerritorio(territorio?.preenchido ?? null);
           setCatalogMacroServices(catalog.macroServices);
           setCatalogServiceItems(catalog.serviceCatalog);
           setCatalogFailed(false);
@@ -125,7 +137,7 @@ export function PublicFormView({ onBack, logado }: PublicFormViewProps) {
     return () => {
       cancelled = true;
     };
-  }, [catalogReloadKey]);
+  }, [catalogReloadKey, soTerritorio]);
 
   /**
    * Região e sede do cadastro, quando o escopo tem UMA (logado). Por região sem sede
@@ -134,6 +146,7 @@ export function PublicFormView({ onBack, logado }: PublicFormViewProps) {
    */
   const escopoDoCadastro = useMemo(() => {
     if (!logado) return null;
+    if (logado.daGestao) return preenchidoDoTerritorio;
     const siteIds = logado.siteIds || [];
     const regionIds = logado.regionIds || [];
     const sitesDoEscopo = siteIds.length
@@ -143,7 +156,7 @@ export function PublicFormView({ onBack, logado }: PublicFormViewProps) {
     const regiao = regioes.length === 1 ? catalogRegions.find(region => region.id === regioes[0]) : undefined;
     if (!regiao) return null;
     return { region: regiao.name, sede: sitesDoEscopo.length === 1 ? sitesDoEscopo[0].code : '' };
-  }, [logado, catalogRegions, catalogSites]);
+  }, [logado, catalogRegions, catalogSites, preenchidoDoTerritorio]);
 
   const preencheuEscopo = useRef(false);
   useEffect(() => {
@@ -284,6 +297,7 @@ export function PublicFormView({ onBack, logado }: PublicFormViewProps) {
       // A resposta da criação é a OS inteira, sem `minha`: a lista do Usuario precisa da
       // versão do servidor (projetada) para mostrar "Você" e o Abrir com a chave.
       if (logado) void refreshTickets({ silent: true });
+      if (logado?.daGestao) onBack(createdTicket.id);
     } catch (error) {
       setSubmitError(getPublicFormSubmitError(mensagemDeErro(error, '')));
       setIsSubmitting(false);
@@ -346,11 +360,13 @@ export function PublicFormView({ onBack, logado }: PublicFormViewProps) {
       {logado ? (
         <>
           <button type="button" data-voltar-do-formulario onClick={voltar} disabled={isSubmitting} className={`${botaoTexto} mb-3 disabled:cursor-not-allowed disabled:opacity-45`}>
-            <SetaLongaEsquerdaIcon size={18} /> Minhas solicitações
+            <SetaLongaEsquerdaIcon size={18} /> {logado.daGestao ? 'Gestão' : 'Minhas solicitações'}
           </button>
-          <h1 className="text-[28px] font-semibold leading-tight sm:text-[32px]">Nova solicitação</h1>
+          <h1 className="text-[28px] font-semibold leading-tight sm:text-[32px]">{logado.daGestao ? 'Nova OS' : 'Nova solicitação'}</h1>
           <p className="mt-1.5 max-w-[64ch] text-[16px] text-sv-tinta-2">
-            Um problema por solicitação. A manutenção responde no seu e-mail, e a OS aparece na sua lista como aberta por você.
+            {logado.daGestao
+              ? 'Um problema por OS. Ela nasce em Nova OS, aberta em seu nome, e você volta à Gestão com ela aberta.'
+              : 'Um problema por solicitação. A manutenção responde no seu e-mail, e a OS aparece na sua lista como aberta por você.'}
           </p>
         </>
       ) : (

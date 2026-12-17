@@ -1,7 +1,7 @@
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 import { getApps, initializeApp } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
-import { loginWithPassword } from './e2e/login';
+import { loginWithPassword, desligarNovidades } from './e2e/login';
 
 /**
  * O USUARIO AGE SÓ NAS OS QUE ELE ABRIU (A5, 04/12/2026).
@@ -248,6 +248,8 @@ test.describe('Usuario: agir só nas OS que ele abriu', () => {
   });
 
   test('sem login: vai para a entrada e volta para a mesma OS, só leitura', async ({ page }) => {
+    // A tela chega por link, sem o `loginWithPassword`: as Novidades (F3.12) ficam desligadas aqui.
+    await desligarNovidades(page);
     await page.goto(`/?acompanhar=${OS_DO_COLEGA}`);
     await page.getByLabel('E-mail institucional').fill(usuarioEmail);
     await page.getByLabel('Senha').fill(password);
@@ -262,6 +264,8 @@ test.describe('Usuario: agir só nas OS que ele abriu', () => {
   test('ID fora do formato: não vira destino nem pedido ao servidor', async ({ page }) => {
     const respostas = gravarRespostas(page.context());
     // Sem login, com um "ID" que é caminho de subcoleção: a volta do login cai no Início.
+    // A tela chega por link, sem o `loginWithPassword`: as Novidades (F3.12) ficam desligadas aqui.
+    await desligarNovidades(page);
     await page.goto(`/?acompanhar=${encodeURIComponent(`${OS_DO_COLEGA}/contracts/contract-1`)}`);
     await page.getByLabel('E-mail institucional').fill(usuarioEmail);
     await page.getByLabel('Senha').fill(password);

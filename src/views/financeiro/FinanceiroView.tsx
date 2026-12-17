@@ -1,3 +1,4 @@
+import { useNovidadesDaTela } from '../../novidades/estado';
 import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import { AlertaCirculoIcon, AtualizarIcon, CarregandoIcon, FiltrosIcon, OkCirculoIcon, OkIcon } from '../../components/icons/src';
 import { BuscaDaMoldura } from '../../components/sv/Moldura';
@@ -291,6 +292,8 @@ export function FinanceiroView() {
       if (posicaoDoFoco >= 0) abrir('orcado', linhas[posicaoDoFoco].ticket);
     },
   });
+
+  useNovidadesDaTela('financeiro', podeAcessar && !osCarregando && !osFalharam);
 
   if (!podeAcessar) {
     return (

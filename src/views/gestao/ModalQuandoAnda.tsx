@@ -17,8 +17,8 @@ import {
   paraCampoLocal,
   problemaNaProximaAcao,
   problemaNaSuspensao,
-} from '../agenda/logicaDaAcao';
-import { useProximaAcao } from '../agenda/useProximaAcao';
+} from '../../utils/logicaDaAcao';
+import { useProximaAcao } from '../../hooks/useProximaAcao';
 
 /**
  * "QUANDO ANDA" NA GESTÃO NOVA (F2.1e, 12/2026): a próxima ação, a suspensão e o
@@ -67,8 +67,6 @@ function QuandoAnda({ ticket, onFechar, focoDeVolta }: { ticket: Ticket; onFecha
     // A data já combinada fica só se ainda vale; vencida, a sugestão é o próximo atalho.
     return paraCampoLocal(combinado && combinado.getTime() > agora.getTime() ? combinado : atalhos[0][1]);
   });
-  const [ehVisita, setEhVisita] = useState(Boolean(acaoAtual?.commitmentId));
-  const [fornecedor, setFornecedor] = useState('');
   const [motivo, setMotivo] = useState<SuspensionReason | null>(suspensao?.reason ?? null);
   const [detalhe, setDetalhe] = useState(suspensao?.note || '');
   const [voltaEm, setVoltaEm] = useState(paraCampoLocal(suspensao?.reviewAt || emDias(agora, DEFAULT_SUSPENSION_DAYS, 9)));
@@ -114,13 +112,8 @@ function QuandoAnda({ ticket, onFechar, focoDeVolta }: { ticket: Ticket; onFecha
     const data = new Date(quando);
     const problema = problemaNaProximaAcao(oQue, data, new Date());
     if (problema) return setErro(problema);
-    void executar(async () => {
-      const nova = montarProximaAcao(acaoAtual, oQue.trim(), data, autor);
-      // O compromisso nasce ANTES da ação: se ele falhar, a ação não é salva prometendo
-      // uma confirmação da sede que nunca vai existir.
-      if (ehVisita && !nova.commitmentId) nova.commitmentId = await editor.virarVisita(nova, fornecedor.trim());
-      return editor.salvar(nova);
-    }, 'Não foi possível salvar. Tente de novo.');
+    // A visita que já existia segue ligada (`montarProximaAcao` mantém o `commitmentId`).
+    void executar(() => editor.salvar(montarProximaAcao(acaoAtual, oQue.trim(), data, autor)), 'Não foi possível salvar. Tente de novo.');
   };
 
   const suspender = () => {
@@ -278,30 +271,12 @@ function QuandoAnda({ ticket, onFechar, focoDeVolta }: { ticket: Ticket; onFecha
             />
           </div>
         </div>
-        {/* Marcar como visita é o que faz a OS cair em "Aguardando a sede" quando o
-            horário passa, em vez de continuar cobrando quem não pode responder. */}
-        <div className="flex flex-wrap items-center gap-2 text-[14px]">
-          <label className="flex items-center gap-2">
-            <input
-              type="checkbox"
-              checked={ehVisita}
-              disabled={Boolean(acaoAtual?.commitmentId)}
-              onChange={event => setEhVisita(event.target.checked)}
-              className="h-[18px] w-[18px]"
-            />
-            É uma visita de fornecedor
-          </label>
-          {ehVisita && !acaoAtual?.commitmentId && (
-            <input
-              type="text"
-              value={fornecedor}
-              onChange={event => setFornecedor(event.target.value)}
-              aria-label="Quem prometeu vir"
-              placeholder="quem prometeu vir"
-              className={`${campo} h-8 w-auto flex-1`}
-            />
-          )}
-        </div>
+        {/* ⚠️ "É UMA VISITA DE FORNECEDOR" SAIU DAQUI (F3.12, decisão do dono em 16/12). A
+            caixa criava um compromisso (`virarVisita`) que só a equipe confirma ou desmarca,
+            e confirmar, desmarcar e registrar o desfecho saíram junto com a Hoje (ADR-037):
+            cada visita marcada daqui nasceria sem tela para fechá-la. A lógica de
+            compromisso do servidor (e o link da sede) continua; a visita que JÁ existia
+            segue ligada à ação ao salvar. Volta quando houver onde fechar a visita. */}
         <div className="flex flex-wrap items-center gap-1.5">
           <button type="button" className={acaoPrincipal} aria-disabled={ocupado} onClick={salvarAcao}>
             {salvando ? <CarregandoIcon size={16} className="animate-spin motion-reduce:animate-none" /> : <OkIcon size={16} />}

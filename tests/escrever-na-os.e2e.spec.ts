@@ -2,6 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { getApps, initializeApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 import { getFirestore } from 'firebase-admin/firestore';
+import { abrirEditar, abrirNaGestao, campoDoCompositor, escolherModo, painelDe } from './e2e/gestaoNova';
 import { loginWithPassword } from './e2e/login';
 
 /**
@@ -15,6 +16,11 @@ import { loginWithPassword } from './e2e/login';
  *
  * A "outra pessoa" grava pelo servidor (Admin SDK), como em `terceiros-nota-concorrente`:
  * o que importa é a tela desta pessoa estar com a OS de ANTES. O teste confere o DOCUMENTO.
+ *
+ * F3.12 (g1): os casos eram da Caixa e do modal Conversa da Gestão antiga, que saem na
+ * virada. Agora a nota e a resposta são do compositor do painel da Gestão, o "painel" da
+ * Caixa é o "Editar OS" e o "Aceitar OS" é o Triar. Os dois casos que só existiam nas telas
+ * que saíram foram apagados na F3.12 (f).
  */
 const adminEmail = process.env.E2E_LOGIN_EMAIL || 'admin@test.local';
 // O cadastro do seed com papel 'Diretor', que foi aposentado em 04/12/2026: serve para
@@ -150,16 +156,21 @@ test.describe('escrever na OS pela ação do servidor', () => {
     await Promise.all(itens.docs.map(d => d.ref.delete()));
   });
 
+  /** A OS no painel da Gestão. */
   async function abrirOs(page: Page, email: string) {
     await loginWithPassword(page, email, password);
-    const diretorio = page.waitForResponse(r => new URL(r.url()).pathname === '/api/directory' && r.request().method() === 'GET');
-    await page.getByTitle('Caixa de Entrada', { exact: true }).click();
-    await diretorio;
-    await page.getByText(ASSUNTO).first().click();
-    await expect(page.getByText(OS_ID).first()).toBeVisible();
+    return abrirNaGestao(page, OS_ID);
   }
 
-  const campoDaNota = (page: Page) => page.getByPlaceholder('Adicione uma nota interna...');
+  const campoDaNota = (page: Page) => campoDoCompositor(page, OS_ID);
+  const registrar = (page: Page) => painelDe(page, OS_ID).getByRole('button', { name: 'Registrar' });
+  /** O "Editar OS" com a urgência trocada, e o Salvar. */
+  async function salvarUrgencia(page: Page, urgencia: string) {
+    const dialogo = await abrirEditar(page, OS_ID);
+    await dialogo.locator('label', { hasText: new RegExp(`^${urgencia}$`) }).click();
+    await dialogo.getByRole('button', { name: 'Salvar', exact: true }).click();
+    await expect(dialogo).toHaveCount(0, { timeout: 15000 });
+  }
 
   test('a nota não desfaz o anexo nem a urgência que outra pessoa gravou', async ({ page }) => {
     const { patches, acoes } = gravarPedidos(page);
@@ -174,7 +185,7 @@ test.describe('escrever na OS pela ação do servidor', () => {
 
     const nota = `nota de A com a tela antiga ${Date.now()}`;
     await campoDaNota(page).fill(nota);
-    await page.getByRole('button', { name: 'Salvar Nota' }).click();
+    await registrar(page).click();
 
     await expect.poll(async () => JSON.stringify((await lerOs()).history || []), { timeout: 15000 }).toContain(nota);
     const depois = await lerOs();
@@ -195,16 +206,22 @@ test.describe('escrever na OS pela ação do servidor', () => {
   test('a urgência mexida por A vai num PATCH só com ela, e a nota pela ação', async ({ page }) => {
     const { patches, acoes } = gravarPedidos(page);
     await abrirOs(page, adminEmail);
-    await page.getByRole('button', { name: 'Atualizar OS' }).click();
 
-    await page.locator('select:has(option:text("Selecione a urgência..."))').selectOption('Urgente');
+    // Na Gestão o "painel" é o Editar OS, que salva antes da nota (a Caixa mandava os dois
+    // juntos no "Salvar Nota").
+    await salvarUrgencia(page, 'Urgente');
     const nota = `nota com urgência mexida ${Date.now()}`;
     await campoDaNota(page).fill(nota);
-    await page.getByRole('button', { name: 'Salvar Nota' }).click();
+    await registrar(page).click();
 
     await expect.poll(async () => JSON.stringify((await lerOs()).history || []), { timeout: 15000 }).toContain(nota);
     expect((await lerOs()).priority).toBe('Urgente');
-    expect(patches.map(p => p.updates)).toEqual([{ priority: 'Urgente' }]);
+    // ⚠️ Um PATCH, só com a urgência. O Editar OS manda junto o `history` (a entrada "Painel
+    // da OS atualizado"), que a Caixa não mandava: por isso a conta é sem ele, e com ela.
+    expect(patches).toHaveLength(1);
+    const { history, ...campos } = patches[0].updates || {};
+    expect(campos).toEqual({ priority: 'Urgente' });
+    expect(JSON.stringify(history)).toContain('Painel da OS atualizado: urgência.');
     expect(acoes.filter(a => a.acao === 'escrever').map(a => a.dados)).toEqual([{ modo: 'interna', texto: nota, anexos: [] }]);
   });
 
@@ -232,29 +249,30 @@ test.describe('escrever na OS pela ação do servidor', () => {
       ],
     });
     await abrirOs(page, adminEmail);
-    await page.getByRole('button', { name: 'Atualizar OS' }).click();
-    await page.locator('select:has(option:text("Selecione a urgência..."))').selectOption('Urgente');
-    await page.getByRole('button', { name: 'Salvar painel' }).first().click();
+    await salvarUrgencia(page, 'Urgente');
 
-    await expect(page.getByText('Painel da OS atualizado.')).toBeVisible({ timeout: 10000 });
+    await expect(page.getByText(`${OS_ID} atualizada.`)).toBeVisible({ timeout: 10000 });
     expect((await lerOs()).priority).toBe('Urgente');
   });
 
   const CHAVES_DA_DIRETORIA = ['directorIds', 'directorEmails', 'directorCcEmails'];
 
-  test('OS antiga com campos da Diretoria: a Caixa não oferece o modo nem o seletor, e o painel salva sem as chaves', async ({ page }) => {
+  // F3.12 (g1): o mesmo cuidado na Gestão — o compositor não tem modo da Diretoria, o Editar
+  // OS não tem o seletor de diretores, e o Salvar não devolve as chaves mortas.
+  test('OS antiga com campos da Diretoria: a Gestão não oferece o modo nem o seletor, e o Editar salva sem as chaves', async ({ page }) => {
     const { patches } = gravarPedidos(page);
-    await abrirOs(page, adminEmail);
+    const painel = await abrirOs(page, adminEmail);
 
-    await expect(page.getByRole('button', { name: 'Mensagem à Diretoria' })).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Mensagem aos Interessados' })).toBeVisible();
+    await expect(painel.getByRole('radio', { name: /Diretoria/ })).toHaveCount(0);
+    await expect(painel.getByRole('radio', { name: 'Solicitante' })).toHaveCount(1);
 
-    await page.getByRole('button', { name: 'Atualizar OS' }).click();
-    await expect(page.getByText('Diretores envolvidos')).toHaveCount(0);
-    await page.locator('select:has(option:text("Selecione a urgência..."))').selectOption('Urgente');
-    await page.getByRole('button', { name: 'Salvar painel' }).first().click();
+    const dialogo = await abrirEditar(page, OS_ID);
+    await expect(dialogo.getByText(/Diretores envolvidos|Diretoria/)).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(dialogo).toHaveCount(0);
+    await salvarUrgencia(page, 'Urgente');
 
-    await expect(page.getByText('Painel da OS atualizado.')).toBeVisible({ timeout: 10000 });
+    await expect(page.getByText(`${OS_ID} atualizada.`)).toBeVisible({ timeout: 10000 });
     expect((await lerOs()).priority).toBe('Urgente');
     expect(patches.length).toBeGreaterThan(0);
     for (const pedido of patches) {
@@ -272,9 +290,9 @@ test.describe('escrever na OS pela ação do servidor', () => {
   test('aceitar uma OS antiga com campos da Diretoria não manda as chaves', async ({ page }) => {
     await db().collection('tickets').doc(OS_ID).update({ status: 'Nova OS', priority: '', assignedTeam: 'Terceiro' });
     const { patches, acoes } = gravarPedidos(page);
-    await abrirOs(page, adminEmail);
+    const painel = await abrirOs(page, adminEmail);
 
-    await page.getByRole('button', { name: 'Aceitar OS' }).first().click();
+    await painel.getByRole('button', { name: 'Triar', exact: true }).click();
     const triar = page.getByRole('dialog', { name: `Triar ${OS_ID}` });
     await expect(triar).toBeVisible({ timeout: 20000 });
     await expect(triar.getByText('Carregando as equipes…')).toHaveCount(0, { timeout: 15000 });
@@ -338,25 +356,22 @@ test.describe('escrever na OS pela ação do servidor', () => {
   /**
    * ⚠️ Na conversa da Gestão o anexo sumia se a pessoa digitasse ANTES de anexar: o campo
    * de arquivo era limpo antes de o React ler a lista, e a nota ia com `anexos: []`.
+   * F3.12 (g1): era o modal Conversa da Gestão antiga; o compositor do painel tem o mesmo
+   * campo de arquivo (e o mesmo cuidado, "ler os arquivos ANTES de limpar o campo").
    */
   test('na Gestão, digitar e depois anexar: o anexo vai junto com a nota', async ({ page }) => {
     const { acoes } = gravarPedidos(page);
-    await loginWithPassword(page, adminEmail, password);
-    await page.goto('/?view=os-board');
-    const linha = page.locator('table tbody tr').filter({ hasText: OS_ID });
-    await linha.getByTitle('Conversa').click();
-    const modal = page.getByRole('dialog');
-    await expect(modal.getByText('Conversa da OS').first()).toBeVisible();
+    const painel = await abrirOs(page, adminEmail);
 
     const nota = `nota com anexo pela Gestão ${Date.now()}`;
-    await modal.locator('textarea').fill(nota);
-    await modal.locator('input[type=file]').setInputFiles({
+    await campoDaNota(page).fill(nota);
+    await painel.locator('input[type=file]').setInputFiles({
       name: 'planta.pdf',
       mimeType: 'application/pdf',
       buffer: Buffer.from('%PDF-1.4\n%%EOF\n'),
     });
-    await expect(modal.getByText('planta.pdf')).toBeVisible();
-    await modal.getByRole('button', { name: 'Registrar nota' }).click();
+    await expect(painel.getByText('planta.pdf')).toBeVisible();
+    await registrar(page).click();
 
     await expect.poll(async () => JSON.stringify((await lerOs()).history || []), { timeout: 15000 }).toContain(nota);
     const escritas = acoes.filter(a => a.acao === 'escrever');
@@ -366,102 +381,44 @@ test.describe('escrever na OS pela ação do servidor', () => {
   });
 
   /**
-   * ⚠️ O "Aguardo retorno" ficou no modal quando o envio saiu para o `useCompositorDaOs`
-   * (F2.1c), com estado próprio: este teste é o que prova que ele não se perdeu na mudança.
-   */
-  test('na Gestão, Aguardo retorno e Já retornaram gravam na OS', async ({ page }) => {
-    await loginWithPassword(page, adminEmail, password);
-    await page.goto('/?view=os-board');
-    const linha = page.locator('table tbody tr').filter({ hasText: OS_ID });
-    await linha.getByTitle('Conversa').click();
-    const modal = page.getByRole('dialog');
-    await expect(modal.getByText('Conversa da OS').first()).toBeVisible();
-
-    await modal.getByRole('button', { name: 'Aguardo retorno' }).click();
-    await expect(modal.getByText(/Aguardando retorno desde/)).toBeVisible({ timeout: 15000 });
-    await expect.poll(async () => Boolean((await lerOs()).followUpRequestedAt), { timeout: 15000 }).toBe(true);
-    await modal.getByRole('button', { name: 'Já retornaram' }).click();
-    await expect.poll(async () => (await lerOs()).followUpRequestedAt ?? null, { timeout: 15000 }).toBeNull();
-  });
-
-  /**
    * ⚠️ F2.2b-1: a tela mandava destinatário, cópia, gatilho e corpo ao `route=send`, e o
    * servidor confiava (C13). Agora a ação `escrever` enfileira o e-mail na mesma gravação,
    * e a tela só pede a entrega daquele item. Com a entrega imediata caída, o item fica
    * para o worker — e o aviso NÃO pode mandar reenviar: duplicaria resposta e e-mail.
    */
+  // F3.12 (g1): era o modal Conversa da Gestão antiga; agora é o compositor do painel. O
+  // modo volta à nota interna depois de enviar (F3.3): a 2ª resposta escolhe o modo de novo.
   test('na Gestão, a conversa: nota sem e-mail, resposta só pede o item da fila, entrega caída não manda reenviar', async ({ page }) => {
     const pedidos = pedidosAoMail(page);
-    await loginWithPassword(page, adminEmail, password);
-    await page.goto('/?view=os-board');
-    await page.locator('table tbody tr').filter({ hasText: OS_ID }).getByTitle('Conversa').click();
-    const modal = page.getByRole('dialog');
-    await expect(modal.getByText('Conversa da OS').first()).toBeVisible();
+    const painel = await abrirOs(page, adminEmail);
 
     const nota = `nota da conversa sem e-mail ${Date.now()}`;
-    await modal.locator('textarea').fill(nota);
-    await modal.getByRole('button', { name: 'Registrar nota' }).click();
-    await expect(modal.getByText('Nota interna registrada. Ninguém foi notificado.')).toBeVisible({ timeout: 15000 });
-    expect(pedidos).toEqual([]);
-
-    await modal.getByRole('button', { name: 'Mensagem ao solicitante' }).click();
-    const resposta = `resposta pela conversa ${Date.now()}`;
-    await modal.locator('textarea').fill(resposta);
-    const email = emailDaAcao(page);
-    await modal.getByRole('button', { name: 'Enviar ao solicitante' }).click();
-    const outboxKey = (await email)?.outboxKey;
-    expect(outboxKey, 'a ação escrever devolve o item da fila').toBeTruthy();
-    await expect(modal.getByText('Mensagem registrada e enviada.')).toBeVisible({ timeout: 15000 });
-    expect(pedidos).toEqual([{ route: 'send', corpo: { ticketId: OS_ID, outboxKey } }]);
-
-    await derrubarEntrega(page);
-    const caida = `resposta com a entrega caída ${Date.now()}`;
-    await modal.locator('textarea').fill(caida);
-    const email2 = emailDaAcao(page);
-    await modal.getByRole('button', { name: 'Enviar ao solicitante' }).click();
-    const outboxKey2 = (await email2)?.outboxKey;
-    expect(outboxKey2, 'a ação escrever devolve o item da fila').toBeTruthy();
-    await expect(modal.getByText('Mensagem registrada. O e-mail não saiu agora; o sistema tenta de novo sozinho.')).toBeVisible({ timeout: 15000 });
-    await expect(modal.getByText(/reenvi/i)).toHaveCount(0);
-    await expect(modal.locator('textarea')).toHaveValue('');
-    expect(pedidos.slice(1)).toEqual([{ route: 'send', corpo: { ticketId: OS_ID, outboxKey: outboxKey2 } }]);
-    expect(JSON.stringify((await lerOs()).history || [])).toContain(caida);
-    expect((await db().collection('emailOutbox').doc(`${OS_ID}__${outboxKey2}`).get()).exists).toBe(true);
-  });
-
-  test('na Caixa, Responder: nota sem e-mail, resposta só pede o item da fila, entrega caída não manda reenviar', async ({ page }) => {
-    const pedidos = pedidosAoMail(page);
-    await abrirOs(page, adminEmail);
-    const aviso = (texto: string | RegExp) => page.getByRole('status').filter({ hasText: texto });
-
-    const nota = `nota da Caixa sem e-mail ${Date.now()}`;
     await campoDaNota(page).fill(nota);
-    await page.getByRole('button', { name: 'Salvar Nota' }).click();
-    // O composer só limpa no fim do envio: depois daqui, nenhum e-mail sairia mais.
-    await expect(campoDaNota(page)).toHaveValue('', { timeout: 15000 });
-    expect(JSON.stringify((await lerOs()).history || [])).toContain(nota);
+    await registrar(page).click();
+    await expect(painel.getByText('Nota interna registrada. Ninguém foi notificado.')).toBeVisible({ timeout: 15000 });
     expect(pedidos).toEqual([]);
 
-    await page.getByRole('button', { name: 'Mensagem aos Interessados' }).click();
-    const campo = page.getByPlaceholder('Mensagem para solicitante e interessados...');
-    const resposta = `resposta pela Caixa ${Date.now()}`;
-    await campo.fill(resposta);
+    await escolherModo(page, OS_ID, 'Solicitante');
+    const resposta = `resposta pela conversa ${Date.now()}`;
+    await campoDaNota(page).fill(resposta);
     const email = emailDaAcao(page);
-    await page.getByRole('button', { name: 'Enviar aos Interessados' }).click();
+    await painel.getByRole('button', { name: 'Enviar e-mail' }).click();
     const outboxKey = (await email)?.outboxKey;
     expect(outboxKey, 'a ação escrever devolve o item da fila').toBeTruthy();
-    await expect(aviso('Resposta registrada e enviada.')).toBeVisible({ timeout: 15000 });
+    await expect(painel.getByText('Mensagem registrada e enviada.')).toBeVisible({ timeout: 15000 });
     expect(pedidos).toEqual([{ route: 'send', corpo: { ticketId: OS_ID, outboxKey } }]);
 
     await derrubarEntrega(page);
-    const caida = `resposta da Caixa com a entrega caída ${Date.now()}`;
-    await campo.fill(caida);
+    await escolherModo(page, OS_ID, 'Solicitante');
+    const caida = `resposta com a entrega caída ${Date.now()}`;
+    await campoDaNota(page).fill(caida);
     const email2 = emailDaAcao(page);
-    await page.getByRole('button', { name: 'Enviar aos Interessados' }).click();
+    await painel.getByRole('button', { name: 'Enviar e-mail' }).click();
     const outboxKey2 = (await email2)?.outboxKey;
     expect(outboxKey2, 'a ação escrever devolve o item da fila').toBeTruthy();
-    await expect(aviso('Resposta registrada. O e-mail não saiu agora; o sistema tenta de novo sozinho.')).toBeVisible({ timeout: 15000 });
-    await expect(aviso(/reenvi/i)).toHaveCount(0);
+    await expect(painel.getByText('Mensagem registrada. O e-mail não saiu agora; o sistema tenta de novo sozinho.')).toBeVisible({ timeout: 15000 });
+    await expect(painel.getByText(/reenvi/i)).toHaveCount(0);
+    await expect(campoDaNota(page)).toHaveValue('');
     expect(pedidos.slice(1)).toEqual([{ route: 'send', corpo: { ticketId: OS_ID, outboxKey: outboxKey2 } }]);
     expect(JSON.stringify((await lerOs()).history || [])).toContain(caida);
     expect((await db().collection('emailOutbox').doc(`${OS_ID}__${outboxKey2}`).get()).exists).toBe(true);
@@ -475,9 +432,10 @@ test.describe('escrever na OS pela ação do servidor', () => {
     await campoDaNota(page).fill('a'.repeat(5001));
     await expect(page.getByText('5.001 de 5.000 caracteres')).toBeVisible();
     await expect(page.getByRole('alert').filter({ hasText: 'passou do limite' })).toBeVisible();
-    await page.getByRole('button', { name: 'Salvar Nota' }).click();
-
-    await expect(page.getByText(/limite é 5\.000.*nada foi gravado/)).toBeVisible();
+    // F3.12 (g1): na Gestão o Registrar desliga acima do teto (a Caixa deixava clicar e dizia
+    // "nada foi gravado"). O Ctrl+Enter, que não passa pelo botão, também não grava.
+    await expect(registrar(page)).toBeDisabled();
+    await campoDaNota(page).press('Control+Enter');
     // O texto continua lá, inteiro: nada foi cortado.
     await expect(campoDaNota(page)).toHaveValue('a'.repeat(5001));
     await page.waitForTimeout(1000);
