@@ -199,6 +199,14 @@ await db.collection('users').doc(`acesso-admin-${RODADA}`).set({
 const admin = (await entrar(adminEmail, SENHA_ADMIN)).idToken;
 const usersApi = (method, body) => chamar(users, { method, token: admin, body });
 
+// ⚠️ Desde a F3.8 o PATCH resolve `siteIds` contra o catálogo e RECUSA (400) sede que não
+// existe. As edições "só das sedes" (T5, T10, Q1, Qleg, T25) precisam de sedes reais para
+// chegar às guardas que provam; código único por rodada, para não fechar com outra sede.
+const SEDES_DO_TESTE = ['sede-qualquer', 'sede-x', 'sede-q1', 'sede-leg', 'sede-y'];
+for (const id of SEDES_DO_TESTE) {
+  await db.collection('sites').doc(id).set({ id, code: `${id}-${RODADA}`.toUpperCase(), name: `Sede ${id} ${RODADA}`, active: true });
+}
+
 await limparLimites();
 
 // ═════════════════════════════ PEDIR ══════════════════════════════════════════════
@@ -1503,6 +1511,7 @@ check('L2 o aviso de cadastro duplicado sai, sem id nem e-mail (R2)',
   avisoD7.length > 0 && !linhasDoConsole.some(l => pessoaisD7.some(p => l.includes(p))), `${avisoD7.length} aviso(s)`);
 
 // ── Fim ────────────────────────────────────────────────────────────────────────────
+for (const id of SEDES_DO_TESTE) await db.collection('sites').doc(id).delete();
 const ESPERADOS = 135;
 const passaram = results.filter(r => r.pass).length;
 console.log(`\n${passaram}/${results.length} verificações passaram (esperadas: ${ESPERADOS})`);

@@ -393,11 +393,14 @@ try {
       const d = await ler(OUTRA);
       check(`A4 PATCH com ${chave} → 200, a chave não é gravada (e o resto é)`, r.status === 200 && !(chave in d) && d.priority === 'Baixa', `HTTP ${r.status} ${r.json?.error || ''}`);
     }
-    // O "Aceitar OS" da tela, sem essas chaves, continua passando.
-    r = await patch(gestor, { id: ACE, updates: { status: 'Aguardando Parecer Técnico', priority: 'Média' } });
+    // O "Aceitar OS" da tela, sem essas chaves, continua passando. ⚠️ Desde a F3.5 o aceite
+    // é a ação `aceitar` (o PATCH de status dá 409 `use-a-acao`); a urgência vira a prioridade
+    // (só Urgente | Alta | Trivial: "Média" saiu). Trivial ≠ a Alta semeada, para provar a escrita.
+    r = await acao(gestor, { id: ACE, acao: 'aceitar', chave: `aceite-${randomUUID()}`,
+      dados: { de: 'Nova OS', equipe: 'Construtora', urgencia: 'Trivial', ambientes: ['banheiro'], andar: '2' } });
     const aceita = await ler(ACE);
-    check('A4 Aceitar OS sem as chaves do diretor → 200 e gravado', r.status === 200 && aceita.status === 'Aguardando Parecer Técnico' && aceita.priority === 'Média',
-      `HTTP ${r.status} status=${aceita.status}`);
+    check('A4 Aceitar OS sem as chaves do diretor → 200 e gravado', r.status === 200 && aceita.status === 'Aguardando Parecer Técnico' && aceita.priority === 'Trivial',
+      `HTTP ${r.status} ${r.json?.codigo || ''} ${r.json?.error || ''} status=${aceita.status}`);
     check('A4 nenhuma OS da suíte ganhou campo do diretor',
       (await Promise.all([T, ACE, OUTRA].map(ler))).every(o => !('directorIds' in o) && !('directorEmails' in o) && !('directorCcEmails' in o)));
   }
