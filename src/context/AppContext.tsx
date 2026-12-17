@@ -15,7 +15,7 @@ import {
   normalizarIdDaOs,
   patchTicketInApi,
 } from '../services/ticketsApi';
-import { PARAMETRO_DA_OS, traduzirQueryAntiga, urlComEstadoDaGestao } from '../navegacao/url';
+import { caminhoDaTela, PARAMETRO_DA_OS, telaDoCaminho, traduzirEndereco } from '../navegacao/url';
 import { requestPasswordResetInApi } from '../services/passwordResetApi';
 import { Ticket, ViewState } from '../types';
 import { isPendingUpdateStillProtecting } from '../utils/pendingTicketUpdates';
@@ -36,7 +36,8 @@ interface TicketUpdateOptions {
 
 interface AppContextType {
   currentView: ViewState;
-  navigateTo: (view: ViewState) => void;
+  /** `substituir`: troca a tela sem criar entrada no Voltar do navegador (redirecionamentos). */
+  navigateTo: (view: ViewState, opcoes?: { substituir?: boolean }) => void;
   trackingTicketToken: string | null;
   tokenDeConfirmacaoDaVisita: string | null;
   tokenDaRevisaoSemanal: string | null;
@@ -80,29 +81,20 @@ const DIRECTORY_FETCH_FAILED = 'DIRECTORY_FETCH_FAILED';
 
 function getInitialView(): ViewState {
   if (typeof window === 'undefined') return 'landing';
-  // ⚠️ A TRADUÇÃO DAS URLS ANTIGAS VEM ANTES DE QUALQUER LEITURA (F3.12, C1): este é o
-  // primeiro código que olha a URL, e o efeito de montagem, o redirecionamento do login
-  // (`redirectView`) e a Gestão (`os`) leem a URL já traduzida. Idempotente: na 2ª
-  // chamada (StrictMode) não há mais nada antigo e a URL não é regravada.
-  const traduzida = traduzirQueryAntiga(window.location.search);
-  if (traduzida !== window.location.search) {
-    window.history.replaceState(window.history.state, '', `${window.location.pathname}${traduzida}${window.location.hash}`);
+  // ⚠️ A TRADUÇÃO DAS URLS ANTIGAS VEM ANTES DE QUALQUER LEITURA (F3.12, C1; caminho, 17/12):
+  // este é o primeiro código que olha a URL, e o efeito de montagem, o redirecionamento do
+  // login (`redirectView`) e a Gestão (`os`) leem a URL já traduzida (`/?view=finance` →
+  // `/financeiro`). Idempotente: na 2ª chamada (StrictMode) a URL já está no formato novo.
+  const { caminho, query, tela } = traduzirEndereco(window.location.pathname, window.location.search);
+  if (caminho !== window.location.pathname || query !== window.location.search) {
+    window.history.replaceState(window.history.state, '', `${caminho}${query}${window.location.hash}`);
   }
-  const params = new URLSearchParams(window.location.search);
-  const requestedView = params.get('view');
-  // ⚠️ `tracking` NÃO entra aqui nem na lista guardada (17/12): sem a chave na URL o
-  // acompanhamento não tem o que abrir e mostrava "OS não encontrada" a quem só abriu
-  // o Serv3 (ex.: o convite de primeiro acesso, que aponta para a raiz). A chave chega
-  // por `?tracking=` ou `/tracking/<chave>`, lidos no efeito de entrada.
-  const queryAllowed: ViewState[] = ['landing', 'login', 'public-form', 'home', 'gestao', 'kpi', 'settings', 'terceiros', 'triagem', 'catalogo', 'finance', 'audit-logs', 'users', 'email-health'];
-  if (queryAllowed.includes(requestedView as ViewState)) {
-    return requestedView as ViewState;
-  }
-  // A tela guardada que saiu na virada (`inbox`, `os-board`, `today`) não está na lista:
-  // cai na `landing`, e o App leva quem está logado à tela de entrada.
-  const stored = window.localStorage.getItem('serv3-current-view');
-  const allowed: ViewState[] = ['landing', 'login', 'public-form', 'home', 'gestao', 'users', 'kpi', 'settings', 'terceiros', 'triagem', 'catalogo', 'finance', 'email-health', 'audit-logs'];
-  return allowed.includes(stored as ViewState) ? (stored as ViewState) : 'landing';
+  // ⚠️ A TELA VEM SÓ DA URL (17/12): a última tela guardada no navegador (`serv3-current-view`)
+  // não é mais lida. A raiz é a entrada, e quem está logado vai ao Início; o caminho
+  // desconhecido também cai na entrada, nunca numa tela em branco. E `tracking` nunca é
+  // restaurado sem a chave (achado de 17/12: "OS não encontrada" a quem só abriu o Serv3):
+  // a chave chega por `?tracking=` ou `/tracking/<chave>`, lidos no efeito de entrada.
+  return tela ?? 'landing';
 }
 
 function getInitialUserEmail() {
@@ -547,11 +539,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [currentUser?.name, currentUserEmail]);
 
   useEffect(() => {
-    if (typeof window === 'undefined') return;
-    window.localStorage.setItem('serv3-current-view', currentView);
-  }, [currentView]);
-
-  useEffect(() => {
     if (typeof document === 'undefined') return;
     document.documentElement.setAttribute('data-theme', theme);
     if (typeof window !== 'undefined') {
@@ -701,9 +688,35 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  const navigateTo = (view: ViewState) => {
+  /**
+   * ⚠️ O VOLTAR DO NAVEGADOR ANDA ENTRE AS TELAS (17/12). De uma tela da equipe para outra, o
+   * caminho novo entra como entrada nova (`pushState`), levando a query de agora: é nela que
+   * quem leva à Gestão já gravou o `os`, o filtro ou o recorte. E entra ANTES de a tela trocar,
+   * de propósito: a Gestão, ao desmontar, tira os parâmetros dela da URL, e tirá-los da entrada
+   * nova deixa intacta a da Gestão (o Voltar reabre a mesma OS, com o mesmo filtro).
+   *
+   * Da entrada/login/páginas públicas para uma tela (e o contrário) não há entrada nova: o
+   * efeito de URL só substitui. Senão o Voltar levaria de volta ao login, que devolveria ao Início.
+   */
+  const navigateTo = (view: ViewState, opcoes?: { substituir?: boolean }) => {
+    const caminho = caminhoDaTela(view);
+    const daqui = telaDoCaminho(window.location.pathname);
+    if (!opcoes?.substituir && caminho && daqui && caminhoDaTela(daqui) !== caminho) {
+      window.history.pushState(null, '', `${caminho}${window.location.search}`);
+    }
     setCurrentView(view);
   };
+
+  // O Voltar/Avançar troca a URL sozinho: a tela segue o caminho. Fora das telas da equipe
+  // (a raiz, uma página pública) não muda nada aqui.
+  useEffect(() => {
+    const aoVoltar = () => {
+      const tela = telaDoCaminho(window.location.pathname);
+      if (tela) setCurrentView(tela);
+    };
+    window.addEventListener('popstate', aoVoltar);
+    return () => window.removeEventListener('popstate', aoVoltar);
+  }, []);
 
   const setCurrentUserEmail = (email: string) => {
     const normalized = email.trim().toLowerCase();
@@ -822,29 +835,28 @@ export function AppProvider({ children }: { children: ReactNode }) {
       params.delete('tracking');
       // Os parâmetros do antigo link de senha (oobCode etc.) continuam sendo limpos:
       // um link velho cai no login com a URL limpa (código de acesso, 12/2026).
-      if (currentView === 'public-form' || currentView === 'login') {
-        params.delete('mode');
-        params.delete('oobCode');
-        params.delete('apiKey');
-        params.delete('lang');
-        params.delete('issuedAt');
-        params.set('view', currentView);
-      } else {
-        params.delete('mode');
-        params.delete('oobCode');
-        params.delete('apiKey');
-        params.delete('lang');
-        params.delete('issuedAt');
-        // ⚠️ NA GESTÃO, COM ESTADO DELA NA URL, O `view` FICA (auditor, F3.12). Com o pedaço
-        // da Gestão já carregado, ela monta neste mesmo desenho e o efeito dela (que roda
-        // antes deste) já achou a URL certa: tirar o `view` aqui deixava `?placa=…` sozinho,
-        // e o link copiado ou a volta do login não levavam mais à Gestão.
-        if (!(currentView === 'gestao' && urlComEstadoDaGestao(params))) params.delete('view');
-      }
+      params.delete('mode');
+      params.delete('oobCode');
+      params.delete('apiKey');
+      params.delete('lang');
+      params.delete('issuedAt');
+      // Só o login e o "Abrir chamado" seguem com `?view=` (links já enviados por e-mail);
+      // as telas da equipe vão no caminho (17/12).
+      if (currentView === 'public-form' || currentView === 'login') params.set('view', currentView);
+      else params.delete('view');
     }
 
+    // A volta do login já foi usada quando se chega a uma tela da equipe.
+    const caminhoDaTelaAtual = caminhoDaTela(currentView);
+    if (caminhoDaTelaAtual) params.delete('redirectView');
+
+    // O CAMINHO É A TELA (17/12): a tela da equipe tem o dela; fora delas (a entrada, o login,
+    // as páginas públicas) o caminho de tela vira a raiz, e qualquer outro fica como está.
+    // ⚠️ "Como está" é o que guarda o `/tracking/<chave>`: no 1º desenho a tela ainda é a
+    // entrada (o efeito acima só pede o `tracking`), e voltar à raiz aqui trocava o link.
+    const caminho = caminhoDaTelaAtual ?? (telaDoCaminho(window.location.pathname) ? '/' : window.location.pathname);
     const query = params.toString();
-    const newUrl = `${window.location.pathname}${query ? `?${query}` : ''}`;
+    const newUrl = `${caminho}${query ? `?${query}` : ''}`;
     window.history.replaceState({}, '', newUrl);
   }, [currentView, trackingTicketToken, osParaAcompanhar]);
 

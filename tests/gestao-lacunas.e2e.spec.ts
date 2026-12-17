@@ -268,7 +268,8 @@ test.describe('Gestão: as lacunas da virada (F3.12)', () => {
     expect(codigos[0]).toMatch(/^[0-9a-f]{8}$/);
     expect(codigos[1]).toBe('none');
     expect(page.url()).not.toMatch(/@|%40/i);
-    expect(url.searchParams.get('view')).toBe('gestao');
+    // A tela vai no caminho desde 17/12 (antes, `view=gestao` na query).
+    expect(url.pathname).toBe('/gestao');
 
     await page.reload();
     await expect(page.getByRole('heading', { name: 'Gestão', exact: true })).toBeVisible({ timeout: 20000 });

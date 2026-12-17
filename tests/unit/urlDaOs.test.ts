@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buscaDaQuery, osDaQuery, queryComOs, queryDoTriar, triarNaQuery, urlComEstadoDaGestao } from '../../src/navegacao/url';
+import { buscaDaQuery, osDaQuery, queryComOs, queryDoTriar, triarNaQuery } from '../../src/navegacao/url';
 
 /** `?os=` da Gestão nova: o que entra da URL e o que sai para ela (navegacao/url.ts). */
 describe('a OS na URL', () => {
@@ -15,21 +15,22 @@ describe('a OS na URL', () => {
     expect(osDaQuery('?os=../../admin')).toBeNull();
   });
 
-  it('grava a OS com o view=gestao junto, sem mexer nos outros parâmetros', () => {
-    expect(queryComOs('?tracking=abc&redirectView=gestao', 'OS-0007')).toBe('?tracking=abc&redirectView=gestao&os=OS-0007&view=gestao');
-    expect(queryComOs('?os=OS-0001&acompanhar=OS-0002', 'OS-0003')).toBe('?os=OS-0003&acompanhar=OS-0002&view=gestao');
+  // Desde 17/12 a tela vai no caminho (`/gestao`): a query leva só a OS, sem `view`.
+  it('grava a OS sem mexer nos outros parâmetros', () => {
+    expect(queryComOs('?tracking=abc&redirectView=gestao', 'OS-0007')).toBe('?tracking=abc&redirectView=gestao&os=OS-0007');
+    expect(queryComOs('?os=OS-0001&acompanhar=OS-0002', 'OS-0003')).toBe('?os=OS-0003&acompanhar=OS-0002');
   });
 
-  it('o link gravado abre a Gestão: tem a tela e a OS', () => {
+  it('o link gravado tem a OS e não tem mais a tela na query', () => {
     const q = new URLSearchParams(queryComOs('', 'OS-0010'));
-    expect(q.get('view')).toBe('gestao');
+    expect(q.has('view')).toBe(false);
     expect(osDaQuery(`?${q}`)).toBe('OS-0010');
   });
 
   it('tira só o parâmetro dela, e a query vazia some', () => {
     expect(queryComOs('?avaliar=tok&os=OS-0001', null)).toBe('?avaliar=tok');
-    expect(queryComOs('?view=gestao&os=OS-0001', null)).toBe('');
-    // `view` de outra tela não é da Gestão para apagar.
+    expect(queryComOs('?os=OS-0001', null)).toBe('');
+    // O `view` (do login) não é da Gestão para apagar.
     expect(queryComOs('?view=login&os=OS-0001', null)).toBe('?view=login');
   });
 
@@ -40,10 +41,10 @@ describe('a OS na URL', () => {
 
 /** `?triar=1` (F3.5): o "Aceitar OS" da Caixa leva à Gestão nesta OS, com o Triar aberto. */
 describe('o Triar na URL', () => {
-  it('grava a OS, a tela e o pedido do Triar', () => {
+  it('grava a OS e o pedido do Triar (a tela vai no caminho)', () => {
     const q = queryDoTriar('?status=Nova', 'os-0042');
     expect(osDaQuery(q)).toBe('OS-0042');
-    expect(new URLSearchParams(q).get('view')).toBe('gestao');
+    expect(new URLSearchParams(q).has('view')).toBe(false);
     expect(triarNaQuery(q)).toBe(true);
     expect(new URLSearchParams(q).get('status')).toBe('Nova');
   });
@@ -68,9 +69,7 @@ describe('a busca na URL', () => {
     expect(buscaDaQuery('?busca=' + 'x'.repeat(500))).toHaveLength(160);
   });
 
-  it('prende o view=gestao: a busca é estado da Gestão, e fechar a OS não o tira', () => {
-    expect(urlComEstadoDaGestao(new URLSearchParams('?view=gestao&busca=vazamento'))).toBe(true);
-    expect(urlComEstadoDaGestao(new URLSearchParams('?view=gestao'))).toBe(false);
-    expect(queryComOs('?view=gestao&busca=vazamento&os=OS-0001', null)).toBe('?view=gestao&busca=vazamento');
+  it('fechar a OS não tira a busca', () => {
+    expect(queryComOs('?busca=vazamento&os=OS-0001', null)).toBe('?busca=vazamento');
   });
 });

@@ -125,7 +125,8 @@ test.describe('Gestão (nova)', () => {
     await expect.poll(() => linhas(page).count()).toBeGreaterThan(0);
     const id = (await linhas(page).first().getAttribute('data-os'))!;
     await linhas(page).first().getByRole('button').first().click();
-    await expect(page).toHaveURL(/[?&]view=gestao(&|$)/);
+    // Desde 17/12 a tela vai no caminho: o link é `/gestao?os=…`.
+    await expect(page).toHaveURL(new RegExp(`/gestao\\?(.*&)?os=${id}(&|$)`));
     const link = new URL(page.url());
 
     // Outro navegador, sem sessão e sem a última tela guardada: só o link.

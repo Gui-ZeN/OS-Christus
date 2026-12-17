@@ -19,6 +19,7 @@ import { Novidades } from './novidades/Novidades';
 import { useAttachmentPreview } from './context/AttachmentPreviewContext';
 import type { AttachmentPreviewItem } from './context/AttachmentPreviewContext';
 import { resolveAttachmentUrl } from './services/attachmentAccess';
+import { caminhoDaTela, telaDoNome } from './navegacao/url';
 import { normalizarIdDaOs } from './services/ticketsApi';
 import { useContadorDaTriagem } from './views/triagem/useContadorDaTriagem';
 import { mensagemDeErro } from './utils/errorMessage';
@@ -350,7 +351,7 @@ export default function App() {
     }
     if (!currentUser) return;
     if (restrictedViews.has(currentView)) {
-      navigateTo(telaDeEntrada);
+      navigateTo(telaDeEntrada, { substituir: true });
     }
   }, [authEnabled, authResolved, authorizationResolved, currentUser, currentUserEmail, currentView, navigateTo, restrictedViews, telaDeEntrada]);
 
@@ -368,7 +369,7 @@ export default function App() {
 
   useEffect(() => {
     if (currentView === VIEWS.USERS) {
-      navigateTo(VIEWS.SETTINGS);
+      navigateTo(VIEWS.SETTINGS, { substituir: true });
     }
   }, [currentView, navigateTo]);
 
@@ -379,7 +380,9 @@ export default function App() {
     }
     if (!currentUser && !publicViews.has(currentView)) {
       const params = new URLSearchParams(window.location.search);
-      params.set('redirectView', currentView);
+      // A volta guarda o CAMINHO da tela, sem a barra (`indicadores`, 17/12); o nome antigo
+      // (`kpi`) de um link velho ainda é lido (`telaDoNome`).
+      params.set('redirectView', caminhoDaTela(currentView)?.slice(1) ?? currentView);
       const query = params.toString();
       window.history.replaceState({}, '', `${window.location.pathname}${query ? `?${query}` : ''}`);
       const timer = window.setTimeout(() => {
@@ -394,11 +397,13 @@ export default function App() {
     if (currentUser && (currentView === VIEWS.LOGIN || currentView === VIEWS.LANDING)) {
       const params = new URLSearchParams(window.location.search);
       // ⚠️ O `redirectView` antigo (`inbox`, `os-board`, `today`) já chega aqui traduzido:
-      // `getInitialView` (AppContext) passa a URL por `traduzirQueryAntiga` no boot, e a OS
-      // da Caixa vira o `os` que a Gestão lê ao montar (F3.12, C1).
+      // `getInitialView` (AppContext) passa a URL por `traduzirEndereco` no boot, e a OS
+      // da Caixa vira o `os` que a Gestão lê ao montar (F3.12, C1). Só tela da lista passa
+      // (`telaDoNome`); a que a pessoa não pode ver é desviada para a entrada logo depois.
       const redirectView = params.get('redirectView') || params.get('view');
-      if (redirectView === VIEWS.FINANCE || redirectView === VIEWS.GESTAO || redirectView === VIEWS.SETTINGS || redirectView === VIEWS.TERCEIROS || redirectView === VIEWS.TRIAGEM || redirectView === VIEWS.CATALOGO || redirectView === VIEWS.KPI || redirectView === VIEWS.AUDIT_LOGS) {
-        navigateTo(redirectView as ViewState);
+      const telaPedida = telaDoNome(redirectView);
+      if (telaPedida) {
+        navigateTo(telaPedida);
       } else if (redirectView === VIEWS.ACOMPANHAR && normalizarIdDaOs(params.get('acompanhar'))) {
         // A volta da leitura só leitura (A5): a tela é fixa e o ID só passa se tiver o
         // formato de OS. Nada da URL vira destino livre (M5).

@@ -8,7 +8,6 @@ import {
   queryComOs,
   queryDaFila,
   responsaveisDosCodigos,
-  urlComEstadoDaGestao,
 } from '../../src/navegacao/url';
 import { linhaDaOs, type LinhaDeOs } from '../../src/utils/linhaDaOs';
 import {
@@ -68,7 +67,7 @@ describe('C2: os filtros da fila na URL', () => {
     });
   });
 
-  it('escreve só o que não é padrão, leva o view junto e não mexe no resto', () => {
+  it('escreve só o que não é padrão e não mexe no resto (a tela vai no caminho, sem view)', () => {
     expect(queryDaFila('', FILTROS_PADRAO_DA_FILA)).toBe('');
     const q = queryDaFila('?os=OS-0007&placa=travadas&equipe=Velha', {
       placa: 'agua',
@@ -79,7 +78,7 @@ describe('C2: os filtros da fila na URL', () => {
     });
     const p = new URLSearchParams(q);
     expect(p.get('os')).toBe('OS-0007');
-    expect(p.get('view')).toBe('gestao');
+    expect(p.has('view')).toBe(false);
     expect(p.get('placa')).toBe('agua');
     expect(p.get('minhas')).toBe('1');
     expect(p.get('ordem')).toBe('recente');
@@ -89,18 +88,12 @@ describe('C2: os filtros da fila na URL', () => {
     // Ida e volta.
     expect(filtrosDaQuery(q)).toEqual({ placa: 'agua', minhas: true, ordem: 'recente', equipes: ['Civil', 'A.B'], responsaveis: ['1a2b3c4d'] });
     // Voltar ao padrão limpa os parâmetros.
-    expect(queryDaFila(q, FILTROS_PADRAO_DA_FILA)).toBe('?os=OS-0007&view=gestao');
+    expect(queryDaFila(q, FILTROS_PADRAO_DA_FILA)).toBe('?os=OS-0007');
   });
 
-  it('o estado da Gestão na URL (OS, recorte ou filtro) é o que segura o view', () => {
-    for (const q of ['?os=OS-0001', '?recorte=0001&de=x', '?placa=agua', '?minhas=1', '?ordem=recente', '?equipe=Civil', '?responsavel=none'])
-      expect(urlComEstadoDaGestao(new URLSearchParams(q)), q).toBe(true);
-    expect(urlComEstadoDaGestao(new URLSearchParams('?view=gestao&tema=x'))).toBe(false);
-  });
-
-  it('fechar a OS não tira o view quando há filtro na URL', () => {
-    expect(queryComOs('?view=gestao&os=OS-0001&placa=agua', null)).toBe('?view=gestao&placa=agua');
-    expect(queryComOs('?view=gestao&os=OS-0001', null)).toBe('');
+  it('fechar a OS não tira o filtro da URL', () => {
+    expect(queryComOs('?os=OS-0001&placa=agua', null)).toBe('?placa=agua');
+    expect(queryComOs('?os=OS-0001', null)).toBe('');
   });
 });
 

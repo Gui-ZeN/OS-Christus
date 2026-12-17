@@ -114,3 +114,102 @@ test.describe('URLs de antes da virada', () => {
     await expect(menuDoTopo(page).getByRole('button', { name: 'Financeiro' })).toHaveAttribute('aria-current', 'page');
   });
 });
+
+/**
+ * A TELA NO CAMINHO (17/12): `/financeiro`, `/gestao?os=…`, e não mais `/?view=…`. Os links
+ * antigos são traduzidos no boot; o Voltar do navegador anda entre as telas; as páginas
+ * públicas não mudam. A regra pura é `traduzirEndereco` (teste unitário em `urlsAntigas`).
+ */
+test.describe('a tela no caminho', () => {
+  const financeiro = (page: Page) => page.getByRole('heading', { name: 'Financeiro', exact: true, level: 1 });
+  const indicadores = (page: Page) => page.getByRole('heading', { name: 'Indicadores', exact: true, level: 1 });
+  const caminho = (page: Page) => new URL(page.url()).pathname;
+
+  test('logado: a raiz vai ao /inicio, e /financeiro abre o Financeiro', async ({ page }) => {
+    await loginWithPassword(page, adminEmail, password);
+    await expect(inicio(page)).toBeVisible({ timeout: 20000 });
+    await expect.poll(() => caminho(page)).toBe('/inicio');
+    await page.goto('/financeiro');
+    await expect(financeiro(page)).toBeVisible({ timeout: 20000 });
+    await expect(menuDoTopo(page).getByRole('button', { name: 'Financeiro' })).toHaveAttribute('aria-current', 'page');
+    expect(caminho(page)).toBe('/financeiro');
+    // Com a barra final também, e a URL fica sem ela.
+    await page.goto('/indicadores/');
+    await expect(indicadores(page)).toBeVisible({ timeout: 20000 });
+    await expect.poll(() => caminho(page)).toBe('/indicadores');
+  });
+
+  test('/gestao?os= abre a OS', async ({ page }) => {
+    await loginWithPassword(page, adminEmail, password);
+    await page.goto(`/gestao?os=${OS}`);
+    await expect(gestao(page)).toBeVisible({ timeout: 20000 });
+    await expect(page.getByRole('region', { name: `OS ${OS}` })).toBeVisible({ timeout: 20000 });
+    await expect(page).toHaveURL(new RegExp(`/gestao\\?(.*&)?os=${OS}(&|$)`));
+  });
+
+  test('deslogado em /indicadores: entra e volta aos Indicadores', async ({ page }) => {
+    await entrarPeloLink(page, '/indicadores', adminEmail);
+    await expect(indicadores(page)).toBeVisible({ timeout: 20000 });
+    expect(caminho(page)).toBe('/indicadores');
+    await expect(page).not.toHaveURL(/redirectView|view=/);
+  });
+
+  test('os ?view= antigos viram o caminho novo', async ({ page }) => {
+    await loginWithPassword(page, adminEmail, password);
+    await page.goto('/?view=finance');
+    await expect(financeiro(page)).toBeVisible({ timeout: 20000 });
+    await expect(page).toHaveURL(/\/financeiro$/);
+    // O link do e-mail de resumo (`api/mail.js`).
+    await page.goto('/?view=home');
+    await expect(inicio(page)).toBeVisible({ timeout: 20000 });
+    await expect(page).toHaveURL(/\/inicio$/);
+    await page.goto(`/?view=inbox&ticketId=${OS}`);
+    await expect(page.getByRole('region', { name: `OS ${OS}` })).toBeVisible({ timeout: 20000 });
+    await expect(page).toHaveURL(new RegExp(`/gestao\\?os=${OS}$`));
+  });
+
+  test('o menu muda o caminho e o Voltar do navegador volta à tela anterior (com a OS aberta)', async ({ page }) => {
+    await loginWithPassword(page, adminEmail, password);
+    await page.goto(`/gestao?os=${OS}`);
+    await expect(page.getByRole('region', { name: `OS ${OS}` })).toBeVisible({ timeout: 20000 });
+
+    await menuDoTopo(page).getByRole('button', { name: 'Financeiro', exact: true }).click();
+    await expect(financeiro(page)).toBeVisible({ timeout: 20000 });
+    await expect(page).toHaveURL(/\/financeiro$/);
+    await menuDoTopo(page).getByRole('button', { name: 'Indicadores', exact: true }).click();
+    await expect(indicadores(page)).toBeVisible({ timeout: 20000 });
+    await expect(page).toHaveURL(/\/indicadores$/);
+
+    await page.goBack();
+    await expect(financeiro(page)).toBeVisible({ timeout: 20000 });
+    await expect(page).toHaveURL(/\/financeiro$/);
+    await expect(menuDoTopo(page).getByRole('button', { name: 'Financeiro' })).toHaveAttribute('aria-current', 'page');
+
+    // A entrada da Gestão guardou a OS: o Voltar a reabre.
+    await page.goBack();
+    await expect(gestao(page)).toBeVisible({ timeout: 20000 });
+    await expect(page.getByRole('region', { name: `OS ${OS}` })).toBeVisible({ timeout: 20000 });
+    await expect(page).toHaveURL(new RegExp(`/gestao\\?os=${OS}$`));
+
+    await page.goForward();
+    await expect(financeiro(page)).toBeVisible({ timeout: 20000 });
+    await expect(page).toHaveURL(/\/financeiro$/);
+  });
+
+  test('as páginas públicas ficam como estão: ?tracking= e /tracking/<chave>', async ({ page }) => {
+    await desligarNovidades(page);
+    await page.goto('/?tracking=chave-que-nao-existe');
+    await expect(page.getByRole('heading', { name: 'OS não encontrada', level: 1 })).toBeVisible({ timeout: 20000 });
+    await expect(page).toHaveURL(/\/\?tracking=chave-que-nao-existe$/);
+
+    await page.goto('/tracking/chave-que-nao-existe');
+    await expect(page.getByRole('heading', { name: 'OS não encontrada', level: 1 })).toBeVisible({ timeout: 20000 });
+    expect(caminho(page)).toBe('/tracking/chave-que-nao-existe');
+  });
+
+  test('caminho desconhecido mostra a entrada, nunca a tela em branco', async ({ page }) => {
+    await desligarNovidades(page);
+    await page.goto('/caminho-que-nao-existe');
+    await expect(page.getByRole('button', { name: /acessar o sistema/i })).toBeVisible({ timeout: 20000 });
+  });
+});

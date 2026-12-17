@@ -91,10 +91,10 @@ describe('o número do Início é o da placa da Gestão', () => {
 
   it('cada número leva à Gestão filtrada pela URL do contrato C2', () => {
     const porChave = Object.fromEntries(numeros().map(n => [n.chave, n.query]));
-    expect(new URLSearchParams(porChave.nova).get('view')).toBe('gestao');
+    expect(new URLSearchParams(porChave.nova).has('view')).toBe(false);
     expect(new URLSearchParams(porChave.nova).get('placa')).toBe('etapa:Nova OS');
     expect(new URLSearchParams(porChave.travadas).get('placa')).toBe('travadas');
-    expect(porChave.minhas).toBe('?view=gestao&minhas=1');
+    expect(porChave.minhas).toBe('?minhas=1');
     expect(recorteDaQuery(porChave.semAndamento)?.ids).toEqual([semAndamento.id]);
     expect(recorteDaQuery(porChave.validar)?.ids).toEqual([validar.id]);
     expect(new URLSearchParams(queryDaPlaca('agua')).get('placa')).toBe('agua');
@@ -146,7 +146,7 @@ describe('zero não aparece', () => {
 
   it('e-mails soltos vêm primeiro, em "triar", com o teto do servidor', () => {
     const lista = numeros(todas, { pendentes: 300, truncado: true });
-    expect(lista[0]).toMatchObject({ chave: 'soltos', grupo: 'triar', valor: 300, mais: true, query: '?view=triagem' });
+    expect(lista[0]).toMatchObject({ chave: 'soltos', grupo: 'triar', valor: 300, mais: true, query: '' });
   });
 });
 

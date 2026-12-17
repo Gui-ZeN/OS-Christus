@@ -41,7 +41,7 @@ export interface NumeroDoInicio {
   detalhe: string;
   /** Para onde o clique leva, na língua da tela ("Gestão › Nova OS"). */
   destino: string;
-  /** A query da tela filtrada (`?view=gestao&…`, ou a Triagem). */
+  /** A query da tela filtrada (`?placa=…`); a tela vai no caminho (`caminhoDaTela`). */
   query: string;
   /** `300+`: o contador da Triagem parou no teto do servidor. */
   mais?: boolean;
@@ -66,9 +66,9 @@ export const escolhasDaGestaoAoAbrir = (meuEmail: string): EscolhasDaFila => ({
 
 export const PLACA_NOVA_OS = `etapa:${ETAPA.NOVA}` as PlacaDaFila;
 
-/** `?view=gestao&placa=<id>` (contrato C2): a Gestão abre com a placa marcada e o resto limpo. */
-export const queryDaPlaca = (placa: PlacaDaFila) => `?${new URLSearchParams({ view: 'gestao', placa }).toString()}`;
-export const QUERY_DE_MINHAS = '?view=gestao&minhas=1';
+/** `/gestao?placa=<id>` (contrato C2): a Gestão abre com a placa marcada e o resto limpo. */
+export const queryDaPlaca = (placa: PlacaDaFila) => `?${new URLSearchParams({ placa }).toString()}`;
+export const QUERY_DE_MINHAS = '?minhas=1';
 
 /** A janela de "Avaliadas como não resolvidas" (decisão do dono, 16/12). */
 export const DIAS_DAS_NAO_RESOLVIDAS = 30;
@@ -116,7 +116,7 @@ export function numerosDoInicio(
       rotulo: 'E-mails soltos na Triagem',
       detalhe: 'chegaram sem virar OS; esperam decisão',
       destino: 'Triagem',
-      query: '?view=triagem',
+      query: '',
     },
     {
       chave: 'nova',

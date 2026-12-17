@@ -1,18 +1,17 @@
 import { normalizarIdDaOs } from '../services/ticketsApi';
+import type { ViewState } from '../types';
 import { ORDENS_DA_FILA, PLACAS_DA_FILA, SEM_RESPONSAVEL, type OrdemDaFila, type PlacaDaFila } from '../views/gestao/fila';
 
 /**
- * A OS SELECIONADA NA URL (`?view=gestao&os=OS-0123`), sem roteador.
+ * A OS SELECIONADA NA URL (`/gestao?os=OS-0123`), sem roteador.
  *
  * É o que faz a OS aberta na Gestão sobreviver ao recarregar e ir junto num link
- * copiado. Vale só dentro da Gestão: quem apaga os dois parâmetros ao sair da tela é
+ * copiado. Vale só dentro da Gestão: quem apaga o parâmetro ao sair da tela é
  * o efeito de URL do `AppContext`, o mesmo que já cuida de `?acompanhar=`.
  *
- * ⚠️ O `view=gestao` VAI JUNTO COM O `os`. Sem ele o link copiado era `/?os=OS-0123`,
- * e o colega que o abria caía na última tela DELE (guardada no navegador), que apaga
- * o `os`: o link não levava a lugar nenhum. A Gestão o grava junto, aqui, sempre que grava
- * a OS; o `AppContext` o mantém enquanto a URL levar estado da Gestão
- * (`urlComEstadoDaGestao`) e o tira nas outras telas.
+ * A tela vai no CAMINHO (`/gestao`, 17/12), e não mais num `view=gestao` que estas funções
+ * tinham de gravar junto com cada parâmetro da Gestão: quem leva à Gestão grava o parâmetro
+ * e chama `navigateTo('gestao')`, que troca o caminho.
  *
  * ⚠️ O VALOR DA URL É DE QUALQUER UM. Só passa o que tem formato de OS
  * (`normalizarIdDaOs`); o resto vira "nenhuma OS". Que a pessoa possa VER aquela OS
@@ -22,26 +21,17 @@ import { ORDENS_DA_FILA, PLACAS_DA_FILA, SEM_RESPONSAVEL, type OrdemDaFila, type
 export const PARAMETRO_DA_OS = 'os';
 const TELA = 'gestao';
 
-/** A OS de uma query string (`?view=x&os=OS-0123`), já normalizada; `null` se não houver ou não tiver formato de OS. */
+/** A OS de uma query string (`?os=OS-0123`), já normalizada; `null` se não houver ou não tiver formato de OS. */
 export function osDaQuery(query: string): string | null {
   return normalizarIdDaOs(new URLSearchParams(query).get(PARAMETRO_DA_OS));
 }
 
-/**
- * A mesma query com a OS trocada (ou tirada, com `null`), e o `view=gestao` que a
- * acompanha. Os outros parâmetros ficam como estão; um `view` de outra tela não é tocado ao tirar.
- */
+/** A mesma query com a OS trocada (ou tirada, com `null`). Os outros parâmetros ficam como estão. */
 export function queryComOs(query: string, id: string | null): string {
   const params = new URLSearchParams(query);
   const os = id ? normalizarIdDaOs(id) : null;
-  if (os) {
-    params.set(PARAMETRO_DA_OS, os);
-    params.set('view', TELA);
-  } else {
-    params.delete(PARAMETRO_DA_OS);
-    // ⚠️ Com filtro da fila (F3.12) ou busca (17/12) na URL, o `view` fica: é ele que leva o link copiado à Gestão.
-    if (params.get('view') === TELA && ![...PARAMETROS_DA_FILA, PARAMETRO_DA_BUSCA].some(nome => params.has(nome))) params.delete('view');
-  }
+  if (os) params.set(PARAMETRO_DA_OS, os);
+  else params.delete(PARAMETRO_DA_OS);
   const texto = params.toString();
   return texto ? `?${texto}` : '';
 }
@@ -49,7 +39,7 @@ export function queryComOs(query: string, id: string | null): string {
 export const lerOsDaUrl = () => osDaQuery(window.location.search);
 
 /**
- * O TRIAR NA CHEGADA (F3.5): `?view=gestao&os=OS-0123&triar=1`. É como o "Aceitar OS" da
+ * O TRIAR NA CHEGADA (F3.5): `/gestao?os=OS-0123&triar=1`. É como o "Aceitar OS" da
  * Caixa leva à Gestão: a Caixa não aceita mais, e a Gestão abre a OS com o Triar por cima.
  * A Gestão lê o pedido ao montar e o tira da URL (`tirarTriarDaUrl`): recarregar depois de
  * fechar o modal não o reabre. Só abre se a OS ainda estiver em Nova OS (decisão da tela).
@@ -81,7 +71,7 @@ export function tirarTriarDaUrl() {
 }
 
 /**
- * O RECORTE QUE VEM DOS INDICADORES (F3.10): `?view=gestao&recorte=0012.0345&de=…`.
+ * O RECORTE QUE VEM DOS INDICADORES (F3.10): `/gestao?recorte=0012.0345&de=…`.
  *
  * Clicar num número ou numa barra dos Indicadores abre ESSAS OS na Gestão. O recorte
  * leva a LISTA das OS, e não os filtros: a Gestão não sabe calcular "abertas no período
@@ -112,7 +102,6 @@ export function queryDoRecorte(query: string, ids: string[], rotulo: string, abr
   const numeros = [...new Set(ids.map(id => normalizarIdDaOs(id)).filter((id): id is string => Boolean(id)))].map(id =>
     id.slice('OS-'.length)
   );
-  params.set('view', TELA);
   params.set(PARAMETRO_DO_RECORTE, numeros.join('.'));
   params.set(PARAMETRO_DO_ROTULO, rotulo.trim().slice(0, TETO_DO_ROTULO));
   return `?${params.toString()}`;
@@ -149,7 +138,7 @@ export function tirarRecorteDaUrl() {
 }
 
 /**
- * OS FILTROS DA FILA NA URL (F3.12, C2): `?view=gestao&placa=agua&minhas=1&ordem=recente
+ * OS FILTROS DA FILA NA URL (F3.12, C2): `/gestao?placa=agua&minhas=1&ordem=recente
  * &equipe=Civil&equipe=Elétrica&responsavel=1a2b3c4d&responsavel=none`.
  *
  * É a porta do Início para a Gestão ("N de goteira" abre a placa Goteira) e o que faz o
@@ -220,7 +209,7 @@ export function filtrosDaQuery(query: string): FiltrosDaFila {
 
 /**
  * A mesma query com os filtros da fila trocados. O padrão não vai escrito (a URL de quem não
- * filtrou nada fica limpa); com algum filtro, o `view=gestao` vai junto, como com o `os`.
+ * filtrou nada fica limpa).
  */
 export function queryDaFila(query: string, filtros: FiltrosDaFila): string {
   const params = new URLSearchParams(query);
@@ -230,7 +219,6 @@ export function queryDaFila(query: string, filtros: FiltrosDaFila): string {
   if (filtros.ordem !== 'parada') params.set(PARAMETRO_DA_ORDEM, filtros.ordem);
   for (const equipe of filtros.equipes) params.append(PARAMETRO_DA_EQUIPE, equipe);
   for (const responsavel of filtros.responsaveis) params.append(PARAMETRO_DO_RESPONSAVEL, responsavel);
-  if (PARAMETROS_DA_FILA.some(nome => params.has(nome))) params.set('view', TELA);
   const texto = params.toString();
   return texto ? `?${texto}` : '';
 }
@@ -285,18 +273,10 @@ export function pedirFilaNaUrl(filtros: Partial<FiltrosDaFila>) {
 }
 
 /**
- * A URL leva estado da Gestão (OS aberta, recorte ou filtro da fila)? Então o `view=gestao`
- * fica com ela: o efeito de URL do `AppContext` pergunta isto antes de tirar o `view`.
- */
-export function urlComEstadoDaGestao(params: URLSearchParams): boolean {
-  return [PARAMETRO_DA_OS, PARAMETRO_DO_RECORTE, ...PARAMETROS_DA_FILA, PARAMETRO_DA_BUSCA].some(nome => params.has(nome));
-}
-
-/**
- * A BUSCA QUE VEM DO TOPO DO INÍCIO E DOS INDICADORES (17/12): `?view=gestao&busca=vazamento`.
+ * A BUSCA QUE VEM DO TOPO DO INÍCIO E DOS INDICADORES (17/12): `/gestao?busca=vazamento`.
  *
  * Essas telas não têm lista própria; o campo do topo leva a busca à Gestão (ou, para o
- * Usuario, às Minhas solicitações, sem o `view`). A Gestão a lê ao montar e a mantém na URL
+ * Usuario, às Minhas solicitações). A Gestão a lê ao montar e a mantém na URL
  * até a pessoa mexer na busca ou sair da tela; as Minhas solicitações a leem e tiram.
  *
  * ⚠️ O VALOR DA URL É DE QUALQUER UM: é só texto de busca, cortado, que filtra a lista que
@@ -308,11 +288,10 @@ export const buscaDaQuery = (query: string) =>
   (new URLSearchParams(query).get(PARAMETRO_DA_BUSCA) || '').replace(/\s+/g, ' ').trim().slice(0, TETO_DO_VALOR);
 export const lerBuscaDaUrl = () => buscaDaQuery(window.location.search);
 
-/** Grava a busca (com o `view=gestao` quando é para a Gestão); quem chama troca de tela em seguida. */
-export function gravarBuscaNaUrl(texto: string, naGestao = true) {
+/** Grava a busca; quem chama troca de tela em seguida (a Gestão, ou as Minhas solicitações). */
+export function gravarBuscaNaUrl(texto: string) {
   const params = new URLSearchParams(window.location.search);
   params.set(PARAMETRO_DA_BUSCA, texto.replace(/\s+/g, ' ').trim().slice(0, TETO_DO_VALOR));
-  if (naGestao) params.set('view', TELA);
   window.history.replaceState(window.history.state, '', `${window.location.pathname}?${params.toString()}${window.location.hash}`);
 }
 
@@ -375,6 +354,80 @@ export function traduzirQueryAntiga(query: string): string {
   if (!mudou) return query;
   const texto = params.toString();
   return texto ? `?${texto}` : '';
+}
+
+/**
+ * AS TELAS DA EQUIPE TÊM CAMINHO (17/12): `/gestao?os=OS-0287`, e não mais
+ * `/?view=gestao&os=OS-0287`. O resto do estado (OS, filtros, recorte, busca) continua na query.
+ *
+ * As rotas antigas de aba (`audit-logs`, `email-health`, `users`) abrem a aba delas nas
+ * Configurações e mostram o caminho dela; recarregar ali volta à aba padrão.
+ *
+ * ⚠️ CADA CAMINHO DAQUI PRECISA DE UM REWRITE NO `vercel.json`: sem ele a Vercel responde
+ * 404 a quem recarrega ou abre o link (o Vite de desenvolvimento esconde isso, porque devolve
+ * o `index.html` para qualquer caminho).
+ *
+ * ⚠️ AS PÁGINAS PÚBLICAS NÃO MUDAM: `?tracking=`, `/tracking/<chave>`, `?acompanhar=`,
+ * `?avaliar=`, `?confirmar=`, `?revisar=`, `?view=public-form` e `?view=login` já foram
+ * mandadas por e-mail e são lidas como sempre (efeito de entrada do `AppContext`).
+ */
+const CAMINHO_DA_TELA = new Map<ViewState, string>([
+  ['home', '/inicio'],
+  ['gestao', '/gestao'],
+  ['finance', '/financeiro'],
+  ['kpi', '/indicadores'],
+  ['triagem', '/triagem'],
+  ['terceiros', '/terceiros'],
+  ['catalogo', '/catalogo'],
+  ['settings', '/configuracoes'],
+  ['audit-logs', '/configuracoes'],
+  ['email-health', '/configuracoes'],
+  ['users', '/configuracoes'],
+]);
+/** O caminho leva à tela "dona" dele; as rotas de aba ficam de fora (o 1º da lista vence). */
+const TELA_DO_CAMINHO = new Map<string, ViewState>([...CAMINHO_DA_TELA].reverse().map(([tela, caminho]) => [caminho, tela]));
+
+/** O caminho de uma tela da equipe (`/financeiro`); `null` para as públicas, o login e a entrada. */
+export const caminhoDaTela = (tela: string): string | null => CAMINHO_DA_TELA.get(tela as ViewState) ?? null;
+
+/** A tela de um caminho, com ou sem a barra final; `null` se não for de tela (inclusive `/`). */
+export const telaDoCaminho = (caminho: string): ViewState | null =>
+  TELA_DO_CAMINHO.get(caminho.length > 1 && caminho.endsWith('/') ? caminho.slice(0, -1) : caminho) ?? null;
+
+/**
+ * A tela de um nome guardado na URL (`redirectView`): o caminho novo, com ou sem a barra
+ * (`indicadores`), ou o nome antigo (`kpi`), que ainda chega em link velho. Só devolve tela
+ * da lista: nada da URL vira destino livre.
+ */
+export function telaDoNome(nome: string | null): ViewState | null {
+  if (!nome) return null;
+  if (CAMINHO_DA_TELA.has(nome as ViewState)) return nome as ViewState;
+  return telaDoCaminho(nome.startsWith('/') ? nome : `/${nome}`);
+}
+
+/**
+ * O ENDEREÇO DO BOOT, JÁ NO FORMATO NOVO: traduz as URLs antigas (`traduzirQueryAntiga`) e
+ * tira a tela da query para o caminho (`/?view=finance` → `/financeiro`). O `ticketId` sai
+ * junto: era o id da OS na Caixa, e nenhuma tela de hoje o lê.
+ *
+ * O `?view=` vence o caminho: um link antigo relativo, aberto de dentro de uma tela
+ * (`/inicio?view=gestao&minhas=1`), vai para a Gestão. `tela` é `null` quando o endereço
+ * não diz tela nenhuma (a raiz, um caminho desconhecido, as páginas públicas, que o efeito de
+ * entrada resolve): quem chama mostra a entrada, nunca uma tela em branco.
+ */
+export function traduzirEndereco(caminho: string, query: string): { caminho: string; query: string; tela: ViewState | null } {
+  const traduzida = traduzirQueryAntiga(query);
+  const params = new URLSearchParams(traduzida);
+  const pedida = params.get('view');
+  const tela = pedida && CAMINHO_DA_TELA.has(pedida as ViewState) ? (pedida as ViewState) : null;
+  if (tela) {
+    params.delete('view');
+    params.delete('ticketId');
+    const texto = params.toString();
+    return { caminho: caminhoDaTela(tela)!, query: texto ? `?${texto}` : '', tela };
+  }
+  if (pedida === 'login' || pedida === 'public-form') return { caminho, query: traduzida, tela: pedida };
+  return { caminho, query: traduzida, tela: telaDoCaminho(caminho) };
 }
 
 /**

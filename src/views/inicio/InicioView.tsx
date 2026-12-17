@@ -23,7 +23,7 @@ import { acao, acaoPrincipal, linkBotao } from '../../components/sv/denso';
 import { useApp } from '../../context/AppContext';
 import { useAgora } from '../../hooks/useAgora';
 import { useNovidadesDaTela } from '../../novidades/estado';
-import { queryComOs } from '../../navegacao/url';
+import { caminhoDaTela, queryComOs } from '../../navegacao/url';
 import { fetchCatalog, type CatalogSite } from '../../services/catalogApi';
 import type { ViewState } from '../../types';
 import { diaMes, linhaDaOs } from '../../utils/linhaDaOs';
@@ -118,6 +118,8 @@ export function InicioView({ emailsSoltos }: Props) {
     window.history.replaceState(window.history.state, '', `${window.location.pathname}${query}${window.location.hash}`);
     navigateTo(view);
   };
+  /** O mesmo destino como link (Ctrl/meio-clique): a tela no caminho, o filtro na query. */
+  const href = (query: string, view: ViewState) => `${caminhoDaTela(view)}${query}`;
 
   useNovidadesDaTela('inicio', podeVer && !carregando && !falhou);
 
@@ -133,7 +135,7 @@ export function InicioView({ emailsSoltos }: Props) {
   }
 
   const irParaGestao = (
-    <a href="?view=gestao" onClick={ir('?view=gestao', 'gestao')} className={acaoPrincipal}>
+    <a href={href('', 'gestao')} onClick={ir('', 'gestao')} className={acaoPrincipal}>
       <QuadroIcon size={16} />
       Ir para a Gestão
     </a>
@@ -146,7 +148,7 @@ export function InicioView({ emailsSoltos }: Props) {
     return (
       <li key={n.chave}>
         <a
-          href={n.query}
+          href={href(n.query, view)}
           onClick={ir(n.query, view)}
           data-numero={n.chave}
           className="group grid min-h-[62px] w-full grid-cols-[92px_minmax(0,1fr)_auto] items-center gap-x-4 gap-y-0.5 border-b border-sv-regua px-[18px] py-1.5 text-left text-sv-tinta no-underline hover:bg-sv-placa active:translate-y-px max-[1200px]:grid-cols-[76px_minmax(0,1fr)] max-md:grid-cols-[58px_minmax(0,1fr)] max-md:px-3"
@@ -205,7 +207,7 @@ export function InicioView({ emailsSoltos }: Props) {
     return (
       <li key={`${a.id}-${a.quando.getTime()}`}>
         <a
-          href={query}
+          href={href(query, 'gestao')}
           onClick={ir(query, 'gestao')}
           data-os={a.id}
           className="grid w-full grid-cols-[54px_minmax(0,1fr)] gap-x-2.5 border-b border-sv-regua px-4 py-1.5 text-left text-sv-tinta no-underline hover:bg-sv-chao active:translate-y-px"
@@ -256,7 +258,7 @@ export function InicioView({ emailsSoltos }: Props) {
       <TempoDoInicio
         tempo={tempo}
         osDeAgua={placas.agua}
-        hrefDaGoteira={queryDaPlaca('agua')}
+        hrefDaGoteira={href(queryDaPlaca('agua'), 'gestao')}
         onGoteira={ir(queryDaPlaca('agua'), 'gestao')}
         naAgenda={naAgenda}
       />

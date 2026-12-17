@@ -79,6 +79,14 @@
     {
       "source": "/api/settings",
       "destination": "/api/catalog?route=settings"
+    },
+    {
+      "source": "/(inicio|gestao|financeiro|indicadores|triagem|terceiros|catalogo|configuracoes)",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/(inicio|gestao|financeiro|indicadores|triagem|terceiros|catalogo|configuracoes)/",
+      "destination": "/index.html"
     }
   ],
   "headers": [

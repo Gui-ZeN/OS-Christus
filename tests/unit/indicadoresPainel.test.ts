@@ -188,9 +188,10 @@ describe('o recorte escrito', () => {
 
 describe('o clique até a Gestão (`?recorte=`)', () => {
   it('vai e volta pela URL, sem o "OS-" e sem repetir', () => {
-    const q = queryDoRecorte('?view=kpi', ['OS-0012', 'os-0345', 'OS-0012'], 'Travadas');
+    const q = queryDoRecorte('', ['OS-0012', 'os-0345', 'OS-0012'], 'Travadas');
     expect(q).toContain('recorte=0012.0345');
-    expect(q).toContain('view=gestao');
+    // A tela vai no caminho (`/gestao`, 17/12), não na query.
+    expect(q).not.toContain('view=');
     expect(recorteDaQuery(q)).toEqual({ ids: ['OS-0012', 'OS-0345'], rotulo: 'Travadas' });
   });
 

@@ -39,7 +39,7 @@ export function BuscaDoTopo({ usuario }: { usuario: boolean }) {
     const pedido = texto.trim();
     if (!pedido) return;
     if (usuario) {
-      gravarBuscaNaUrl(pedido, false);
+      gravarBuscaNaUrl(pedido);
       navigateTo('home');
       return;
     }

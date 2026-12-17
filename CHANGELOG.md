@@ -3,6 +3,19 @@
 Registro consolidado das mudanças. O histórico granular (com o "porquê") está
 nas mensagens de commit; este arquivo agrupa por tema para leitura rápida.
 
+## 2026-12-17 (endereço por caminho e ajustes de texto)
+
+- **As telas da equipe ganham caminho próprio**: `/inicio`, `/gestao`, `/financeiro`, `/indicadores`,
+  `/triagem`, `/terceiros`, `/catalogo`, `/configuracoes` (o resto segue na query: `/gestao?os=OS-0287`).
+  Recarregar mantém a tela, o link copiado leva à mesma tela e o Voltar/Avançar do navegador troca
+  de tela. `?view=…` antigo (favoritos, e-mails de resumo com `?view=home`) é traduzido no boot;
+  as páginas públicas (`?tracking=`, `?acompanhar=`, `?avaliar=`, `?confirmar=`, "Abrir chamado")
+  não mudam. A tela deixa de vir do localStorage (a raiz logada vai ao Início). `vercel.json` ganha
+  rewrites só desses 8 caminhos para o app (sem catch-all).
+- Selo da linha do tempo diz só **"E-mail"**; o compositor perde o "só a equipe vê" (a regra continua
+  no servidor). `recebido-de-terceiro-so-equipe.mjs` (cura pelo e-mail real; em produção, ensaio deu 0)
+  entra na cadeia de integração.
+
 ## 2026-12-17 (correções do dia do deploy)
 
 O push de 17/12 publicou direto em produção (a Vercel publica a `main`, sem prévia). Achados

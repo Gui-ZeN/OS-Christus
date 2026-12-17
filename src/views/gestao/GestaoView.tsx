@@ -563,9 +563,9 @@ export function GestaoView() {
     }
   };
 
-  // Ao montar com `?os=`, devolve o `view=gestao` que o efeito de URL do AppContext tira
-  // ao entrar na tela: sem ele, o link copiado depois de recarregar não abriria a Gestão.
-  // O recorte dos Indicadores, idem; e ao sair da tela ele vai embora com ela.
+  // Ao montar com `?os=` ou `?recorte=`, regrava a URL na forma normalizada (desde 17/12 a
+  // tela vai no caminho, `/gestao`, e isto não acrescenta mais nada). O recorte dos
+  // Indicadores vai embora com a tela ao sair dela.
   useEffect(() => {
     if (recorte) pedirRecorteNaUrl(recorte.ids, recorte.rotulo, selecionada);
     else if (selecionada) gravarOsNaUrl(selecionada);

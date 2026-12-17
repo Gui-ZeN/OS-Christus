@@ -159,6 +159,12 @@ async function gravarUrls(page: Page) {
       if (url) w.__urls.push(String(url));
       return original(state, titulo, url);
     };
+    // A troca de tela entra por `pushState` desde que a tela foi para o caminho (17/12).
+    const empurrar = history.pushState.bind(history);
+    history.pushState = (state, titulo, url) => {
+      if (url) w.__urls.push(String(url));
+      return empurrar(state, titulo, url);
+    };
   });
 }
 const urlsGravadas = (page: Page) => page.evaluate(() => (window as unknown as { __urls: string[] }).__urls);
@@ -214,7 +220,7 @@ test.describe('Início', () => {
     await abrirInicio(page, gestorEmail);
     // hoje, hojeCedo, semana, suspensa e agua: abertas com o Gestor como responsável.
     await expect(valor(page, 'minhas')).toHaveText('5');
-    await expect(numero(page, 'minhas')).toHaveAttribute('href', '?view=gestao&minhas=1');
+    await expect(numero(page, 'minhas')).toHaveAttribute('href', '/gestao?minhas=1');
 
     await numero(page, 'minhas').click();
     await expect(page.getByRole('heading', { name: 'Gestão', level: 1 })).toBeAttached({ timeout: 30_000 });
@@ -228,14 +234,14 @@ test.describe('Início', () => {
     await numero(page, 'nova').click();
     await expect(page.getByRole('heading', { name: 'Gestão', level: 1 })).toBeAttached({ timeout: 30_000 });
     const placa = await paramsDoClique(page, 'placa');
-    expect(placa.get('view')).toBe('gestao');
     expect(placa.get('placa')).toBe('etapa:Nova OS');
+    await expect(page).toHaveURL(/\/gestao\?(.*&)?placa=/);
 
     await page.goto('/?view=home');
     await numero(page, 'naoResolvidas').click();
     await expect(page.getByRole('heading', { name: 'Gestão', level: 1 })).toBeAttached({ timeout: 30_000 });
     const recorte = await paramsDoClique(page, 'recorte');
-    expect(recorte.get('view')).toBe('gestao');
+    await expect(page).toHaveURL(/\/gestao\?(.*&)?recorte=98807/);
     expect(recorte.get('recorte')).toBe('98807');
     expect(recorte.get('de')).toBe('Início · Avaliadas como não resolvidas');
   });
@@ -261,8 +267,11 @@ test.describe('Início', () => {
    * Medido em 17/12: o buraco era de passagem (um redesenho seguinte da Gestão regravava a
    * URL com o `view`), mas dependia desse redesenho, que ninguém garante. Por isso o teste
    * confere TODA URL gravada depois do clique, e não só a última.
+   *
+   * Desde 17/12 a tela vai no caminho (`/gestao`), e a pergunta passou a ser: depois de
+   * chegar à Gestão, alguma URL gravada sai do `/gestao`?
    */
-  test('do Início para a Gestão sem recarregar, já tendo passado nela: o view=gestao fica', async ({ page }) => {
+  test('do Início para a Gestão sem recarregar, já tendo passado nela: o caminho /gestao fica', async ({ page }) => {
     await gravarUrls(page);
     await abrirInicio(page, adminEmail);
     await irPara(page, 'Gestão');
@@ -276,12 +285,14 @@ test.describe('Início', () => {
     await expect(placaDaGestao(page, 'Nova OS')).toHaveAttribute('aria-pressed', 'true', { timeout: 30_000 });
     // Dá tempo a um efeito atrasado de mexer na URL antes de conferir.
     await page.waitForTimeout(500);
-    const depois = (await urlsGravadas(page)).slice(antes).map(u => new URL(u, 'http://x').searchParams);
-    const semView = depois.filter(p => p.has('placa') && p.get('view') !== 'gestao').map(p => `?${p}`);
-    expect(semView, 'URL da Gestão gravada sem o view=gestao').toEqual([]);
+    const depois = (await urlsGravadas(page)).slice(antes).map(u => new URL(u, 'http://x'));
+    const chegada = depois.findIndex(u => u.pathname === '/gestao');
+    expect(chegada, 'nenhuma URL da Gestão gravada').toBeGreaterThanOrEqual(0);
+    const fora = depois.slice(chegada).filter(u => u.pathname !== '/gestao').map(u => `${u.pathname}${u.search}`);
+    expect(fora, 'URL gravada fora de /gestao depois de chegar a ela').toEqual([]);
     const url = new URL(page.url());
     expect(url.searchParams.get('placa')).toBe('etapa:Nova OS');
-    expect(url.searchParams.get('view')).toBe('gestao');
+    expect(url.pathname).toBe('/gestao');
   });
 
   /*
@@ -314,7 +325,7 @@ test.describe('Início', () => {
     await expect(buscaDaGestao).toHaveValue('E2E Início');
     await expect(linhasDaGestao(page).first()).toBeVisible({ timeout: 30_000 });
     const url = new URL(page.url());
-    expect([url.searchParams.get('view'), url.searchParams.get('busca')]).toEqual(['gestao', 'E2E Início']);
+    expect([url.pathname, url.searchParams.get('busca')]).toEqual(['/gestao', 'E2E Início']);
     // Mexer na busca a tira da URL.
     await buscaDaGestao.fill('E2E');
     await expect.poll(() => new URL(page.url()).searchParams.has('busca')).toBe(false);
@@ -353,7 +364,7 @@ test.describe('Início', () => {
     await expect(page.getByRole('heading', { name: 'Gestão', level: 1 })).toBeAttached({ timeout: 30_000 });
     const os = await paramsDoClique(page, 'os');
     expect(os.get('os')).toBe(F.semana);
-    expect(os.get('view')).toBe('gestao');
+    await expect(page).toHaveURL(new RegExp(`/gestao\\?(.*&)?os=${F.semana}(&|$)`));
   });
 
   test('o tempo: 20%, 60%, 92% e falha, sem nunca dizer "chovendo"', async ({ page }) => {
@@ -383,7 +394,7 @@ test.describe('Início', () => {
     await expect(page.locator('body')).not.toContainText(/chovendo/i);
     // A goteira: 1 OS de água aberta, e o botão abre a placa Goteira.
     const goteira = bloco.getByRole('link', { name: /1 OS de goteira aberta/ });
-    await expect(goteira).toHaveAttribute('href', '?view=gestao&placa=agua');
+    await expect(goteira).toHaveAttribute('href', '/gestao?placa=agua');
     await goteira.click();
     await expect(page.getByRole('heading', { name: 'Gestão', level: 1 })).toBeAttached({ timeout: 30_000 });
     expect((await paramsDoClique(page, 'placa')).get('placa')).toBe('agua');
