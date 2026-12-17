@@ -141,7 +141,7 @@ test.describe('Moldura do topo', () => {
     const id = (await linhas.nth(1).getAttribute('data-os'))!;
 
     await page.keyboard.press('Control+k');
-    const busca = page.getByRole('banner').getByRole('searchbox', { name: /^Buscar em todas as OS/ });
+    const busca = page.getByRole('banner').getByRole('combobox', { name: /^Buscar em todas as OS/ });
     await expect(busca).toBeFocused();
     await page.keyboard.type(id);
     await expect(page.getByText(`Buscando “${id}”`)).toBeVisible();

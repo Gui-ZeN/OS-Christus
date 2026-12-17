@@ -119,6 +119,49 @@ test.describe('Gestão (nova)', () => {
     await expect(page.getByRole('region', { name: `OS ${b}` })).toBeVisible();
   });
 
+  /*
+   * AS SETAS ANDAM COMO O J/K (pedido do dono, 17/12): ↓ desce, ↑ sobe, a página não rola
+   * junto (o `preventDefault` é medido por um ouvinte registrado depois do da tela), e no
+   * campo de busca as setas são das sugestões, não da lista.
+   */
+  test('↓/↑ andam pela lista como J/K, sem rolar a página; na busca, não mexem na lista', async ({ page }) => {
+    await loginWithPassword(page, managerEmail, password);
+    await abrirGestaoNova(page);
+    await expect.poll(() => linhas(page).count()).toBeGreaterThan(1);
+    const a = (await linhas(page).nth(0).getAttribute('data-os'))!;
+    const b = (await linhas(page).nth(1).getAttribute('data-os'))!;
+    await page.evaluate(() => {
+      const w = window as unknown as { setas: [string, boolean][] };
+      w.setas = [];
+      document.addEventListener('keydown', e => {
+        if (e.key.startsWith('Arrow')) w.setas.push([e.key, e.defaultPrevented]);
+      });
+    });
+
+    await linhas(page).nth(0).getByRole('button').first().click();
+    await page.keyboard.press('Escape');
+    await expect(page).not.toHaveURL(/[?&]os=/);
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Enter');
+    await expect(page).toHaveURL(new RegExp(`[?&]os=${b}(&|$)`));
+    // Com a OS aberta, a seta troca a OS (como o K).
+    await page.keyboard.press('ArrowUp');
+    await expect(page).toHaveURL(new RegExp(`[?&]os=${a}(&|$)`));
+    expect(await page.evaluate(() => (window as unknown as { setas: unknown }).setas)).toEqual([
+      ['ArrowDown', true],
+      ['ArrowUp', true],
+    ]);
+
+    // No campo de busca, a seta não anda a lista.
+    await page.keyboard.press('Control+k');
+    const busca = page.getByRole('banner').getByRole('combobox', { name: /^Buscar em todas as OS/ });
+    await expect(busca).toBeFocused();
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('ArrowDown');
+    await expect(busca).toBeFocused();
+    await expect(page).toHaveURL(new RegExp(`[?&]os=${a}(&|$)`));
+  });
+
   test('o link copiado leva a tela junto: abre a Gestão e a OS em outra sessão', async ({ page, browser }) => {
     await loginWithPassword(page, managerEmail, password);
     await abrirGestaoNova(page);
@@ -1374,7 +1417,7 @@ test.describe('Gestão (nova): as ações do painel', () => {
     expect(papeis[0]).toContain(SUSP_OS);
 
     // Com busca, só a busca: a placa marcada não foi aplicada e não vai ao papel.
-    await page.getByRole('searchbox').fill(AGUA_OS);
+    await page.getByRole('combobox', { name: /^Buscar em todas as OS/ }).fill(AGUA_OS);
     await expect.poll(() => linhas(page).count()).toBe(1);
     await pdf.click();
     await expect.poll(() => papeis.length, { timeout: 15000 }).toBe(2);
@@ -1384,7 +1427,7 @@ test.describe('Gestão (nova): as ações do painel', () => {
     expect(papeis[1]).not.toContain('Somente suspensas');
 
     // Lista vazia: o botão desliga, e nenhum papel de zero OS é pedido.
-    await page.getByRole('searchbox').fill('zzqqxx-nada-existe');
+    await page.getByRole('combobox', { name: /^Buscar em todas as OS/ }).fill('zzqqxx-nada-existe');
     await expect.poll(() => linhas(page).count()).toBe(0);
     await expect(pdf).toBeDisabled();
     expect(pedidos).toHaveLength(2);

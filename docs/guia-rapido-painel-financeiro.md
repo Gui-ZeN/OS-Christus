@@ -150,10 +150,10 @@ Clicar no **número da OS** na tabela abre essa OS na **Gestão**.
 | Tecla | Na lista | Dentro da janela |
 |---|---|---|
 | **Ctrl K** | vai para a busca | — |
-| **J** / **K** | desce / sobe uma OS | — |
+| **↑ / ↓** (ou **J / K**) | sobe / desce uma OS | — |
 | **Enter** | abre o **Orçado** da OS marcada | **Salvar**, quando o cursor está num campo |
 | **Tab** | da OS marcada, passa para o **Realizado**; depois **Enter** abre o Realizado | anda entre os campos |
-| **Esc** | sai da busca (aí J/K voltam a funcionar) | fecha a janela **sem salvar** |
+| **Esc** | sai da busca (aí as setas e o J/K voltam a andar na lista) | fecha a janela **sem salvar** |
 
 O rodapé da tela sempre mostra os atalhos principais.
 

@@ -300,7 +300,7 @@ test.describe('Início', () => {
    * ficava vazio e o menu pulava para a esquerda. Enter leva à Gestão: com número, a OS
    * aberta; com texto, a busca da Gestão com esse texto.
    */
-  const buscaDoTopo = (page: Page) => page.getByRole('searchbox', { name: /^Abrir uma OS pelo número ou buscar na Gestão/ });
+  const buscaDoTopo = (page: Page) => page.getByRole('combobox', { name: /^Abrir uma OS pelo número ou buscar na Gestão/ });
 
   test('a busca do topo: número abre a OS na Gestão, texto vai para a busca da Gestão, Ctrl K a alcança', async ({ page }) => {
     await abrirInicio(page, adminEmail);
@@ -321,7 +321,7 @@ test.describe('Início', () => {
     await buscaDoTopo(page).fill('E2E Início');
     await buscaDoTopo(page).press('Enter');
     await expect(page.getByRole('heading', { name: 'Gestão', level: 1 })).toBeAttached({ timeout: 30_000 });
-    const buscaDaGestao = page.getByRole('searchbox', { name: /^Buscar em todas as OS/ });
+    const buscaDaGestao = page.getByRole('combobox', { name: /^Buscar em todas as OS/ });
     await expect(buscaDaGestao).toHaveValue('E2E Início');
     await expect(linhasDaGestao(page).first()).toBeVisible({ timeout: 30_000 });
     const url = new URL(page.url());

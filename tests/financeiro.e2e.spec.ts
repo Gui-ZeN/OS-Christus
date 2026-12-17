@@ -74,7 +74,7 @@ async function semearOs(id: string, subject: string, extra: Record<string, unkno
 const lerOs = async (id: string) => (await db().collection('tickets').doc(id).get()).data() || {};
 
 const linha = (page: Page, id: string) => page.locator(`tr[data-os="${id}"]`);
-const busca = (page: Page) => page.getByRole('banner').getByRole('searchbox', { name: /^Buscar no Financeiro/ });
+const busca = (page: Page) => page.getByRole('banner').getByRole('combobox', { name: /^Buscar no Financeiro/ });
 const dialogo = (page: Page, titulo: string) => page.getByRole('dialog', { name: titulo });
 
 async function abrirFinanceiro(page: Page) {
@@ -206,6 +206,36 @@ test.describe('Financeiro', () => {
     await expect(dialogo(page, `Orçamento da ${OS.jk1}`)).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(linha(page, OS.jk1).locator('[data-abrir="orcado"]')).toBeFocused();
+  });
+
+  test('↓/↑ andam como J/K, sem rolar a página; na busca, a seta não mexe na lista', async ({ page }) => {
+    await abrirFinanceiro(page);
+    await buscar(page, 'E2E Fin Teclado');
+    await expect(page.locator('tbody tr[data-os]')).toHaveCount(2);
+    // Com o foco na busca, a seta é das sugestões: nenhuma linha recebe o foco.
+    await busca(page).press('ArrowDown');
+    await expect(busca(page)).toBeFocused();
+    await expect(page.locator('tbody [data-abrir="orcado"]:focus')).toHaveCount(0);
+
+    await page.getByRole('heading', { name: 'Financeiro', level: 1 }).click();
+    await page.evaluate(() => {
+      const w = window as unknown as { setas: [string, boolean][] };
+      w.setas = [];
+      document.addEventListener('keydown', e => {
+        if (e.key.startsWith('Arrow')) w.setas.push([e.key, e.defaultPrevented]);
+      });
+    });
+    await page.keyboard.press('ArrowDown');
+    await expect(linha(page, OS.jk1).locator('[data-abrir="orcado"]')).toBeFocused();
+    await page.keyboard.press('ArrowDown');
+    await expect(linha(page, OS.jk2).locator('[data-abrir="orcado"]')).toBeFocused();
+    await page.keyboard.press('ArrowUp');
+    await expect(linha(page, OS.jk1).locator('[data-abrir="orcado"]')).toBeFocused();
+    expect(await page.evaluate(() => (window as unknown as { setas: unknown }).setas)).toEqual([
+      ['ArrowDown', true],
+      ['ArrowDown', true],
+      ['ArrowUp', true],
+    ]);
   });
 
   test('o PDF da nota solto na linha abre o realizado com ele anexado; salvar grava a nota', async ({ page }) => {

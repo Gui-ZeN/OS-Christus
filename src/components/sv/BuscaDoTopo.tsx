@@ -3,6 +3,7 @@ import { useApp } from '../../context/AppContext';
 import { gravarBuscaNaUrl, gravarOsNaUrl } from '../../navegacao/url';
 import { normalizarIdDaOs } from '../../services/ticketsApi';
 import { numeroDaBusca } from '../../views/financeiro/lista';
+import { BuscaDeOs } from './BuscaDeOs';
 import { BuscaDaMoldura } from './Moldura';
 
 /**
@@ -15,7 +16,8 @@ import { BuscaDaMoldura } from './Moldura';
  *
  * O Usuario não tem a Gestão: para ele o Enter leva às Minhas solicitações com o texto na
  * busca de lá. Número também vai como texto, que a busca de lá procura no número; abrir o
- * acompanhamento direto pediria decidir se a OS é dele, e isso é do servidor.
+ * acompanhamento direto pediria decidir se a OS é dele, e isso é do servidor. Pelo mesmo
+ * motivo, só a equipe ganha as sugestões de OS ao digitar (`BuscaDeOs`).
  */
 export function BuscaDoTopo({ usuario }: { usuario: boolean }) {
   const { navigateTo } = useApp();
@@ -50,8 +52,9 @@ export function BuscaDoTopo({ usuario }: { usuario: boolean }) {
     navigateTo('gestao');
   };
 
+  const Campo = usuario ? BuscaDaMoldura : BuscaDeOs;
   return (
-    <BuscaDaMoldura
+    <Campo
       inputRef={ref}
       value={texto}
       onChange={event => setTexto(event.target.value)}

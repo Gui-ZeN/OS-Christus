@@ -294,8 +294,8 @@ export function passosDaTela(tela: TelaDeNovidades, papel: string | null | undef
           texto: (
             <>
               O número de cada placa aparece antes do clique. <b>Sedes</b>, <b>Equipe</b>, <b>Responsável</b>, <b>Minhas</b> e{' '}
-              <b>Concluídas</b> completam o recorte, e todo filtro aceita várias opções. A lista se ordena pelas <b>mais paradas</b> ou pelas{' '}
-              <b>mais recentes</b>.
+              <b>Concluídas</b> completam o recorte, e todo filtro aceita várias opções. Clique em <b>Etapa · dias</b>, no cabeçalho da lista, para alternar entre as{' '}
+              <b>mais paradas</b> e as <b>mais recentes</b>.
             </>
           ),
           figura: (
@@ -335,7 +335,7 @@ export function passosDaTela(tela: TelaDeNovidades, papel: string | null | undef
             <FigTeclas
               lista={[
                 [['Ctrl', 'K'], 'busca em tudo'],
-                [['J', 'K'], 'anda na lista'],
+                [['↑', '↓'], 'anda na lista'],
                 [['Enter'], 'abre a OS'],
                 [['E'], 'troca a etapa'],
                 [['1–6'], 'escolhe a etapa'],
@@ -441,7 +441,7 @@ export function passosDaTela(tela: TelaDeNovidades, papel: string | null | undef
           figura: (
             <FigTeclas
               lista={[
-                [['J', 'K'], 'anda na lista'],
+                [['↑', '↓'], 'anda na lista'],
                 [['Enter'], 'abre o orçado'],
                 [['Esc'], 'fecha'],
               ]}
@@ -580,7 +580,7 @@ export function passosDaTela(tela: TelaDeNovidades, papel: string | null | undef
                 lista={[
                   [['N'], 'novo terceiro'],
                   [['Ctrl', 'K'], 'busca'],
-                  [['J', 'K'], 'anda'],
+                  [['↑', '↓'], 'anda'],
                 ]}
               />
             </>

@@ -265,28 +265,33 @@ function MenuDaConta({ nome, papel, onSair }: Pick<MolduraProps, 'nome' | 'papel
  * sobre o topo preto, onde o azul mede 2,6:1. E a placa tem borda `tinta-3`: no tema
  * escuro o chão do campo contra o topo dá 1,1:1, e sem borda o campo sumia
  * (desvio do protótipo, por contraste, como os de `denso.ts`).
+ *
+ * Sem o selo "CTRL K" dentro do campo (pedido do dono, 17/12): o atalho continua, em
+ * silêncio, e segue na lista de atalhos do pé das telas com lista. `abaixo` é o que desce do campo
+ * (as sugestões de OS, `BuscaDeOs`).
  */
 export function BuscaDaMoldura({
   inputRef,
   className = '',
+  abaixo,
   ...input
-}: InputHTMLAttributes<HTMLInputElement> & { inputRef: Ref<HTMLInputElement> }) {
+}: InputHTMLAttributes<HTMLInputElement> & { inputRef: Ref<HTMLInputElement>; abaixo?: ReactNode }) {
   const espaco = useContext(EspacoDaBusca);
   if (!espaco) return null;
   return createPortal(
-    <label className="flex h-[34px] w-full items-center gap-2.5 rounded-[3px] border-[1.5px] border-sv-tinta-3 bg-sv-chao px-3 text-sv-tinta caret-sv-azul [--color-roman-primary:var(--sv-azul)]">
-      <BuscarIcon size={16} className="shrink-0 text-sv-tinta-2" />
-      <input
-        ref={inputRef}
-        type="search"
-        autoComplete="off"
-        {...input}
-        className={`h-[26px] min-w-0 flex-1 border-0 bg-transparent text-[15px] placeholder:text-sv-tinta-3 ${className}`}
-      />
-      <kbd className="rounded-[2px] bg-sv-tinta px-1.5 py-0.5 font-placa text-[11px] font-bold tracking-[0.06em] text-sv-chao max-xl:hidden">
-        CTRL K
-      </kbd>
-    </label>,
+    <div className="relative flex w-full">
+      <label className="flex h-[34px] w-full items-center gap-2.5 rounded-[3px] border-[1.5px] border-sv-tinta-3 bg-sv-chao px-3 text-sv-tinta caret-sv-azul [--color-roman-primary:var(--sv-azul)]">
+        <BuscarIcon size={16} className="shrink-0 text-sv-tinta-2" />
+        <input
+          ref={inputRef}
+          type="search"
+          autoComplete="off"
+          {...input}
+          className={`h-[26px] min-w-0 flex-1 border-0 bg-transparent text-[15px] placeholder:text-sv-tinta-3 ${className}`}
+        />
+      </label>
+      {abaixo}
+    </div>,
     espaco
   );
 }

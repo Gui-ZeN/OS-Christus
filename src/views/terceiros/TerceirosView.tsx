@@ -1085,7 +1085,7 @@ export function TerceirosView() {
       <div className="flex h-[30px] shrink-0 items-center gap-4 overflow-hidden whitespace-nowrap border-t border-sv-regua px-[18px] text-[12px] text-sv-tinta-2 max-md:hidden">
         {[
           [['CTRL K'], 'busca'],
-          [['J', 'K'], 'anda'],
+          [['↑', '↓'], 'anda'],
           [['ENTER'], 'abre'],
           [['N'], 'novo terceiro'],
           [['ESC'], 'fecha'],

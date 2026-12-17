@@ -2,7 +2,7 @@ import { useEffect, useRef, type RefObject } from 'react';
 
 /**
  * OS ATALHOS DAS TELAS DE LISTA COM FICHA AO LADO (Terceiros, Gestão): Ctrl K busca,
- * J/K anda, Enter abre, Esc fecha. Nasceu dentro da TerceirosView e saiu quando a
+ * J/K (ou ↑/↓) anda, Enter abre, Esc fecha. Nasceu dentro da TerceirosView e saiu quando a
  * Gestão precisou do mesmo teclado: duas cópias divergiriam na primeira correção.
  */
 export interface AtalhosDaLista {
@@ -32,6 +32,21 @@ export interface AtalhosDaLista {
  * escondida e Enter abria outra OS por baixo do modal.
  */
 const modalAberto = () => Boolean(document.querySelector('dialog[open], [role="dialog"][aria-modal="true"]'));
+
+/**
+ * ↑/↓ ANDAM COMO J/K (pedido do dono, 17/12), menos onde as setas já são de alguém: campo
+ * de texto (o `digitando` já tira), texto editável, componente que anda por setas (rádio,
+ * lista de opções, menu, abas, a busca com sugestões) e menu aberto, com o foco no botão
+ * que o abriu ou dentro dele. A Triagem anda a própria fila pelas setas e marca o evento
+ * (`defaultPrevented`): aí também não, ou a fila andaria duas casas.
+ */
+const COMPONENTES_COM_SETAS =
+  '[role="radiogroup"], [role="radio"], [role="listbox"], [role="option"], [role="menu"], [role="menubar"], [role="menuitem"], [role="tablist"], [role="tab"], [role="tree"], [role="treegrid"], [role="grid"], [role="slider"], [role="spinbutton"], [role="combobox"]';
+function setasSaoDeOutro(ativoEl: HTMLElement | null): boolean {
+  if (!ativoEl || ativoEl === document.body) return false;
+  if (ativoEl.isContentEditable || ativoEl.closest(COMPONENTES_COM_SETAS)) return true;
+  return [...document.querySelectorAll('[aria-expanded="true"]')].some(botao => botao.parentElement?.contains(ativoEl));
+}
 
 export function useAtalhosDaLista(opcoes: AtalhosDaLista) {
   const atual = useRef(opcoes);
@@ -75,6 +90,13 @@ export function useAtalhosDaLista(opcoes: AtalhosDaLista) {
       if (event.key === 'j' || event.key === 'k') {
         event.preventDefault();
         o.onMover(event.key === 'j' ? 1 : -1);
+        return;
+      }
+      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        if (event.shiftKey || event.defaultPrevented || setasSaoDeOutro(ativoEl)) return;
+        // Sem isto a página (ou a lista) rolaria junto com a linha marcada.
+        event.preventDefault();
+        o.onMover(event.key === 'ArrowDown' ? 1 : -1);
         return;
       }
       // Enter num botão é do botão; o da lista só vale fora de controles.

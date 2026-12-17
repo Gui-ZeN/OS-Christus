@@ -16,6 +16,7 @@ import {
   PessoaIcon,
   PessoasIcon,
   SetaBaixoIcon,
+  SetaCimaIcon,
   SetaDireitaIcon,
 } from '../../components/icons/src';
 import {
@@ -23,14 +24,13 @@ import {
   acaoPrincipal,
   botaoIcone,
   linkBotao,
-  modo as botaoDeModo,
   numeroDaPlaca,
   placaFiltro,
   placaFiltroAzul,
   placaFiltroVermelha,
   placaLeve,
 } from '../../components/sv/denso';
-import { BuscaDaMoldura } from '../../components/sv/Moldura';
+import { BuscaDeOs } from '../../components/sv/BuscaDeOs';
 import { useApp } from '../../context/AppContext';
 import { useAgora } from '../../hooks/useAgora';
 import { useAlternarAgua } from '../../hooks/useAlternarAgua';
@@ -64,7 +64,6 @@ import { MenuDeFiltro } from '../configuracoes/MenuDeFiltro';
 import { PublicFormView } from '../PublicFormView';
 import {
   ETAPAS_DA_FILA,
-  ORDENS_DA_FILA,
   PLACAS_DA_FILA,
   SEM_RESPONSAVEL,
   contarOpcoesDaFila,
@@ -775,8 +774,29 @@ export function GestaoView() {
             <th scope="col" className={`${cabecalho} w-[13%] ${ESCONDE_CLASSIFICACAO}`}>
               Classificação
             </th>
-            <th scope="col" className={`${cabecalho} w-[290px] @max-[960px]:w-[200px] @max-[700px]:w-[150px]`}>
-              Etapa · dias
+            {/* A ORDEM MORA AQUI (pedido do dono, 17/12), no lugar dos botões "Mais paradas" e
+                "Mais recentes" da barra: o clique alterna, `aria-sort` diz qual vale. Descendente
+                é a "mais paradas" (`ordenarFila`: travadas e sem andamento primeiro, depois mais
+                dias na etapa); ascendente, a que entrou na etapa por último primeiro. Continua
+                no `?ordem=` e no PDF da lista, e não tira o recorte: ordem não esconde OS. */}
+            <th
+              scope="col"
+              aria-sort={ordem === 'parada' ? 'descending' : 'ascending'}
+              className={`${cabecalho} w-[290px] @max-[960px]:w-[200px] @max-[700px]:w-[150px]`}
+            >
+              <button
+                type="button"
+                onClick={() => setOrdem(ordem === 'parada' ? 'recente' : 'parada')}
+                title={ordem === 'parada' ? 'Ordenar: mais paradas primeiro (clique para as mais recentes)' : 'Ordenar: mais recentes primeiro (clique para as mais paradas)'}
+                className="inline-flex min-h-6 max-w-full items-center gap-1 rounded-[2px] border-0 bg-transparent p-0 font-semibold text-inherit hover:text-sv-tinta"
+              >
+                <span className="truncate">Etapa · dias</span>
+                {ordem === 'parada' ? (
+                  <SetaBaixoIcon size={14} className="shrink-0" />
+                ) : (
+                  <SetaCimaIcon size={14} className="shrink-0" />
+                )}
+              </button>
             </th>
             <th scope="col" className={`${cabecalho} w-[19%] @max-[960px]:w-[28%]`}>
               Responsável<span className={MUITO_ESTREITA}> · próxima ação</span>
@@ -906,10 +926,11 @@ export function GestaoView() {
       {/* O nome da tela fica para o leitor de tela; quem vê lê o item aceso no menu do topo.
           A busca, que procura em TODAS as OS, mora no topo (F3.1). */}
       <h1 className="sr-only">Gestão</h1>
-      <BuscaDaMoldura
+      <BuscaDeOs
         inputRef={buscaRef}
         value={busca}
         onChange={event => setBusca(event.target.value)}
+        onAbrirOs={selecionar}
         onKeyDown={event => {
           if (event.key === 'Enter' && linhas[0]) selecionar(linhas[0].ticket.id);
         }}
@@ -1070,24 +1091,6 @@ export function GestaoView() {
             )}
             {gerandoPdf ? 'Gerando PDF…' : 'PDF da lista'}
           </button>
-          {/* A ORDEM (F3.12, paridade com o "Parada há ↓↑" da Gestão antiga). Dois botões, e não
-              um que troca de nome: o leitor de tela diz qual está valendo. Não tira o recorte:
-              ordem não esconde OS. */}
-          <div role="group" aria-label="Ordem da lista" className="inline-flex items-center gap-1">
-            {ORDENS_DA_FILA.map(o => (
-              <button
-                key={o}
-                type="button"
-                className={botaoDeModo}
-                aria-pressed={ordem === o}
-                disabled={bloqueado}
-                title={o === 'parada' ? 'Travadas e sem andamento primeiro, depois as mais paradas na etapa' : 'As que entraram na etapa por último primeiro'}
-                onClick={() => setOrdem(o)}
-              >
-                {o === 'parada' ? 'Mais paradas' : 'Mais recentes'}
-              </button>
-            ))}
-          </div>
         </div>
       </div>
       <button ref={novaOsRef} type="button" className={acaoPrincipal} onClick={() => setNovaOs(true)}>
@@ -1205,7 +1208,7 @@ export function GestaoView() {
       <div className="flex h-[30px] shrink-0 items-center gap-4 overflow-hidden whitespace-nowrap border-t border-sv-regua px-[18px] text-[12px] text-sv-tinta-2 max-md:hidden">
         {[
           [['CTRL K'], 'busca em tudo'],
-          [['J', 'K'], 'anda'],
+          [['↑', '↓'], 'anda'],
           [['ENTER'], 'abre'],
           // Sem um T à parte: na Nova OS o E também tria, e a barra não cabe no tablet com mais um (largura-da-tela, +42 px).
           [['E'], 'etapa'],

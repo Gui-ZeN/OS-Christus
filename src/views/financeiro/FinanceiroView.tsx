@@ -1,7 +1,7 @@
 import { useNovidadesDaTela } from '../../novidades/estado';
 import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import { AlertaCirculoIcon, AtualizarIcon, CarregandoIcon, FiltrosIcon, OkCirculoIcon, OkIcon } from '../../components/icons/src';
-import { BuscaDaMoldura } from '../../components/sv/Moldura';
+import { BuscaDeOs } from '../../components/sv/BuscaDeOs';
 import { acao, linkBotao, numeroDaPlaca, placaFiltro, placaLeve } from '../../components/sv/denso';
 import { useApp } from '../../context/AppContext';
 import { useAtalhosDaLista } from '../../hooks/useAtalhosDaLista';
@@ -531,7 +531,7 @@ export function FinanceiroView() {
       }}
       className="relative flex min-h-0 flex-1 flex-col overflow-hidden bg-sv-chao font-sv text-[14px] leading-[1.45] text-sv-tinta caret-sv-azul accent-sv-azul selection:bg-[var(--sv-selecao)] selection:text-sv-tinta [--color-roman-primary:var(--sv-azul)]"
     >
-      <BuscaDaMoldura
+      <BuscaDeOs
         inputRef={buscaRef}
         value={busca}
         onChange={event => setBusca(event.target.value)}
@@ -644,7 +644,7 @@ export function FinanceiroView() {
       <div className="flex h-[30px] shrink-0 items-center gap-4 overflow-hidden whitespace-nowrap border-t border-sv-regua px-[18px] text-[12px] text-sv-tinta-2 max-md:hidden">
         {[
           ['CTRL K', 'busca'],
-          ['J/K', 'anda na lista'],
+          ['↑ ↓', 'anda na lista'],
           ['ENTER', 'abre o orçado'],
           ['ESC', 'fecha o modal'],
         ].map(([tecla, oQue]) => (

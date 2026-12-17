@@ -211,15 +211,20 @@ test.describe('Gestão: as lacunas da virada (F3.12)', () => {
     expect(os.sede).toBe('PQL3');
   });
 
-  test('ordenar: "mais paradas" por padrão, "mais recentes" troca e vai para a URL', async ({ page }) => {
+  /*
+   * A ORDEM MORA NO CABEÇALHO "Etapa · dias" (pedido do dono, 17/12): os dois botões da barra
+   * saíram. Clicar alterna; `aria-sort` diz qual vale (descendente = mais paradas).
+   */
+  test('ordenar pelo cabeçalho "Etapa · dias": mais paradas por padrão, o clique troca para mais recentes e vai para a URL', async ({ page }) => {
     await entrarPeloLink(page, `/?view=gestao&equipe=${encodeURIComponent(EQUIPE_ORDEM)}`, managerEmail);
     await expect(linhas(page)).toHaveCount(3, { timeout: 20000 });
-    const ordem = page.getByRole('group', { name: 'Ordem da lista' });
-    await expect(ordem.getByRole('button', { name: 'Mais paradas' })).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByRole('group', { name: 'Ordem da lista' })).toHaveCount(0);
+    const coluna = page.getByRole('columnheader', { name: /Etapa · dias/ });
+    await expect(coluna).toHaveAttribute('aria-sort', 'descending');
     expect(await idsDaLista(page)).toEqual([F.parada30, F.parada10, F.parada1]);
 
-    await ordem.getByRole('button', { name: 'Mais recentes' }).click();
-    await expect(ordem.getByRole('button', { name: 'Mais recentes' })).toHaveAttribute('aria-pressed', 'true');
+    await coluna.getByRole('button', { name: /Etapa · dias/ }).click();
+    await expect(coluna).toHaveAttribute('aria-sort', 'ascending');
     expect(await idsDaLista(page)).toEqual([F.parada1, F.parada10, F.parada30]);
     await expect(page).toHaveURL(/[?&]ordem=recente(&|$)/);
 
@@ -228,7 +233,8 @@ test.describe('Gestão: as lacunas da virada (F3.12)', () => {
     await expect(linhas(page)).toHaveCount(3, { timeout: 20000 });
     expect(await idsDaLista(page)).toEqual([F.parada1, F.parada10, F.parada30]);
 
-    await page.getByRole('group', { name: 'Ordem da lista' }).getByRole('button', { name: 'Mais paradas' }).click();
+    await page.getByRole('columnheader', { name: /Etapa · dias/ }).getByRole('button').click();
+    await expect(page.getByRole('columnheader', { name: /Etapa · dias/ })).toHaveAttribute('aria-sort', 'descending');
     await expect(page).not.toHaveURL(/[?&]ordem=/);
     expect(await idsDaLista(page)).toEqual([F.parada30, F.parada10, F.parada1]);
   });
@@ -335,9 +341,10 @@ test.describe('Gestão: as lacunas da virada (F3.12)', () => {
     await entrarPeloLink(segunda, '/?view=gestao&placa=inventada&minhas=1&ordem=recente', managerEmail);
     await expect(barra(segunda).getByRole('button', { name: /^Todas/ })).toHaveAttribute('aria-pressed', 'true');
     await expect(segunda.getByRole('button', { name: 'Minhas', exact: true })).toHaveAttribute('aria-pressed', 'true');
-    await expect(
-      segunda.getByRole('group', { name: 'Ordem da lista' }).getByRole('button', { name: 'Mais recentes' })
-    ).toHaveAttribute('aria-pressed', 'true');
+    // A ordem mora no cabeçalho da lista, que não existe com a lista vazia (o Minhas do Gestor
+    // pode vir vazio): a prova é a URL, que a Gestão regrava a partir do estado (a placa
+    // inventada sai dela; a ordem lida fica).
+    await expect(segunda).toHaveURL(/[?&]ordem=recente(&|$)/);
     await expect(segunda).not.toHaveURL(/[?&]placa=/);
     await outro.close();
 
