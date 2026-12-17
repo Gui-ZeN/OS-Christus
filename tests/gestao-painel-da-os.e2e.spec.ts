@@ -350,19 +350,19 @@ test.describe('Gestão (nova): o painel herda da Caixa (F3.2)', () => {
     await expect(linha.getByText(CITADA)).toHaveCount(0);
   });
 
-  test('e-mail de terceiro (só a equipe) diz "E-mail · só a equipe"; só a nota digitada diz "Nota interna"', async ({ page }) => {
+  test('e-mail de terceiro (só a equipe) diz "E-mail"; só a nota digitada diz "Nota interna"', async ({ page }) => {
     const painel = await entrarNaOs(page, managerEmail, COM_ANEXOS);
     const linha = painel.getByRole('region', { name: 'Linha do tempo' });
     const email = linha.getByRole('listitem').filter({ hasText: EMAIL_DE_TERCEIRO });
     const nota = linha.getByRole('listitem').filter({ hasText: NOTA_DIGITADA });
 
-    await expect(email.getByText('E-mail · só a equipe', { exact: true })).toBeVisible();
+    await expect(email.getByText('E-mail', { exact: true })).toBeVisible();
     await expect(email.getByText('Nota interna', { exact: true })).toHaveCount(0);
     // Interno: não saiu para o solicitante.
     await expect(email.getByText('→ solicitante')).toHaveCount(0);
 
     await expect(nota.getByText('Nota interna', { exact: true })).toBeVisible();
-    await expect(nota.getByText('E-mail · só a equipe', { exact: true })).toHaveCount(0);
+    await expect(nota.getByText('E-mail', { exact: true })).toHaveCount(0);
 
     const pasta = process.env.PRINTS_F32;
     if (pasta) {

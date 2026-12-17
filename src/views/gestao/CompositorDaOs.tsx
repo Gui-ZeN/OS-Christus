@@ -376,7 +376,7 @@ export function CompositorDaOs({
         aria-autocomplete="list"
         aria-controls={pessoas.length ? idDaLista : undefined}
         aria-activedescendant={ativa >= 0 ? `${idDaLista}-${ativa}` : undefined}
-        placeholder={interna ? 'Nota interna… só a equipe vê · @ marca uma pessoa' : `Escrever a ${solicitante}… vai por e-mail · @ marca uma pessoa`}
+        placeholder={interna ? 'Nota interna… @ marca uma pessoa' : `Escrever a ${solicitante}… vai por e-mail · @ marca uma pessoa`}
         className={`min-h-[60px] w-full resize-y rounded-[3px] border-2 bg-sv-placa px-2.5 py-2 text-[14px] text-sv-tinta placeholder:text-sv-tinta-3 ${
           interna ? 'border-sv-regua-forte' : 'border-sv-azul'
         }`}
@@ -467,11 +467,9 @@ export function CompositorDaOs({
         ))}
         {/* Para onde vai, colado no botão: é aqui que a pessoa decide. */}
         <span id={idDoDestino} className="min-w-0 flex-1 text-[13px] text-sv-tinta-2 [overflow-wrap:anywhere]">
-          {interna ? (
-            <>
-              Não sai do Serv3 · <b className="font-semibold text-sv-tinta">só a equipe vê</b>
-            </>
-          ) : email ? (
+          {/* Nota interna: sem aviso na tela (dono, 17/12) — a etiqueta "Nota interna" já diz; a
+              regra de quem vê continua no servidor. */}
+          {interna ? null : email ? (
             <>
               Vai por e-mail para <b className="font-semibold text-sv-tinta">{email}</b>
               {c.copias.length > 0 && (

@@ -593,9 +593,9 @@ test.describe('Gestão (nova): o compositor do painel', () => {
     const painel = painelDe(page, COMP_A);
     await expect(painel.getByText(`E2E Gestão: compositor ${COMP_A}`)).toBeVisible({ timeout: 20000 });
 
-    // Nota interna é o padrão, e o compositor diz que não sai.
+    // Nota interna é o padrão. Sem aviso de "só a equipe vê" na tela (dono, 17/12): a etiqueta basta.
     await expect(painel.getByRole('radio', { name: 'Nota interna' })).toBeChecked();
-    await expect(painel.getByText('só a equipe vê')).toBeVisible();
+    await expect(painel.getByText('só a equipe vê')).toHaveCount(0);
 
     await page.locator('body').click({ position: { x: 5, y: 5 } });
     await page.keyboard.press('r');
