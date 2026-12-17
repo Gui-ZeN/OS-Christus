@@ -39,8 +39,8 @@ export function queryComOs(query: string, id: string | null): string {
     params.set('view', TELA);
   } else {
     params.delete(PARAMETRO_DA_OS);
-    // ⚠️ Com filtro da fila na URL (F3.12), o `view` fica: é ele que leva o link copiado à Gestão.
-    if (params.get('view') === TELA && !PARAMETROS_DA_FILA.some(nome => params.has(nome))) params.delete('view');
+    // ⚠️ Com filtro da fila (F3.12) ou busca (17/12) na URL, o `view` fica: é ele que leva o link copiado à Gestão.
+    if (params.get('view') === TELA && ![...PARAMETROS_DA_FILA, PARAMETRO_DA_BUSCA].some(nome => params.has(nome))) params.delete('view');
   }
   const texto = params.toString();
   return texto ? `?${texto}` : '';
@@ -289,7 +289,39 @@ export function pedirFilaNaUrl(filtros: Partial<FiltrosDaFila>) {
  * fica com ela: o efeito de URL do `AppContext` pergunta isto antes de tirar o `view`.
  */
 export function urlComEstadoDaGestao(params: URLSearchParams): boolean {
-  return [PARAMETRO_DA_OS, PARAMETRO_DO_RECORTE, ...PARAMETROS_DA_FILA].some(nome => params.has(nome));
+  return [PARAMETRO_DA_OS, PARAMETRO_DO_RECORTE, ...PARAMETROS_DA_FILA, PARAMETRO_DA_BUSCA].some(nome => params.has(nome));
+}
+
+/**
+ * A BUSCA QUE VEM DO TOPO DO INÍCIO E DOS INDICADORES (17/12): `?view=gestao&busca=vazamento`.
+ *
+ * Essas telas não têm lista própria; o campo do topo leva a busca à Gestão (ou, para o
+ * Usuario, às Minhas solicitações, sem o `view`). A Gestão a lê ao montar e a mantém na URL
+ * até a pessoa mexer na busca ou sair da tela; as Minhas solicitações a leem e tiram.
+ *
+ * ⚠️ O VALOR DA URL É DE QUALQUER UM: é só texto de busca, cortado, que filtra a lista que
+ * o servidor já mandou. Não abre nada sozinho.
+ */
+export const PARAMETRO_DA_BUSCA = 'busca';
+
+export const buscaDaQuery = (query: string) =>
+  (new URLSearchParams(query).get(PARAMETRO_DA_BUSCA) || '').replace(/\s+/g, ' ').trim().slice(0, TETO_DO_VALOR);
+export const lerBuscaDaUrl = () => buscaDaQuery(window.location.search);
+
+/** Grava a busca (com o `view=gestao` quando é para a Gestão); quem chama troca de tela em seguida. */
+export function gravarBuscaNaUrl(texto: string, naGestao = true) {
+  const params = new URLSearchParams(window.location.search);
+  params.set(PARAMETRO_DA_BUSCA, texto.replace(/\s+/g, ' ').trim().slice(0, TETO_DO_VALOR));
+  if (naGestao) params.set('view', TELA);
+  window.history.replaceState(window.history.state, '', `${window.location.pathname}?${params.toString()}${window.location.hash}`);
+}
+
+export function tirarBuscaDaUrl() {
+  const params = new URLSearchParams(window.location.search);
+  if (!params.has(PARAMETRO_DA_BUSCA)) return;
+  params.delete(PARAMETRO_DA_BUSCA);
+  const texto = params.toString();
+  window.history.replaceState(window.history.state, '', `${window.location.pathname}${texto ? `?${texto}` : ''}${window.location.hash}`);
 }
 
 /** Ao sair da Gestão: os filtros são dela, não do app. */

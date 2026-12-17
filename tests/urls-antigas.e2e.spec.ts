@@ -78,6 +78,29 @@ test.describe('URLs de antes da virada', () => {
     }
   });
 
+  // ⚠️ 17/12, achado em produção: o convite de primeiro acesso aponta para a raiz, e quem
+  // tinha aberto um acompanhamento antes caía em "OS não encontrada" (a tela `tracking`
+  // vinha do localStorage, sem a chave).
+  test('o acompanhamento guardado no navegador não abre sem a chave: a raiz mostra a entrada', async ({ page }) => {
+    await desligarNovidades(page);
+    await page.goto('/');
+    await page.evaluate(() => window.localStorage.setItem('serv3-current-view', 'tracking'));
+    await page.goto('/');
+    await expect(page.getByRole('button', { name: /acessar o sistema/i }).or(page.getByRole('link', { name: /entrar/i })).first()).toBeVisible({ timeout: 20000 });
+    await expect(page.getByText('OS não encontrada')).toHaveCount(0);
+  });
+
+  // ⚠️ 17/12, achado em produção: sair deixava `?os=…&redirectView=gestao` na URL do login.
+  test('sair limpa a OS e o redirectView da URL', async ({ page }) => {
+    await entrarPeloLink(page, `/?view=gestao&os=${OS}`, adminEmail);
+    await expect(page.getByRole('region', { name: `OS ${OS}` })).toBeVisible({ timeout: 20000 });
+    await page.getByRole('button', { name: /, menu da conta$/ }).click();
+    await page.getByRole('button', { name: 'Sair', exact: true }).click();
+    await expect(page.getByRole('button', { name: /acessar o sistema/i })).toBeVisible({ timeout: 20000 });
+    await page.waitForTimeout(500);
+    await expect(page).not.toHaveURL(/[?&](os|redirectView)=/);
+  });
+
   test('o Usuario que chega por um link da Caixa cai em Minhas solicitações', async ({ page }) => {
     await entrarPeloLink(page, '/?view=inbox&ticketId=OS-0007', usuarioEmail);
     await expect(page.getByRole('heading', { name: 'Minhas solicitações', level: 1 })).toBeVisible({ timeout: 20000 });

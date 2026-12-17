@@ -61,6 +61,49 @@ describe('login pelo e-mail', () => {
 });
 
 /**
+ * A recusa sem cadastro diz COM QUAL E-MAIL a pessoa entrou e o que fazer (17/12/2026: a
+ * pessoa escolheu outra conta Google e lia "sem cadastro no diretório", sem saber qual).
+ * O e-mail é o do PRÓPRIO token; a frase é a mesma exista ou não um cadastro com esse
+ * endereço de outra conta — não vira teste de "esse e-mail está cadastrado?".
+ */
+describe('recusa sem cadastro', () => {
+  const frase = (email: string) =>
+    `Você entrou como ${email}, que não tem acesso liberado no Serv3. Entre com o e-mail cadastrado ou peça o cadastro ao administrador.`;
+
+  it('diz o e-mail do token e o que fazer, com 403', async () => {
+    tokenDecodificado = { uid: 'google-x', email: 'pessoal@gmail.com', email_verified: true };
+    await expect(requireAuthenticatedUser(req)).rejects.toMatchObject({ statusCode: 403, message: frase('pessoal@gmail.com') });
+  });
+
+  it('mesma frase quando o e-mail TEM cadastro, mas de outra conta ou sem verificação (não vaza que existe)', async () => {
+    cadastros[0].authUid = 'dona-original';
+    tokenDecodificado = { uid: 'outra-conta', email: 'gestora@christus.com.br', email_verified: true };
+    await expect(requireAuthenticatedUser(req)).rejects.toMatchObject({ statusCode: 403, message: frase('gestora@christus.com.br') });
+    delete cadastros[0].authUid;
+    tokenDecodificado = { uid: 'conta-nova', email: 'gestora@christus.com.br', email_verified: false };
+    await expect(requireAuthenticatedUser(req)).rejects.toMatchObject({ statusCode: 403, message: frase('gestora@christus.com.br') });
+  });
+
+  it('caractere de controle/direção sai e o tamanho tem teto', async () => {
+    tokenDecodificado = { uid: 'x', email: `a\u0000b‮c\n@x.com`, email_verified: true };
+    await expect(requireAuthenticatedUser(req)).rejects.toMatchObject({ statusCode: 403, message: frase('abc@x.com') });
+    const longo = `${'a'.repeat(400)}@x.com`;
+    tokenDecodificado = { uid: 'x', email: longo, email_verified: true };
+    const erro = await requireAuthenticatedUser(req).catch(e => e);
+    expect(erro.statusCode).toBe(403);
+    expect(erro.message).toBe(frase(`${'a'.repeat(254)}…`));
+  });
+
+  it('token sem e-mail: a frase sem o "Você entrou como"', async () => {
+    tokenDecodificado = { uid: 'anonimo' };
+    await expect(requireAuthenticatedUser(req)).rejects.toMatchObject({
+      statusCode: 403,
+      message: 'Esta conta não tem acesso liberado no Serv3. Entre com o e-mail cadastrado ou peça o cadastro ao administrador.',
+    });
+  });
+});
+
+/**
  * PAPEL FORA DA LISTA NÃO ENTRA (04/12/2026, papel Diretor aposentado; casos A1/A2 do
  * `seguranca`, a versão de unidade — a de integração está em
  * tests/integration/papel-diretor-aposentado.mjs). Comparação exata: nada de trim, caixa

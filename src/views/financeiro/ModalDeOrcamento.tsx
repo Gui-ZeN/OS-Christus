@@ -51,7 +51,11 @@ export function ModalDeOrcamento({
   const [anexos, setAnexos] = useState<TicketAttachment[]>(() => anexosDoOrcamento(ticket.orcamento));
   const [enviando, setEnviando] = useState(false);
   const [salvando, setSalvando] = useState(false);
-  const [erro, setErro] = useState('');
+  /*
+   * ⚠️ O TÍTULO DIZ O QUE FALHOU, como no Realizado: "Não salvou." em falha de anexo
+   * fazia parecer que o valor digitado se perdeu, quando só o arquivo não subiu.
+   */
+  const [erro, setErro] = useState<{ titulo: string; texto: string }>({ titulo: '', texto: '' });
   const emCurso = useRef(false);
   const corpoRef = useRef<HTMLDivElement>(null);
 
@@ -67,7 +71,7 @@ export function ModalDeOrcamento({
    */
   const anexar = async (arquivos: File[]) => {
     setEnviando(true);
-    setErro('');
+    setErro({ titulo: '', texto: '' });
     const falharam: string[] = [];
     for (const arquivo of arquivos) {
       try {
@@ -77,7 +81,7 @@ export function ModalDeOrcamento({
         falharam.push(`${arquivo.name}: ${mensagemDeErro(e, 'falha ao enviar')}`);
       }
     }
-    if (falharam.length) setErro(`Não foi possível anexar — ${falharam.join(' · ')}`);
+    if (falharam.length) setErro({ titulo: 'Não anexou.', texto: falharam.join(' · ') });
     setEnviando(false);
   };
 
@@ -86,10 +90,10 @@ export function ModalDeOrcamento({
     if (emCurso.current || enviando) return;
     emCurso.current = true;
     setSalvando(true);
-    setErro('');
+    setErro({ titulo: '', texto: '' });
     try {
       const falha = await onSalvar({ previsto: total, itens, anexos }, seguir);
-      if (falha) setErro(falha);
+      if (falha) setErro({ titulo: 'Não salvou.', texto: falha });
     } finally {
       emCurso.current = false;
       setSalvando(false);
@@ -109,7 +113,7 @@ export function ModalDeOrcamento({
       largura="w-[min(680px,calc(100vw-32px))]"
     >
       <div ref={corpoRef} className="grid gap-4">
-        <ErroDoModal titulo="Não salvou." texto={erro} />
+        <ErroDoModal titulo={erro.titulo} texto={erro.texto} />
 
         <section aria-labelledby="orcamento-anexos" className="grid gap-1.5">
           <h3 id="orcamento-anexos" className="text-[13.5px] font-semibold text-sv-tinta-2">

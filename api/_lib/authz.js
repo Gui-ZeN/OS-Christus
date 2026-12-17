@@ -16,6 +16,24 @@ function readBearerToken(req) {
   return header.slice(7).trim() || null;
 }
 
+/**
+ * ⚠️ A RECUSA DIZ COM QUAL E-MAIL A PESSOA ENTROU (17/12/2026). Quem escolhia outra conta
+ * Google (a pessoal, um apelido) lia "sem cadastro no diretório" e não sabia o que fazer.
+ * - O e-mail é o do TOKEN da própria pessoa: ela só lê de volta o que acabou de usar.
+ * - A frase é a MESMA exista ou não cadastro com esse e-mail (de outra conta, ou com o
+ *   e-mail do token não verificado): não vira consulta de "esse e-mail está cadastrado?".
+ * - Sem "saia": o app já desloga a sessão do Firebase em todo 403 do diretório
+ *   (AppContext, `logoutFirebaseAuth`), e a pessoa volta ao login para tentar outra conta.
+ * - Controle e direção (U+202E etc.) saem; teto de 254 (o máximo de um endereço).
+ */
+function recusaSemCadastro(email) {
+  const limpo = String(email || '').replace(/[\p{Cc}\p{Cf}]/gu, '').trim();
+  const acao = 'Entre com o e-mail cadastrado ou peça o cadastro ao administrador.';
+  if (!limpo) return `Esta conta não tem acesso liberado no Serv3. ${acao}`;
+  const mostrado = limpo.length > 254 ? `${limpo.slice(0, 254)}…` : limpo;
+  return `Você entrou como ${mostrado}, que não tem acesso liberado no Serv3. ${acao}`;
+}
+
 async function resolveAuthenticatedUser(req) {
   const token = readBearerToken(req);
   if (!token) {
@@ -72,7 +90,7 @@ async function resolveAuthenticatedUser(req) {
   }
 
   if (!userDoc) {
-    throw new HttpError(403, 'Usuário autenticado sem cadastro no diretório.');
+    throw new HttpError(403, recusaSemCadastro(decoded.email));
   }
 
   if (userDoc.status !== 'Ativo' || userDoc.active === false) {

@@ -284,6 +284,55 @@ test.describe('Início', () => {
     expect(url.searchParams.get('view')).toBe('gestao');
   });
 
+  /*
+   * A BUSCA DO TOPO NO INÍCIO E NOS INDICADORES (pedido do dono, 17/12): sem ela o espaço
+   * ficava vazio e o menu pulava para a esquerda. Enter leva à Gestão: com número, a OS
+   * aberta; com texto, a busca da Gestão com esse texto.
+   */
+  const buscaDoTopo = (page: Page) => page.getByRole('searchbox', { name: /^Abrir uma OS pelo número ou buscar na Gestão/ });
+
+  test('a busca do topo: número abre a OS na Gestão, texto vai para a busca da Gestão, Ctrl K a alcança', async ({ page }) => {
+    await abrirInicio(page, adminEmail);
+    await expect(buscaDoTopo(page)).toHaveAttribute('placeholder', 'Abrir OS ou buscar na Gestão');
+    await page.getByRole('heading', { name: 'Início', level: 1 }).click();
+    await page.keyboard.press('Control+k');
+    await expect(buscaDoTopo(page)).toBeFocused();
+
+    // "os 98804", sem o hífen nem o formato: a mesma leitura da busca do Financeiro.
+    await buscaDoTopo(page).fill('os 98804');
+    await buscaDoTopo(page).press('Enter');
+    await expect(page.getByRole('region', { name: `OS ${F.semana}` }).getByRole('heading', { name: F.semana, level: 2 })).toBeVisible({
+      timeout: 30_000,
+    });
+    expect(new URL(page.url()).searchParams.get('os')).toBe(F.semana);
+
+    await irPara(page, 'Início');
+    await buscaDoTopo(page).fill('E2E Início');
+    await buscaDoTopo(page).press('Enter');
+    await expect(page.getByRole('heading', { name: 'Gestão', level: 1 })).toBeAttached({ timeout: 30_000 });
+    const buscaDaGestao = page.getByRole('searchbox', { name: /^Buscar em todas as OS/ });
+    await expect(buscaDaGestao).toHaveValue('E2E Início');
+    await expect(linhasDaGestao(page).first()).toBeVisible({ timeout: 30_000 });
+    const url = new URL(page.url());
+    expect([url.searchParams.get('view'), url.searchParams.get('busca')]).toEqual(['gestao', 'E2E Início']);
+    // Mexer na busca a tira da URL.
+    await buscaDaGestao.fill('E2E');
+    await expect.poll(() => new URL(page.url()).searchParams.has('busca')).toBe(false);
+  });
+
+  test('nos Indicadores a busca está no topo, e o menu fica onde estava no Início e na Gestão', async ({ page }) => {
+    await abrirInicio(page, adminEmail);
+    const itemGestao = () => page.getByRole('navigation', { name: 'Telas' }).getByRole('button', { name: 'Gestão', exact: true });
+    const xNoInicio = (await itemGestao().boundingBox())!.x;
+    await irPara(page, 'Indicadores');
+    await expect(page.getByRole('heading', { name: 'Indicadores', level: 1 })).toBeVisible({ timeout: 30_000 });
+    await expect(buscaDoTopo(page)).toBeVisible();
+    expect((await itemGestao().boundingBox())!.x, 'Indicadores: o menu não pula').toBeCloseTo(xNoInicio, 0);
+    await irPara(page, 'Gestão');
+    await expect(page.getByRole('heading', { name: 'Gestão', level: 1 })).toBeAttached({ timeout: 30_000 });
+    expect((await itemGestao().boundingBox())!.x, 'Gestão: o mesmo lugar').toBeCloseTo(xNoInicio, 0);
+  });
+
   test('a agenda: Vencidas, Hoje e Esta semana; encerradas e suspensas fora; o clique abre a OS', async ({ page }) => {
     await gravarUrls(page);
     await abrirInicio(page, adminEmail);

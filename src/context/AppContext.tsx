@@ -90,14 +90,18 @@ function getInitialView(): ViewState {
   }
   const params = new URLSearchParams(window.location.search);
   const requestedView = params.get('view');
-  const queryAllowed: ViewState[] = ['landing', 'login', 'public-form', 'home', 'gestao', 'kpi', 'settings', 'terceiros', 'triagem', 'catalogo', 'tracking', 'finance', 'audit-logs', 'users', 'email-health'];
+  // ⚠️ `tracking` NÃO entra aqui nem na lista guardada (17/12): sem a chave na URL o
+  // acompanhamento não tem o que abrir e mostrava "OS não encontrada" a quem só abriu
+  // o Serv3 (ex.: o convite de primeiro acesso, que aponta para a raiz). A chave chega
+  // por `?tracking=` ou `/tracking/<chave>`, lidos no efeito de entrada.
+  const queryAllowed: ViewState[] = ['landing', 'login', 'public-form', 'home', 'gestao', 'kpi', 'settings', 'terceiros', 'triagem', 'catalogo', 'finance', 'audit-logs', 'users', 'email-health'];
   if (queryAllowed.includes(requestedView as ViewState)) {
     return requestedView as ViewState;
   }
   // A tela guardada que saiu na virada (`inbox`, `os-board`, `today`) não está na lista:
   // cai na `landing`, e o App leva quem está logado à tela de entrada.
   const stored = window.localStorage.getItem('serv3-current-view');
-  const allowed: ViewState[] = ['landing', 'login', 'public-form', 'home', 'gestao', 'users', 'kpi', 'settings', 'terceiros', 'triagem', 'catalogo', 'tracking', 'finance', 'email-health', 'audit-logs'];
+  const allowed: ViewState[] = ['landing', 'login', 'public-form', 'home', 'gestao', 'users', 'kpi', 'settings', 'terceiros', 'triagem', 'catalogo', 'finance', 'email-health', 'audit-logs'];
   return allowed.includes(stored as ViewState) ? (stored as ViewState) : 'landing';
 }
 
@@ -782,6 +786,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
       await logoutFirebaseAuth();
     }
     setCurrentUserEmail('');
+    // ⚠️ Sair é escolha, não sessão vencida: a OS aberta e o `redirectView` NÃO ficam na
+    // URL (17/12 — o dono saiu e a tela de login seguia com `?os=…&redirectView=gestao`).
+    // Quem perde a sessão sem sair continua voltando para a mesma OS depois do login.
+    window.history.replaceState(window.history.state, '', window.location.pathname);
   };
 
   const requestPasswordReset = async (email: string) => {

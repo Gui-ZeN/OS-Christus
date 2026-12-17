@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { gruposVisiveis, parecidos } from '../../src/views/catalogo/lista';
+import { emDuasColunas, gruposVisiveis, parecidos } from '../../src/views/catalogo/lista';
 
 /**
  * A LISTA DA TELA CATÁLOGO (F3.7): o que entra com e sem busca, e os parecidos que
@@ -68,5 +68,33 @@ describe('parecidos', () => {
 
   it('o desativado também aparece, depois dos ativos', () => {
     expect(parecidos('boias', servicos).map(s => s.id)).toEqual(['s3']);
+  });
+});
+
+describe('emDuasColunas', () => {
+  const grupo = (id: string, n: number) => ({
+    macro: { id, code: '', name: id },
+    servicos: Array.from({ length: n }, (_, i) => ({ id: `${id}${i}`, code: '', name: `${id}${i}`, macroServiceId: id })),
+  });
+  const ids = ([a, b]: ReturnType<typeof emDuasColunas>) => [a.map(g => g.macro.id), b.map(g => g.macro.id)];
+
+  it('corta em ordem, num ponto só, onde as alturas ficam mais perto', () => {
+    // Alturas 11,5 | 2,5 · 2,5 · 2,5 · 2,5: o grande sozinho na 1ª (11,5 contra 10).
+    expect(ids(emDuasColunas([grupo('a', 10), grupo('b', 1), grupo('c', 1), grupo('d', 1), grupo('e', 1)]))).toEqual([
+      ['a'],
+      ['b', 'c', 'd', 'e'],
+    ]);
+    expect(ids(emDuasColunas([grupo('a', 3), grupo('b', 3), grupo('c', 3), grupo('d', 3)]))).toEqual([
+      ['a', 'b'],
+      ['c', 'd'],
+    ]);
+  });
+
+  it('o macro sem serviço visível ainda ocupa a linha do aviso', () => {
+    expect(ids(emDuasColunas([grupo('a', 0), grupo('b', 0), grupo('c', 2)]))).toEqual([['a', 'b'], ['c']]);
+  });
+
+  it('um macro só fica numa coluna', () => {
+    expect(ids(emDuasColunas([grupo('a', 5)]))).toEqual([['a'], []]);
   });
 });

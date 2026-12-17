@@ -664,6 +664,10 @@ check('T3 (A1) uid novo no cadastro; o antigo não existe mais',
 check('T3 (A1) Google do errado@ cai em outro uid → 403; a senha do errado@ não entra',
   Boolean(gT3Depois.localId) && gT3Depois.localId !== uidT3 && gT3Depois.localId !== uidT3Novo && getT3.status === 403 && !senhaT3Depois.ok,
   JSON.stringify({ get: getT3.status, senha: senhaT3Depois.erro }));
+// 17/12: a recusa diz com QUAL e-mail a pessoa entrou (o do token dela) e o que fazer.
+check('T3 o 403 diz o e-mail com que ele entrou e o que fazer',
+  getT3.json?.error === `Você entrou como ${erradoT3}, que não tem acesso liberado no Serv3. Entre com o e-mail cadastrado ou peça o cadastro ao administrador.`,
+  JSON.stringify(getT3.json));
 check('T3 o convite novo sai para o certo@',
   rT3Patch.json?.passwordEmailSent === true && enviados.length === 1 && paraDoMime(enviados[0]) === certoT3, JSON.stringify(rT3Patch.json));
 
@@ -1512,7 +1516,7 @@ check('L2 o aviso de cadastro duplicado sai, sem id nem e-mail (R2)',
 
 // ── Fim ────────────────────────────────────────────────────────────────────────────
 for (const id of SEDES_DO_TESTE) await db.collection('sites').doc(id).delete();
-const ESPERADOS = 135;
+const ESPERADOS = 136;
 const passaram = results.filter(r => r.pass).length;
 console.log(`\n${passaram}/${results.length} verificações passaram (esperadas: ${ESPERADOS})`);
 if (passaram !== ESPERADOS || results.length !== ESPERADOS) process.exitCode = 1;

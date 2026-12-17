@@ -10,6 +10,7 @@ import {
   FecharIcon,
   ImagemIcon,
 } from './components/icons/src';
+import { BuscaDoTopo } from './components/sv/BuscaDoTopo';
 import { acao, botaoIcone, linkBotao, tag } from './components/sv/denso';
 import { Moldura, type TelaDaMoldura } from './components/sv/Moldura';
 import { podeVerIndicadores } from './constants/acessoIndicadores';
@@ -505,6 +506,11 @@ export default function App() {
 
   const conteudo = (
     <ErrorBoundary resetKey={currentView}>
+      {/* As telas sem busca própria ganham a que leva à Gestão (17/12): fora do Suspense, para o
+          campo (e o menu ao lado) não pular enquanto o pedaço da tela carrega. */}
+      {((currentView === VIEWS.HOME && !isRequesterRole) || (currentView === VIEWS.KPI && canAccessKpi)) && (
+        <BuscaDoTopo usuario={isRequesterRole} />
+      )}
       <Suspense fallback={<ViewLoader />}>
         {/* A mesma rota, uma tela por papel: o Usuario tem a dele desde a F3.11; Admin e Gestor, o Início (F3.12). */}
         {currentView === VIEWS.HOME && (isRequesterRole ? <MinhasSolicitacoesView /> : <InicioView emailsSoltos={pendentesDaTriagem} />)}

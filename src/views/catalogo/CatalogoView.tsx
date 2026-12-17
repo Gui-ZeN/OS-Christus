@@ -1,5 +1,5 @@
 import { useNovidadesDaTela } from '../../novidades/estado';
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   AdicionarIcon,
   AlertaCirculoIcon,
@@ -23,7 +23,7 @@ import {
 } from '../../services/catalogApi';
 import { mensagemDeErro } from '../../utils/errorMessage';
 import { nomeDaEntidade } from '../configuracoes/modalDeCatalogo';
-import { ativo, gruposVisiveis, parecidos } from './lista';
+import { ativo, emDuasColunas, gruposVisiveis, parecidos } from './lista';
 import { ModalConfirmar } from '../../components/sv/ModalConfirmar';
 import { ModalDoItem, type ItemDoModal, type TipoDoItem } from './ModalDoItem';
 
@@ -467,6 +467,20 @@ export function CatalogoView() {
     onAbrir: () => {},
   });
 
+  // Duas colunas a partir de 1600 px de largura útil (a da lista, não a da janela).
+  // ⚠️ Abaixo disso a lista é UMA tabela, como antes: o cabeçalho "Serviço" fixo no topo
+  // só acompanha a rolagem dentro da tabela dele, e duas empilhadas o perderiam no meio.
+  const [duasColunas, setDuasColunas] = useState(false);
+  useLayoutEffect(() => {
+    const el = listaRef.current;
+    if (!el) return;
+    const medir = () => setDuasColunas(el.clientWidth >= 1600);
+    medir();
+    const observador = new ResizeObserver(medir);
+    observador.observe(el);
+    return () => observador.disconnect();
+  }, [canAccess]);
+
   // O menu de macroserviços fecha ao clicar fora dele.
   useEffect(() => {
     if (!menuAberto) return;
@@ -667,8 +681,8 @@ export function CatalogoView() {
     const celula = (fundo: string) =>
       `border-b border-sv-regua px-2 align-middle ${fundo} group-hover:bg-[color-mix(in_srgb,var(--sv-azul-claro)_55%,var(--sv-placa))]`;
 
-    return (
-      <table className="w-full max-w-[960px] border-collapse">
+    const tabela = (blocos: typeof grupos, rotulo?: string) => (
+      <table aria-label={rotulo} className="w-full max-w-[960px] border-collapse">
         <thead className="max-md:hidden">
           <tr>
             <th scope="col" className="sticky top-0 z-[2] whitespace-nowrap border-b-2 border-sv-regua-forte bg-sv-chao pb-1.5 pl-[18px] pr-2 pt-2 text-left text-[12px] font-semibold text-sv-tinta-2">
@@ -679,7 +693,7 @@ export function CatalogoView() {
             </th>
           </tr>
         </thead>
-        {grupos.map(({ macro: m, servicos: lista }) => {
+        {blocos.map(({ macro: m, servicos: lista }) => {
           const nAtivos = servicosDe(m.id).filter(ativo).length;
           const idDoGrupo = `catalogo-grupo-${m.id}`;
           return (
@@ -768,6 +782,19 @@ export function CatalogoView() {
           );
         })}
       </table>
+    );
+
+    if (!duasColunas || grupos.length < 2) return tabela(grupos);
+    const [esquerda, direita] = emDuasColunas(grupos);
+    const faixa = (blocos: typeof grupos) =>
+      blocos.length === 1
+        ? `Macroserviço ${blocos[0].macro.name}`
+        : `Macroserviços de ${blocos[0].macro.name} a ${blocos[blocos.length - 1].macro.name}`;
+    return (
+      <div className="grid grid-cols-2 items-start gap-x-6">
+        {tabela(esquerda, faixa(esquerda))}
+        {tabela(direita, faixa(direita))}
+      </div>
     );
   };
 

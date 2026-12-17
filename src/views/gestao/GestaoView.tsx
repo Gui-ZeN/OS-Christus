@@ -39,14 +39,17 @@ import { useGravarResponsavel } from '../../hooks/useResponsavelDaOs';
 import { criarGuardaDeRascunhos, semRascunhoDe } from '../../hooks/compositorDaOs';
 import {
   codigoDoResponsavel,
+  gravarBuscaNaUrl,
   gravarFiltrosNaUrl,
   gravarOsNaUrl,
+  lerBuscaDaUrl,
   lerFiltrosDaUrl,
   lerOsDaUrl,
   lerRecorteDaUrl,
   lerTriarDaUrl,
   pedirRecorteNaUrl,
   responsaveisDosCodigos,
+  tirarBuscaDaUrl,
   tirarFiltrosDaUrl,
   tirarRecorteDaUrl,
   tirarTriarDaUrl,
@@ -235,7 +238,16 @@ export function GestaoView() {
   const novaOsRef = useRef<HTMLButtonElement>(null);
   const [sedes, setSedes] = useState<string[]>([]);
   const [concluidas, setConcluidas] = useState(false);
-  const [busca, setBusca] = useState('');
+  // A busca que veio do topo do Início/Indicadores (`?busca=`, 17/12) nasce aqui e fica na URL
+  // até a pessoa mexer nela; ao sair da tela, sai da URL. Gravar de novo no efeito (e não só
+  // ler) é o que a mantém depois da desmontagem de mentira do StrictMode.
+  const [busca, setBusca] = useState(lerBuscaDaUrl);
+  const buscaDaUrl = useRef(busca);
+  useEffect(() => {
+    if (busca && busca === buscaDaUrl.current) gravarBuscaNaUrl(busca);
+    else tirarBuscaDaUrl();
+  }, [busca]);
+  useEffect(() => () => tirarBuscaDaUrl(), []);
   const [menuSedes, setMenuSedes] = useState(false);
   // O recorte que veio de um clique nos Indicadores (F3.10): essas OS e só elas, até a
   // pessoa voltar à fila toda ou mexer num filtro da Gestão.
@@ -1242,9 +1254,10 @@ export function GestaoView() {
       {modal?.acao === 'proxima' && (
         <ModalQuandoAnda ticketId={modal.id} onFechar={() => setModal(null)} focoDeVolta={primeiraAcaoDoPainel} />
       )}
-      {modal?.acao === 'editar' && (
+      {(modal?.acao === 'editar' || modal?.acao === 'classificar') && (
         <ModalEditarOs
           ticketId={modal.id}
+          focoNaClassificacao={modal.acao === 'classificar'}
           onFechar={() => setModal(null)}
           onSalvo={id => setFeito(`${id} atualizada.`)}
           focoDeVolta={primeiraAcaoDoPainel}

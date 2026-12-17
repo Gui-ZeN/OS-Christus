@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { CriarOsIcon, LixeiraIcon, SetaDireitaIcon, SetaLongaDireitaIcon, VincularIcon } from '../components/icons/src';
+import { CriarOsIcon, LixeiraIcon, SetaLongaDireitaIcon, VincularIcon } from '../components/icons/src';
 import { Marca } from '../components/sv/Marca';
 import type { TelaDeNovidades } from './memoria';
 import { telasDoPapel } from './regra';
@@ -427,12 +427,10 @@ export function passosDaTela(tela: TelaDeNovidades, papel: string | null | undef
             </>
           ),
           figura: (
+            // Como no rodapé do modal (`RodapeDoModal`): o principal é o Salvar; o "Salvar e próxima" é de apoio.
             <div aria-hidden="true" className="mt-1.5 flex flex-wrap gap-2">
-              <span className={`${acaoMini} border-sv-regua-forte bg-sv-placa`}>Salvar</span>
-              <span className={`${acaoMini} border-sv-azul bg-sv-azul text-sv-sobre-azul`}>
-                Salvar e próxima
-                <SetaDireitaIcon size={16} />
-              </span>
+              <span className={`${acaoMini} border-sv-regua-forte bg-sv-placa`}>Salvar e próxima</span>
+              <span className={`${acaoMini} border-sv-azul bg-sv-azul text-sv-sobre-azul`}>Salvar</span>
             </div>
           ),
         },
@@ -444,7 +442,7 @@ export function passosDaTela(tela: TelaDeNovidades, papel: string | null | undef
             <FigTeclas
               lista={[
                 [['J', 'K'], 'anda na lista'],
-                [['Enter'], 'abre a OS'],
+                [['Enter'], 'abre o orçado'],
                 [['Esc'], 'fecha'],
               ]}
             />

@@ -133,13 +133,22 @@ function Sinais({
   agua,
   assumir,
   onApertarAgua,
+  onClassificar,
 }: {
   linha: LinhaDeOs;
   agua?: AguaDoPainel;
   assumir?: AssumirDoPainel;
   onApertarAgua: () => void;
+  /** Abre o Editar OS no campo da classificação: quem pode editar destrava pela própria faixa. */
+  onClassificar?: () => void;
 }) {
   const bloqueio = linha.travada ? bloqueioParaAvancar(linha.ticket) : null;
+  const zebra = (
+    <span
+      aria-hidden="true"
+      className="inline-block h-3.5 w-3.5 shrink-0 rounded-[2px] bg-[repeating-linear-gradient(-45deg,var(--sv-amarelo)_0_4px,var(--sv-zebra-escura)_4px_8px)]"
+    />
+  );
   const etapa = linha.encerrada ? (
     <Placa tom={linha.etapa === ETAPA.CONCLUIDA ? 'verde' : 'neutra'}>{linha.etapa}</Placa>
   ) : (
@@ -151,72 +160,96 @@ function Sinais({
       </span>
     </Placa>
   );
+  /*
+   * ⚠️ O "MARCAR GOTEIRA" MORA NUMA COLUNA À PARTE, alinhado ao centro da 1ª fileira de
+   * placas. No mesmo `flex-wrap` com `ml-auto`, uma faixa "Travada" longa o empurrava para
+   * uma linha só dele, solto na direita (print do dono, painel de ~460 px, 17/12).
+   */
   return (
-    <div className="flex flex-wrap gap-1.5">
-      {etapa}
-      {!linha.encerrada && (
-        <Placa className={`max-w-full ${quebra}`}>
-          <PessoaIcon size={14} className="shrink-0" />
-          <span className="min-w-0">{linha.responsavel ? `Com ${linha.responsavel}` : 'Sem responsável'}</span>
-        </Placa>
-      )}
-      {/* Assumir num clique, sem abrir o modal: é o caso comum de quem acha a OS sem dono. */}
-      {!linha.encerrada && !linha.responsavel && assumir && (
-        <button
-          type="button"
-          className={`${linkBotao} gap-1 text-[13px] aria-disabled:cursor-wait`}
-          aria-disabled={assumir.assumindo || undefined}
-          onClick={assumir.onAssumir}
-        >
-          {assumir.assumindo && <CarregandoIcon size={14} className="animate-spin motion-reduce:animate-none" />}
-          Assumir
-        </button>
-      )}
-      {/*
-       * ⚠️ O ESTADO É O DO DOCUMENTO (`waterIssue`) e o `linha.agua` é que diz se há botão:
-       * ele já esconde a água das encerradas (o aviso de chuva só lê OS abertas,
-       * `api/_lib/rainAlert.js`), e um botão ali ligaria o que não avisa ninguém.
-       * Marcada: placa azul cheia que se aperta para desmarcar (`aria-pressed`).
-       */}
-      {agua && linha.agua && (
-        <button
-          type="button"
-          data-agua-do-painel
-          aria-pressed="true"
-          aria-disabled={agua.salvando || undefined}
-          onClick={() => {
-            onApertarAgua();
-            agua.onAlternar();
-          }}
-          title={`${tituloDaAgua(false)} · clique para desmarcar`}
-          className="inline-flex min-h-8 items-center gap-1.5 rounded-[3px] border-2 border-sv-azul bg-sv-azul px-2.5 py-0.5 font-placa text-[14px] font-extrabold uppercase leading-tight tracking-[0.05em] text-sv-sobre-azul hover:brightness-110 aria-disabled:cursor-wait"
-        >
-          <AguaIcon size={14} />
-          Goteira
-        </button>
-      )}
-      {!agua && linha.agua && (
-        <Placa tom="azul">
-          <AguaIcon size={14} />
-          Goteira
-        </Placa>
-      )}
-      {linha.suspensa && (
-        <Placa>
-          <PausaIcon size={14} />
-          Suspensa{linha.suspensaAte ? ` até ${linha.suspensaAte}` : ''}
-        </Placa>
-      )}
-      {bloqueio && (
-        <Placa tom="vermelho" className={`max-w-full ${quebra}`}>
-          <span
-            aria-hidden="true"
-            className="inline-block h-3.5 w-3.5 shrink-0 rounded-[2px] bg-[repeating-linear-gradient(-45deg,var(--sv-amarelo)_0_4px,var(--sv-zebra-escura)_4px_8px)]"
-          />
-          <span className="min-w-0">Travada · {bloqueio.motivo}</span>
-        </Placa>
-      )}
-      {/* Desmarcada, a goteira não é sinal: é uma ação discreta no fim da linha. */}
+    <div className="flex items-start gap-2">
+      <div className="flex min-w-0 flex-1 flex-wrap gap-1.5">
+        {etapa}
+        {!linha.encerrada && (
+          <Placa className={`max-w-full ${quebra}`}>
+            <PessoaIcon size={14} className="shrink-0" />
+            <span className="min-w-0">{linha.responsavel ? `Com ${linha.responsavel}` : 'Sem responsável'}</span>
+          </Placa>
+        )}
+        {/* Assumir num clique, sem abrir o modal: é o caso comum de quem acha a OS sem dono. */}
+        {!linha.encerrada && !linha.responsavel && assumir && (
+          <button
+            type="button"
+            className={`${linkBotao} gap-1 text-[13px] aria-disabled:cursor-wait`}
+            aria-disabled={assumir.assumindo || undefined}
+            onClick={assumir.onAssumir}
+          >
+            {assumir.assumindo && <CarregandoIcon size={14} className="animate-spin motion-reduce:animate-none" />}
+            Assumir
+          </button>
+        )}
+        {/*
+         * ⚠️ O ESTADO É O DO DOCUMENTO (`waterIssue`) e o `linha.agua` é que diz se há botão:
+         * ele já esconde a água das encerradas (o aviso de chuva só lê OS abertas,
+         * `api/_lib/rainAlert.js`), e um botão ali ligaria o que não avisa ninguém.
+         * Marcada: placa azul cheia que se aperta para desmarcar (`aria-pressed`).
+         */}
+        {agua && linha.agua && (
+          <button
+            type="button"
+            data-agua-do-painel
+            aria-pressed="true"
+            aria-disabled={agua.salvando || undefined}
+            onClick={() => {
+              onApertarAgua();
+              agua.onAlternar();
+            }}
+            title={`${tituloDaAgua(false)} · clique para desmarcar`}
+            className="inline-flex min-h-8 items-center gap-1.5 rounded-[3px] border-2 border-sv-azul bg-sv-azul px-2.5 py-0.5 font-placa text-[14px] font-extrabold uppercase leading-tight tracking-[0.05em] text-sv-sobre-azul hover:brightness-110 aria-disabled:cursor-wait"
+          >
+            <AguaIcon size={14} />
+            Goteira
+          </button>
+        )}
+        {!agua && linha.agua && (
+          <Placa tom="azul">
+            <AguaIcon size={14} />
+            Goteira
+          </Placa>
+        )}
+        {linha.suspensa && (
+          <Placa>
+            <PausaIcon size={14} />
+            Suspensa{linha.suspensaAte ? ` até ${linha.suspensaAte}` : ''}
+          </Placa>
+        )}
+        {/*
+         * A trava de classificação se resolve ali mesmo: a faixa abre o Editar OS no campo
+         * que falta (`campo` existe para isso, ver `bloqueioParaAvancar`). Outro motivo, ou
+         * quem não edita (a OS que sumiu da lista), vê a faixa como placa, sem clique.
+         */}
+        {bloqueio && bloqueio.campo === 'classificacao' && onClassificar ? (
+          <button
+            type="button"
+            aria-haspopup="dialog"
+            title="Classificar o serviço para destravar"
+            // O nome lido começa pelo que se vê (WCAG 2.5.3) e diz o que o clique faz.
+            aria-label={`Travada · ${bloqueio.motivo}: classificar o serviço para destravar`}
+            onClick={onClassificar}
+            className={`inline-flex min-h-8 max-w-full items-center gap-1.5 rounded-[3px] border-2 border-sv-vermelho bg-sv-vermelho px-2.5 py-0.5 text-left font-placa text-[14px] font-extrabold uppercase leading-tight tracking-[0.05em] text-sv-sobre-vermelho hover:brightness-110 ${quebra}`}
+          >
+            {zebra}
+            <span className="min-w-0">Travada · {bloqueio.motivo}</span>
+          </button>
+        ) : (
+          bloqueio && (
+            <Placa tom="vermelho" className={`max-w-full ${quebra}`}>
+              {zebra}
+              <span className="min-w-0">Travada · {bloqueio.motivo}</span>
+            </Placa>
+          )
+        )}
+      </div>
+      {/* Desmarcada, a goteira não é sinal: é uma ação discreta, à parte das placas. */}
       {agua && !linha.encerrada && !linha.ticket.waterIssue && (
         <button
           type="button"
@@ -227,7 +260,7 @@ function Sinais({
             agua.onAlternar();
           }}
           title={tituloDaAgua(false)}
-          className={`${linkBotao} ml-auto gap-1 text-[13px] aria-disabled:cursor-wait`}
+          className={`${linkBotao} h-8 shrink-0 gap-1 text-[13px] aria-disabled:cursor-wait`}
         >
           <AguaIcon size={14} />
           Marcar goteira
@@ -494,7 +527,8 @@ export interface PainelDaOsProps {
   noMesmoLocal: LinhaDeOs[];
 }
 
-export type AcaoDoPainel = 'etapa' | 'responsavel' | 'proxima' | 'excluir' | 'editar' | 'triar';
+/** `classificar`: o mesmo Editar OS, com o foco no campo da classificação (a faixa "Travada"). */
+export type AcaoDoPainel = 'etapa' | 'responsavel' | 'proxima' | 'excluir' | 'editar' | 'classificar' | 'triar';
 
 /** O seletor do "Trocar etapa" (ou do "Reabrir", na encerrada): a tecla E aperta este botão (`GestaoView`). */
 export const BOTAO_TROCAR_ETAPA = '[data-acao-da-os="etapa"]';
@@ -634,6 +668,8 @@ export function PainelDaOs({
           onApertarAgua={() => {
             focarAgua.current = true;
           }}
+          // Quem vê o EDITAR (OS na lista e aberta) destrava pela faixa; a OS que sumiu, não.
+          onClassificar={sumiu || linha.encerrada ? undefined : () => onAcao('classificar')}
         />
         {linha.encerrada ? (
           <ComoFechou ticket={ticket} />

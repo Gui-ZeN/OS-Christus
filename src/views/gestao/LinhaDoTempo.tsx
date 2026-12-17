@@ -1,5 +1,5 @@
 import { memo } from 'react';
-import { AnexoIcon, CarregandoIcon, HistoricoIcon } from '../../components/icons/src';
+import { AnexoIcon, CarregandoIcon, EmailIcon, HistoricoIcon } from '../../components/icons/src';
 import { acao } from '../../components/sv/denso';
 import type { useAttachmentPreview } from '../../context/AttachmentPreviewContext';
 import type { HistoryItem } from '../../types';
@@ -12,7 +12,7 @@ import { CorpoDaMensagem } from './CorpoDaMensagem';
  * A LINHA DO TEMPO DA OS NA GESTÃO NOVA (F2.1c, 12/2026), na Sinalização de Obra.
  *
  * Desenho: a `.conversa` de `.impeccable/prototipo/gestao.html` — autor · data, a
- * etiqueta "Nota interna" e os anexos em chips, sem balão nem avatar.
+ * etiqueta "Nota interna" (ou "E-mail · só a equipe") e os anexos em chips, sem balão nem avatar.
  *
  * ⚠️ O que a entrada é (nota interna, avaliação, anexos e a ordem deles) vem de
  * `utils/lerEntrada`, e o corte da conversa citada é o `splitMessageQuote`: uma regra de
@@ -66,15 +66,22 @@ function Entrada({ item, ticketId, onAbrirAnexo }: { item: HistoryItem; ticketId
     );
   }
 
-  const { notaInterna, avaliacao, anexos } = lerEntrada(item, ticketId);
+  const { notaInterna, emailSoEquipe, avaliacao, anexos } = lerEntrada(item, ticketId);
   return (
     <>
       <p className={quem}>
         {notaInterna && <span className="rounded-[2px] bg-sv-amarelo px-[5px] text-sv-sobre-amarelo">Nota interna</span>}
+        {/* E-mail de quem não é o solicitante: chegou por e-mail, mas só a equipe vê. */}
+        {emailSoEquipe && (
+          <span className="inline-flex items-center gap-1 rounded-[2px] border border-sv-tinta-3 px-[5px] text-sv-tinta-2">
+            <EmailIcon size={14} className="shrink-0" />
+            E-mail · só a equipe
+          </span>
+        )}
         <span>
           {item.sender}
           {/* `tech` é a resposta da equipe ao solicitante: a que saiu por e-mail. */}
-          {item.type === 'tech' && !notaInterna && ' → solicitante'}
+          {item.type === 'tech' && !notaInterna && !emailSoEquipe && ' → solicitante'}
         </span>
         · {data}
       </p>

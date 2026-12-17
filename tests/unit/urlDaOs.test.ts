@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { osDaQuery, queryComOs, queryDoTriar, triarNaQuery } from '../../src/navegacao/url';
+import { buscaDaQuery, osDaQuery, queryComOs, queryDoTriar, triarNaQuery, urlComEstadoDaGestao } from '../../src/navegacao/url';
 
 /** `?os=` da Gestão nova: o que entra da URL e o que sai para ela (navegacao/url.ts). */
 describe('a OS na URL', () => {
@@ -57,5 +57,20 @@ describe('o Triar na URL', () => {
     expect(triarNaQuery('?os=OS-1&triar=1')).toBe(true);
     expect(triarNaQuery('?os=OS-1&triar=true')).toBe(false);
     expect(triarNaQuery('?os=OS-1')).toBe(false);
+  });
+});
+
+/** `?busca=` (17/12): a busca do topo do Início e dos Indicadores levada à Gestão. */
+describe('a busca na URL', () => {
+  it('lê o texto, sem espaço sobrando e cortado em 160', () => {
+    expect(buscaDaQuery('?view=gestao&busca=%20vazamento%20%20no%20bloco%20')).toBe('vazamento no bloco');
+    expect(buscaDaQuery('')).toBe('');
+    expect(buscaDaQuery('?busca=' + 'x'.repeat(500))).toHaveLength(160);
+  });
+
+  it('prende o view=gestao: a busca é estado da Gestão, e fechar a OS não o tira', () => {
+    expect(urlComEstadoDaGestao(new URLSearchParams('?view=gestao&busca=vazamento'))).toBe(true);
+    expect(urlComEstadoDaGestao(new URLSearchParams('?view=gestao'))).toBe(false);
+    expect(queryComOs('?view=gestao&busca=vazamento&os=OS-0001', null)).toBe('?view=gestao&busca=vazamento');
   });
 });

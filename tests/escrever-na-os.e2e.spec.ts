@@ -345,7 +345,8 @@ test.describe('escrever na OS pela ação do servidor', () => {
 
     try {
       for (let i = 0; i < 4; i += 1) await tentar(directorEmail, /papel do seu cadastro não existe mais/i);
-      await tentar(semCadastro, /sem cadastro no diretório/i);
+      // 17/12: a recusa diz com qual e-mail a pessoa entrou (authz.js, `recusaSemCadastro`).
+      await tentar(semCadastro, new RegExp(`Você entrou como ${semCadastro.replace(/\./g, '\\.')}, que não tem acesso liberado no Serv3`, 'i'));
       await tentar(inativo, /inativo/i);
     } finally {
       await docInativo.delete();

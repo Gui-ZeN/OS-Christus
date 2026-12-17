@@ -46,11 +46,9 @@ export async function expectApiJson<T = unknown>(
   fallbackMessage: string
 ): Promise<T> {
   const payload = await readApiJson<T & { error?: string }>(response);
+  // ⚠️ Texto NEUTRO: todo envio de arquivo passa aqui (registro público, mensagem, orçado, realizado, pagamento…).
   if (response.status === 413) {
-    throw new ApiError(
-      'O anexo enviado é muito grande. Envie uma imagem menor ou tente registrar a solicitação sem foto.',
-      413
-    );
+    throw new ApiError('O arquivo é grande demais para enviar. Reduza o PDF ou a imagem e tente de novo.', 413);
   }
   if (!response.ok) {
     throw new ApiError(resolveApiError(payload, fallbackMessage), response.status, payload);

@@ -119,6 +119,8 @@ export interface HistoryItem {
   field?: string;
   from?: string;
   to?: string;
+  /** Mensagem da corrente citada, importada por `scripts/infra/importar-corrente-citada.mjs`. */
+  importedFromQuote?: boolean;
 }
 
 export interface TicketAttachment {

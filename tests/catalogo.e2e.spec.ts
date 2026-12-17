@@ -356,6 +356,37 @@ test.describe('Catálogo', () => {
     expect((await docDe('serviceCatalog', S.editar.id))?.active).toBe(true);
   });
 
+  /**
+   * ⚠️ MONITOR LARGO (17/12): a 1850 px a lista parava em 960 px e deixava metade da tela
+   * vazia. De 1600 px de largura útil para cima, os macroserviços se dividem em duas
+   * colunas (cada uma é uma tabela, a 1ª lida inteira antes da 2ª); no notebook, uma só.
+   */
+  test('a 1920 px os macroserviços vão em duas colunas, sem rolagem lateral; a 1366 px, uma', async ({ page }) => {
+    const agora = new Date();
+    await db().collection('macroServices').doc('e2e-catalogo-segundo').set({ id: 'e2e-catalogo-segundo', name: `${PREFIXO} Segundo`, code: '', active: true, createdAt: agora, updatedAt: agora });
+    await page.setViewportSize({ width: 1920, height: 1080 });
+    await abrirCatalogo(page, adminEmail);
+    const tabelas = page.locator('table:has(th[data-item^="macroServices:"])');
+    await expect(tabelas).toHaveCount(2);
+    const [a, b] = await Promise.all([tabelas.nth(0).boundingBox(), tabelas.nth(1).boundingBox()]);
+    expect(b!.x).toBeGreaterThan(a!.x + a!.width - 1);
+    expect(Math.abs(b!.y - a!.y)).toBeLessThan(2);
+    const semRolagemLateral = () =>
+      page.evaluate(() => [document.documentElement, ...document.querySelectorAll<HTMLElement>('div.overflow-auto')].every(el => el.scrollWidth <= el.clientWidth));
+    expect(await semRolagemLateral()).toBe(true);
+    // Cada linha continua curta: o Editar fica perto do nome, dentro da metade dele.
+    const editar = cabecaDoMacro(page, BASE.id).getByRole('button', { name: `Editar macroserviço ${BASE.name}` });
+    const tabelaDoBase = page.locator(`table:has(th[data-item="macroServices:${BASE.id}"])`);
+    const [botao, metade] = await Promise.all([editar.boundingBox(), tabelaDoBase.boundingBox()]);
+    expect(botao!.x + botao!.width).toBeLessThanOrEqual(metade!.x + metade!.width);
+    expect(metade!.width).toBeLessThanOrEqual(960);
+
+    await page.setViewportSize({ width: 1366, height: 768 });
+    await expect(tabelas).toHaveCount(1);
+    await expect(cabecaDoMacro(page, BASE.id)).toBeVisible();
+    expect(await semRolagemLateral()).toBe(true);
+  });
+
   test('o Usuário não tem o Catálogo, nem pelo menu nem pela URL', async ({ page }) => {
     await loginWithPassword(page, usuarioEmail, password);
     await expect(menuDoTopo(page)).toBeVisible({ timeout: 20000 });

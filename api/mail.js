@@ -109,6 +109,27 @@ const RAIN_STATE_DOC = 'rainWatch';
 const LIMITE_MENSAGEM_DISCORD = 2000;
 const LIMITE_MENSAGEM_TELEGRAM = 4096;
 
+/**
+ * 401/403 do `authz` (sessão, cadastro, papel). ⚠️ DESDE 17/12/2026 A RECUSA SEM CADASTRO
+ * LEVA O E-MAIL DE QUEM CHAMOU na mensagem ("Você entrou como <e-mail>…"). Os `catch` que
+ * gravam `error.message` em `emailEvents` (TTL 90 d) ou imprimem o erro no console devolvem
+ * a recusa ANTES, com o status dela — como o do `route=send` já fazia (seguranca, R1).
+ * Teste: tests/integration/recusa-sem-cadastro.mjs.
+ */
+/**
+ * ⚠️ A RECUSA DEIXA RASTRO, MAS SEM O MOTIVO (17/12, R5 do `seguranca`). A mensagem do 403
+ * leva o e-mail de quem tentou e não pode ir para o log (regra 10); a rota e o status bastam
+ * para ver tentativa de escalada. Nada de `req.url`: pode trazer `?secret=`.
+ */
+function recusarSemRegistrarMotivo(req, res, error) {
+  console.warn('[mail] recusa de acesso', String(req?.query?.route || '').slice(0, 60), error?.statusCode);
+  return sendError(res, error);
+}
+
+function ehRecusaDeAcesso(error) {
+  return error instanceof HttpError && (error.statusCode === 401 || error.statusCode === 403);
+}
+
 function required(input, name) {
   if (!input || String(input).trim() === '') throw new Error(`Campo obrigatório: ${name}`);
   return String(input).trim();
@@ -3671,6 +3692,7 @@ async function handleAgendaDasSedes(req, res) {
       semDestinatario: agenda.semDestinatario,
     });
   } catch (error) {
+    if (ehRecusaDeAcesso(error)) return recusarSemRegistrarMotivo(req, res, error);
     console.error('[mail] falha na agenda das sedes', error);
     if (!(error instanceof HttpError)) {
       return sendJson(res, 500, {
@@ -3972,6 +3994,7 @@ async function handleChecagemDasVisitas(req, res) {
 
     return sendJson(res, 200, { ok: true, simulado: simular, modoDeEnvio: modoAtual.modo, checagens, alertas, faltasSemDono, naoEntregues });
   } catch (error) {
+    if (ehRecusaDeAcesso(error)) return recusarSemRegistrarMotivo(req, res, error);
     console.error('[mail] falha na checagem das visitas', error);
     if (!(error instanceof HttpError)) {
       return sendJson(res, 500, {
@@ -4096,6 +4119,7 @@ async function handleRevisaoSemanalEmail(req, res) {
 
     return sendJson(res, 200, { ok: true, simulado: simular, paradas: revisao.paradas, enviados });
   } catch (error) {
+    if (ehRecusaDeAcesso(error)) return recusarSemRegistrarMotivo(req, res, error);
     console.error('[mail] falha na revisão semanal', error);
     if (!(error instanceof HttpError)) {
       return sendJson(res, 500, {
@@ -4318,6 +4342,7 @@ async function handleResumoDaOperacao(req, res) {
 
     return sendJson(res, 200, { ok: true, tipo, simulado: simular, modoDeEnvio: modoAtual.modo, enviados, naoEntregues });
   } catch (error) {
+    if (ehRecusaDeAcesso(error)) return recusarSemRegistrarMotivo(req, res, error);
     console.error('[mail] falha no resumo da operação', error);
     if (!(error instanceof HttpError)) {
       return sendJson(res, 500, {
@@ -4570,6 +4595,7 @@ async function handleRainAlert(req, res) {
       simulado: Boolean(sinal.simulado),
     });
   } catch (error) {
+    if (ehRecusaDeAcesso(error)) return recusarSemRegistrarMotivo(req, res, error);
     console.error('[mail] falha no aviso de chuva', error);
     // `sendError` preserva o status do HttpError: sem isto, credencial errada vira
     // 500 e o log do Actions diz "erro interno" quando o problema é o segredo. Foi
@@ -4656,6 +4682,7 @@ async function handleEmailOutboxWorker(req, res) {
     });
     return sendJson(res, 200, result);
   } catch (error) {
+    if (ehRecusaDeAcesso(error)) return recusarSemRegistrarMotivo(req, res, error);
     console.error('[mail] falha no worker da outbox', error);
     // Idem: recusa de credencial precisa chegar como 401/403 no log do Actions. Com
     // o 500 genérico, 10 dias de fila parada não disseram qual era o problema.
@@ -4716,6 +4743,7 @@ async function handleGmailSync(req, res) {
 
     return sendJson(res, 200, { ok: true, processed });
   } catch (error) {
+    if (ehRecusaDeAcesso(error)) return recusarSemRegistrarMotivo(req, res, error);
     await logEmailEvent({
       type: 'sync',
       status: 'error',
@@ -4906,6 +4934,7 @@ async function handleReprocessInbound(req, res) {
       result,
     });
   } catch (error) {
+    if (ehRecusaDeAcesso(error)) return recusarSemRegistrarMotivo(req, res, error);
     await logEmailEvent({
       type: 'sync',
       status: 'error',
@@ -5032,6 +5061,7 @@ async function handleGmailWatch(req, res) {
       expiration: watch.expiration || null,
     });
   } catch (error) {
+    if (ehRecusaDeAcesso(error)) return recusarSemRegistrarMotivo(req, res, error);
     await logEmailEvent({
       type: 'sync',
       status: 'error',
@@ -5140,6 +5170,7 @@ async function handleGmailPush(req, res) {
 
     return sendJson(res, 200, { ok: true, processed, historyId: nextHistoryId });
   } catch (error) {
+    if (ehRecusaDeAcesso(error)) return recusarSemRegistrarMotivo(req, res, error);
     await logEmailEvent({
       type: 'sync',
       status: 'error',

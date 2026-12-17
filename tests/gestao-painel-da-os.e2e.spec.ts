@@ -30,6 +30,8 @@ const TOKEN = 'trk_e2e+f32/x';
 const ANEXOS = ['foto-da-goteira.png', 'parede.jpg', 'laudo.png'];
 const CITADA = 'Texto antigo citado E2E';
 const NOVA = 'Resposta nova E2E';
+const EMAIL_DE_TERCEIRO = 'E-mail de terceiro E2E';
+const NOTA_DIGITADA = 'Nota digitada E2E';
 
 function db() {
   if (!process.env.FIRESTORE_EMULATOR_HOST) {
@@ -157,6 +159,24 @@ test.describe('Gestão (nova): o painel herda da Caixa (F3.2)', () => {
           sender: 'Solicitante E2E',
           time: new Date(agora - 3_600_000),
           text: 'Em qui., 10 de dez. de 2026 às 11:00, Fulano escreveu:\n> só a citação',
+        },
+        // O que `appendInboundMessageToTicketHistory` grava quando quem escreve não é o
+        // solicitante: `internal` (só a equipe), mas é e-mail — não "Nota interna".
+        {
+          id: 'mail-CAF-e2e-terceiro-mail-gmail-com',
+          type: 'internal',
+          visibility: 'internal',
+          sender: 'Colaborador E2E',
+          time: new Date(agora - 50 * 60_000),
+          text: EMAIL_DE_TERCEIRO,
+        },
+        {
+          id: 'nota-0b8f3c1e-6c2a-4d7e-9f10-2a3b4c5d6e7f',
+          type: 'internal',
+          visibility: 'internal',
+          sender: 'Gestor E2E (Gestor)',
+          time: new Date(agora - 40 * 60_000),
+          text: NOTA_DIGITADA,
         },
       ],
     });
@@ -328,6 +348,27 @@ test.describe('Gestão (nova): o painel herda da Caixa (F3.2)', () => {
     await expect(ocultar).toHaveAttribute('aria-expanded', 'true');
     await ocultar.click();
     await expect(linha.getByText(CITADA)).toHaveCount(0);
+  });
+
+  test('e-mail de terceiro (só a equipe) diz "E-mail · só a equipe"; só a nota digitada diz "Nota interna"', async ({ page }) => {
+    const painel = await entrarNaOs(page, managerEmail, COM_ANEXOS);
+    const linha = painel.getByRole('region', { name: 'Linha do tempo' });
+    const email = linha.getByRole('listitem').filter({ hasText: EMAIL_DE_TERCEIRO });
+    const nota = linha.getByRole('listitem').filter({ hasText: NOTA_DIGITADA });
+
+    await expect(email.getByText('E-mail · só a equipe', { exact: true })).toBeVisible();
+    await expect(email.getByText('Nota interna', { exact: true })).toHaveCount(0);
+    // Interno: não saiu para o solicitante.
+    await expect(email.getByText('→ solicitante')).toHaveCount(0);
+
+    await expect(nota.getByText('Nota interna', { exact: true })).toBeVisible();
+    await expect(nota.getByText('E-mail · só a equipe', { exact: true })).toHaveCount(0);
+
+    const pasta = process.env.PRINTS_F32;
+    if (pasta) {
+      mkdirSync(pasta, { recursive: true });
+      await linha.screenshot({ path: join(pasta, 'linha-email-so-equipe.png') });
+    }
   });
 
   test('a borda: sem rolagem de lado no painel, e o "⋯" e o diálogo dentro da janela em 1366, 1024 e 390', async ({ page }) => {

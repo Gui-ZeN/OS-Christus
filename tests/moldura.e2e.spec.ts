@@ -75,6 +75,17 @@ test.describe('Moldura do topo', () => {
     await expect(page.locator('aside nav')).toHaveCount(0);
   });
 
+  // Pedido do dono (17/12): clicar no logo leva à tela de entrada.
+  test('o logo leva ao Início de qualquer tela', async ({ page }) => {
+    await loginWithPassword(page, adminEmail, password);
+    for (const tela of ['Gestão', 'Configurações']) {
+      await irPara(page, tela);
+      await page.getByRole('button', { name: 'Serv3: ir para o Início' }).click();
+      await expect(page.getByRole('heading', { name: 'Início', exact: true, level: 1 }), `de ${tela}`).toBeVisible({ timeout: 20000 });
+      await expect(menuDoTopo(page).getByRole('button', { name: 'Início' })).toHaveAttribute('aria-current', 'page');
+    }
+  });
+
   test('o tema alterna entre Claro e Escuro num clique', async ({ page }) => {
     await abrirGestao(page, adminEmail);
     const html = page.locator('html');

@@ -17,6 +17,7 @@ import { acao, acaoPrincipal, linkBotao, numeroDaPlaca, placaFiltro, placaLeve }
 import { useApp } from '../../context/AppContext';
 import { useAgora } from '../../hooks/useAgora';
 import { useAtalhosDaLista } from '../../hooks/useAtalhosDaLista';
+import { lerBuscaDaUrl, tirarBuscaDaUrl } from '../../navegacao/url';
 import { fetchCatalog, type CatalogSite } from '../../services/catalogApi';
 import type { Ticket } from '../../types';
 import { ORDEM_DAS_ETAPAS_PUBLICAS } from '../../utils/etapaPublica';
@@ -79,7 +80,9 @@ export function MinhasSolicitacoesView() {
   const agora = useAgora();
   const [tela, setTela] = useState<'lista' | 'form'>('lista');
   const [recemCriada, setRecemCriada] = useState<string | null>(null);
-  const [busca, setBusca] = useState('');
+  // A busca do topo dos Indicadores (`?busca=`, 17/12) chega aqui uma vez e sai da URL.
+  const [busca, setBusca] = useState(lerBuscaDaUrl);
+  useEffect(() => tirarBuscaDaUrl(), []);
   const [filtros, setFiltros] = useState<FiltrosDoSolicitante>(SEM_FILTRO);
   const [filtrosAbertos, setFiltrosAbertos] = useState(false);
   const [sites, setSites] = useState<CatalogSite[]>([]);

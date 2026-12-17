@@ -89,7 +89,17 @@ export function Moldura({
   return (
     <div className="flex h-screen flex-col overflow-hidden bg-sv-chao font-sv text-[14px] leading-[1.45] text-sv-tinta">
       <header className="relative z-[90] flex min-h-[52px] shrink-0 items-center gap-[22px] bg-sv-topo px-[18px] max-xl:gap-4 text-sv-topo-tinta [--color-roman-primary:var(--sv-topo-tinta)] max-lg:flex-wrap max-lg:gap-x-3.5 max-lg:gap-y-2 max-lg:px-3 max-lg:py-2">
-        <Marca tamanho={26} tom="escuro" className="shrink-0" />
+        {/* O logo leva à tela de entrada (pedido do dono, 17/12): `home` é o Início de
+            Admin/Gestor e as Minhas solicitações do Usuario — o App decide o que desenhar. */}
+        <button
+          type="button"
+          onClick={() => onIr('home')}
+          aria-label="Serv3: ir para o Início"
+          title="Ir para o Início"
+          className="shrink-0 rounded-[3px] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sv-amarelo"
+        >
+          <Marca tamanho={26} tom="escuro" />
+        </button>
         <div ref={setEspacoDaBusca} className="flex min-w-[140px] max-w-[600px] flex-1 empty:hidden max-xl:min-w-[120px] max-lg:order-4 max-lg:min-w-0 max-lg:max-w-none max-lg:basis-full" />
         <nav aria-label="Telas" className="flex shrink-0 gap-5 max-xl:gap-3.5 max-lg:order-3 max-lg:shrink max-lg:basis-full max-lg:flex-wrap max-lg:gap-x-3.5 max-lg:gap-y-0">
           {telas.map(tela => {

@@ -269,7 +269,7 @@ const PAPEIS = ['Admin', 'Gestor', 'Diretor', 'Usuario'];
 /**
  * ⚠️ O TOKEN NÃO BASTA. `resolveAuthenticatedUser` valida o token no Auth e DEPOIS
  * procura o cadastro em `users` (por `authUid`, senão por e-mail); sem cadastro,
- * 403 "Usuário autenticado sem cadastro no diretório".
+ * 403 "Você entrou como <e-mail>, que não tem acesso liberado no Serv3. …".
  *
  * Sem semear estes documentos, as quatro colunas da matriz saem idênticas — todas
  * 403 — e o teste passa sem testar papel nenhum. Foi exatamente o que aconteceu na

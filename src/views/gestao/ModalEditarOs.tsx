@@ -63,16 +63,21 @@ export function ModalEditarOs({
   onFechar,
   onSalvo,
   focoDeVolta,
+  focoNaClassificacao = false,
 }: {
   ticketId: string;
   onFechar: () => void;
   onSalvo: (id: string) => void;
   focoDeVolta?: () => HTMLElement | null;
+  /** Aberto pela faixa "Travada": o foco nasce no campo da classificação que falta. */
+  focoNaClassificacao?: boolean;
 }) {
   const { tickets } = useApp();
   const ticket = tickets.find(item => item.id === ticketId);
   if (!ticket) return null;
-  return <EditarOs ticket={ticket} onFechar={onFechar} onSalvo={onSalvo} focoDeVolta={focoDeVolta} />;
+  return (
+    <EditarOs ticket={ticket} onFechar={onFechar} onSalvo={onSalvo} focoDeVolta={focoDeVolta} focoNaClassificacao={focoNaClassificacao} />
+  );
 }
 
 type Criando = 'macroServices' | 'serviceCatalog' | null;
@@ -82,11 +87,13 @@ function EditarOs({
   onFechar,
   onSalvo,
   focoDeVolta,
+  focoNaClassificacao,
 }: {
   ticket: Ticket;
   onFechar: () => void;
   onSalvo: (id: string) => void;
   focoDeVolta?: () => HTMLElement | null;
+  focoNaClassificacao: boolean;
 }) {
   const cadastros = useCadastrosDaOs();
   const { diretorio, catalogo } = cadastros;
@@ -277,6 +284,12 @@ function EditarOs({
   );
 
   const ocupado = propriedades.salvando || cadastrando || salvandoLocal;
+  /*
+   * Onde o foco nasce (`data-foco-inicial`, lido pelo `Dialogo` só ao abrir): no Local, ou,
+   * vindo da faixa "Travada", no que falta classificar. Com o macroserviço já escolhido,
+   * falta o serviço.
+   */
+  const focoInicial = !focoNaClassificacao ? 'local' : ticket.macroServiceId ? 'servico' : 'macro';
   const subtitulo = `${ticket.id} · ${repairMojibake(ticket.subject || 'sem assunto')}`;
 
   if (vista === 'terceiro') {
@@ -400,7 +413,7 @@ function EditarOs({
             {id => (
               <input
                 id={id}
-                data-foco-inicial
+                data-foco-inicial={focoInicial === 'local' || undefined}
                 value={rascunho.local}
                 onChange={event => mudar({ local: event.target.value })}
                 autoComplete="off"
@@ -490,6 +503,7 @@ function EditarOs({
                 <select
                   id={id}
                   ref={selectMacroRef}
+                  data-foco-inicial={focoInicial === 'macro' || undefined}
                   value={rascunho.macroServiceId}
                   onChange={event => mudar({ macroServiceId: event.target.value, serviceCatalogId: '' })}
                   className={campo}
@@ -511,6 +525,7 @@ function EditarOs({
                 <select
                   id={id}
                   ref={selectServicoRef}
+                  data-foco-inicial={focoInicial === 'servico' || undefined}
                   value={rascunho.serviceCatalogId}
                   onChange={event => mudar({ serviceCatalogId: event.target.value })}
                   disabled={!rascunho.macroServiceId}

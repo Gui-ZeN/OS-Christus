@@ -119,6 +119,23 @@ test.describe('Minhas solicitações (Usuario)', () => {
     await expect(page.getByRole('group', { name: 'Conta' }).getByRole('button', { name: 'Sair' })).toBeVisible();
   });
 
+  // A busca do topo dos Indicadores (17/12): o Usuario não tem a Gestão, então ela o leva às Minhas solicitações.
+  test('nos Indicadores, a busca do topo leva às Minhas solicitações com o texto', async ({ page }) => {
+    await entrar(page);
+    const menu = page.getByRole('navigation', { name: 'Telas' });
+    await menu.getByRole('button', { name: 'Indicadores' }).click();
+    await expect(page.getByRole('heading', { name: 'Indicadores', level: 1 })).toBeVisible({ timeout: 30_000 });
+    const campo = page.getByRole('searchbox', { name: /\(Enter abre Minhas solicitações\)$/ });
+    await expect(campo).toHaveAttribute('placeholder', 'Buscar nas suas solicitações');
+    await campo.fill(F.validar);
+    await campo.press('Enter');
+    await expect(menu.getByRole('button', { name: 'Minhas solicitações' })).toHaveAttribute('aria-current', 'page');
+    await expect(page.getByRole('searchbox', { name: /^Buscar nas suas solicitações por número da OS, assunto ou local$/ })).toHaveValue(F.validar);
+    await expect(linha(page, F.validar)).toBeVisible();
+    expect(deTeste(await idsNaOrdem(page))).toEqual([F.validar]);
+    expect(new URL(page.url()).searchParams.has('busca')).toBe(false);
+  });
+
   test('"Precisa de você": só as dele, validar antes de avaliar', async ({ page }) => {
     await entrar(page);
     const faixa = page.getByRole('region', { name: /Precisa de você/ });

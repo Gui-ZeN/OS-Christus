@@ -3,6 +3,31 @@
 Registro consolidado das mudanças. O histórico granular (com o "porquê") está
 nas mensagens de commit; este arquivo agrupa por tema para leitura rápida.
 
+## 2026-12-17 (correções do dia do deploy)
+
+O push de 17/12 publicou direto em produção (a Vercel publica a `main`, sem prévia). Achados
+pelo dono no uso e corrigidos:
+- **Convite caindo em "OS não encontrada"**: a tela de acompanhamento era restaurada do
+  navegador sem a chave; quem tinha aberto um acompanhamento antes e depois abria o Serv3 (ex.:
+  o link do convite) caía nela. `tracking` saiu das telas aceitas da URL e do localStorage.
+- **Sair** limpa a OS e o `redirectView` da URL (sessão vencida sem sair continua voltando à OS).
+- **Logo** leva ao Início (Minhas solicitações para o Usuario).
+- **Busca no topo também no Início e nos Indicadores** ("Abrir OS ou buscar na Gestão": número
+  abre a OS; texto abre a Gestão com a busca, `?busca=`); o menu não pula mais entre telas.
+- **"Travada" clicável**: abre o Editar OS no campo de classificação; "Marcar goteira" alinhado.
+- **Linha do tempo**: e-mail que só a equipe vê agora diz **"E-mail · só a equipe"** (antes
+  "Nota interna"); a avaliação do solicitante também deixou de aparecer como nota. Quem vê o quê
+  não mudou.
+- **Login com Google**: mensagens que dizem o que fazer ("Você entrou como X, que não tem acesso
+  liberado no Serv3…", "Já existe um acesso com o e-mail dessa conta Google…"); a recusa 403 não
+  grava mais o e-mail em log nem em `emailEvents` (10 rotas; fica só rota + status).
+- **Catálogo em duas colunas** a partir de ~1600 px; textos do Financeiro (novidades, "Não
+  anexou.", arquivo grande) e `docs/Guia_Financeiro_Serv3.pdf` (passo a passo novo).
+- Script read-only `scripts/infra/medir-email-como-nota.mjs`: mede e-mail interno e possível
+  e-mail de terceiro na página pública (recuperação antes de 04/12).
+- `seguranca`: LIBERA COM RESSALVAS (mensagens de login; ressalvas fechadas). Verificado: tsc, build, vitest 2517, integração de acesso (recusa 22/22, código 136/136, matriz, authz-negativa, segredo-na-url) e E2E completo 279 + 1 lentidão na `gestao-nova` que passou rodando sozinha (40/40).
+- **Dados em produção (dono, 17/12):** as curas `corrente-so-equipe` (1.349 entradas em 153 OS) e `encaminhado-so-equipe` (93 entradas em 85 OS) foram aplicadas: e-mails de terceiros na página pública de acompanhamento caíram de 1.028 para 48 (a cura dessas 48 vem num script à parte).
+
 ## 2026-12-17 (F3.12: a virada — Início, Novidades, barra lateral e telas antigas fora, cortes de leitura)
 
 - **Entrada nova**: Admin e Gestor entram no **Início** (`src/views/inicio/`): "o que precisa de você" em

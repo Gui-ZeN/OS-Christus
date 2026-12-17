@@ -32,7 +32,15 @@ const OS = {
   contraprova: 'OS-99710',
   teclado: 'OS-99711',
   tela: 'OS-99712',
+  travada: 'OS-99714',
+  travadaComMacro: 'OS-99715',
+  sinaisNenhum: 'OS-99716',
+  sinaisTodos: 'OS-99717',
+  sinaisComGoteira: 'OS-99718',
 };
+/** Parecer técnico sem classificação: o que `bloqueioParaAvancar` chama de travada. */
+const TRAVADA = { status: 'Aguardando Parecer Técnico' };
+const SUSPENSA = { attention: { state: 'suspensa', reason: 'outro', note: 'E2E', reviewAt: new Date(Date.now() + 10 * 86_400_000), setAt: new Date() } };
 // ⚠️ O id é o slug do nome, como o servidor grava: é por ele que o cadastro acusa o 409.
 const COM_EMAIL = { id: 'e2e-editar-com-email', name: 'E2E Editar Com Email', email: 'com@e2e-editar.teste' };
 const SEM_EMAIL = { id: 'e2e-editar-sem-email', name: 'E2E Editar Sem Email', email: '' };
@@ -502,4 +510,101 @@ test.describe('Gestão (nova): Editar OS (F3.4)', () => {
     expect(semFoco, `controles sem foco visível no Tab. Percurso: ${percurso.join(' > ')}`).toEqual([]);
     await expect(dialogo).toBeVisible();
   });
+
+  /*
+   * A FAIXA "TRAVADA" DESTRAVA ALI MESMO (17/12): ela é um botão que abre este modal com o
+   * foco no campo da classificação que falta. O documento é que prova o destravar.
+   */
+  test('a faixa "Travada" abre o Editar OS no macroserviço; classificar e salvar destrava', async ({ page }) => {
+    await semearOs(OS.travada, TRAVADA);
+    const painel = await entrarNaOs(page, OS.travada);
+    const faixa = painel.getByRole('button', { name: /^Travada · Falta classificar o serviço: classificar o serviço para destravar$/ });
+    await expect(faixa).toBeVisible();
+    await expect(faixa).toHaveAttribute('title', 'Classificar o serviço para destravar');
+
+    // Foco visível no Tab: chega-se à faixa pelo teclado, e ela desenha o contorno.
+    await painel.getByRole('button', { name: 'Assumir' }).focus();
+    await page.keyboard.press('Tab');
+    await expect(faixa).toBeFocused();
+    expect(await faixa.evaluate(el => getComputedStyle(el).outlineStyle !== 'none' && parseFloat(getComputedStyle(el).outlineWidth) > 0)).toBe(true);
+
+    await faixa.click();
+    const dialogo = page.getByRole('dialog', { name: 'Editar OS' });
+    await expect(dialogo).toBeVisible();
+    await expect(dialogo.getByLabel('Macroserviço', { exact: true })).toBeFocused();
+    await expect(dialogo.getByText('Carregando equipes, terceiros e catálogo…')).toHaveCount(0, { timeout: 15000 });
+    await expect(dialogo.getByLabel('Equipe responsável')).toBeEnabled();
+
+    await dialogo.getByLabel('Macroserviço', { exact: true }).selectOption({ label: MACRO.name });
+    await dialogo.getByLabel('Serviço', { exact: true }).selectOption({ label: SERVICO.name });
+    await dialogo.getByRole('button', { name: 'Salvar', exact: true }).click();
+
+    await expect(dialogo).toHaveCount(0);
+    await expect.poll(async () => (await lerOs(OS.travada)).serviceCatalogId, { timeout: 15000 }).toBe(SERVICO.id);
+    expect(await lerOs(OS.travada)).toMatchObject({ macroServiceId: MACRO.id, serviceCatalogId: SERVICO.id });
+    await expect(painel.getByText(/Travada ·/)).toHaveCount(0);
+    // A faixa que abriu o modal sumiu: o foco vai para a 1ª ação do painel, não para o `body`.
+    await expect(painel.getByRole('button', { name: 'Trocar etapa' })).toBeFocused();
+  });
+
+  test('com o macroserviço já escolhido, a faixa abre no Serviço', async ({ page }) => {
+    await semearOs(OS.travadaComMacro, { ...TRAVADA, macroServiceId: MACRO.id, macroServiceName: MACRO.name });
+    const painel = await entrarNaOs(page, OS.travadaComMacro);
+    await painel.getByRole('button', { name: /^Travada · / }).click();
+    const dialogo = page.getByRole('dialog', { name: 'Editar OS' });
+    await expect(dialogo.getByLabel('Serviço', { exact: true })).toBeFocused();
+    // O EDITAR de sempre continua abrindo no Local.
+    await page.keyboard.press('Escape');
+    await expect(dialogo).toHaveCount(0);
+    await painel.getByRole('button', { name: 'Editar', exact: true }).click();
+    await expect(dialogo.getByLabel('Local', { exact: true })).toBeFocused();
+  });
+
+  /*
+   * O "MARCAR GOTEIRA" (17/12): com uma faixa "Travada" longa ele descia para uma linha só
+   * dele, desalinhado. Agora fica à direita das placas, no centro da 1ª fileira, e nenhuma
+   * placa passa por baixo dele.
+   */
+  for (const [nome, id, extra, comMarcar] of [
+    ['sem Goteira, Suspensa nem Travada', OS.sinaisNenhum, {}, true],
+    ['Suspensa e Travada', OS.sinaisTodos, { ...TRAVADA, ...SUSPENSA }, true],
+    ['Goteira, Suspensa e Travada', OS.sinaisComGoteira, { ...TRAVADA, ...SUSPENSA, waterIssue: true }, false],
+  ] as Array<[string, string, Record<string, unknown>, boolean]>) {
+    test(`placas do painel ${nome}: "Marcar goteira" alinhado em 1366, 1024 e 390`, async ({ page }) => {
+      await semearOs(id, extra);
+      const painel = await entrarNaOs(page, id);
+      const marcar = painel.getByRole('button', { name: 'Marcar goteira' });
+      if (!comMarcar) {
+        await expect(marcar).toHaveCount(0);
+        await expect(painel.getByRole('button', { name: 'Goteira', pressed: true })).toBeVisible();
+        await expect(painel.getByRole('button', { name: /^Travada · / })).toBeVisible();
+        return;
+      }
+      for (const [largura, altura] of [
+        [1366, 768],
+        [1024, 768],
+        [390, 844],
+      ]) {
+        await page.setViewportSize({ width: largura, height: altura });
+        await expect(marcar).toBeVisible();
+        const m = await marcar.evaluate(botao => {
+          const placas = botao.parentElement!.firstElementChild as HTMLElement;
+          const caixa = (el: Element) => el.getBoundingClientRect();
+          const b = caixa(botao);
+          const primeira = caixa(placas.firstElementChild!);
+          const filhos = [...placas.children].map(caixa);
+          return {
+            desvio: Math.abs(b.top + b.height / 2 - (primeira.top + primeira.height / 2)),
+            invasoras: filhos.filter(r => r.right > b.left + 0.5 && r.bottom > b.top && r.top < b.bottom).length,
+            dentro: b.right <= caixa(botao.parentElement!).right + 0.5,
+            altura: b.height,
+          };
+        });
+        expect(m.desvio, `${largura}: centro do "Marcar goteira" = centro da 1ª placa`).toBeLessThanOrEqual(1);
+        expect(m.invasoras, `${largura}: nenhuma placa por baixo do botão`).toBe(0);
+        expect(m.dentro, `${largura}: dentro do painel`).toBe(true);
+        expect(m.altura, `${largura}: alvo de 24 px`).toBeGreaterThanOrEqual(24);
+      }
+    });
+  }
 });
