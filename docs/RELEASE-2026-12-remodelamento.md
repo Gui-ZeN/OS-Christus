@@ -46,6 +46,11 @@ virada). Não há feature flag: a Vercel publica tudo para todos.
 
 ### Antes do deploy (bloqueiam)
 
+> **Medido pelo dono em 17/12 (produção):** itens 1–3 ✔.
+> - Papéis: 34 cadastros, claims 34/34, ninguém ganha nem perde OS com a regra nova, 0 código de sede repetido fora a BN (7 cadastros com a BN, compartilhada por decisão).
+> - Gmail: 2.361 rodadas em 7 dias, fora do horário em 8 de 8 dias, maior intervalo 0,1 h — o agendador está vivo sem a Caixa.
+> - Hoje: 4 OS abertas com próxima ação (2 vencidas, que aparecem no Início), 2 visitas já confirmadas pelo link da sede, 0 cobrança em aberto — nada a resolver antes.
+
 1. 👤 **Medir papéis e território** — `node scripts/infra/medir-papeis-e-claims.mjs`. Conferir: quem ganha
    ou perde acesso com a regra "por região" (ganho pela BN é esperado), OS com sede × região inconsistentes,
    marcas que não casam, tipo errado e **códigos de sede repetidos fora a BN — corrigir antes** (o servidor
@@ -56,10 +61,9 @@ virada). Não há feature flag: a Vercel publica tudo para todos.
 3. 👤 **Visitas em aberto** — `node scripts/infra/medir-uso-da-hoje.mjs 60`. Compromisso de visita aberto
    que dependa da equipe (sede sem resposta, falta sem desfecho) **precisa ser resolvido na Hoje antes**:
    depois do deploy não há tela para isso.
-4. 👤 **Regras do Firestore** — `npx firebase-tools deploy --only firestore:rules --project os-christus`
+4. ✔ (dono, 17/12) **Regras do Firestore** — `npx firebase-tools deploy --only firestore:rules --project os-christus`
    (sem `--yes`). Pode ir antes do código: o bloco novo só fecha o que já estava fechado.
-5. 👤 **`APP_BASE_URL` na Vercel** (Production) com a URL pública do Serv3. Sem ela, links de avaliação e de
-   primeiro acesso caem no padrão `https://serv3.vercel.app`.
+5. ✔ **`APP_BASE_URL`** — dispensável: a URL pública é `https://serv3.vercel.app`, que já é o valor padrão do código (`api/_lib/linkDeAvaliacao.js`, `passwordAccess.js`). Só precisa ser configurada se o endereço mudar (domínio próprio).
 6. 👤 **Janela**: dia útil, de manhã, com você disponível por 2 h depois. **Não na sexta à tarde.** Semana
    de festas = menos gente usando (menos risco, mas também menos olhos para notar defeito).
 
