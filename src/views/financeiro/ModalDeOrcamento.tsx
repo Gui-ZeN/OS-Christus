@@ -6,7 +6,7 @@ import { formatCurrency, sanitizeCurrencyTypingInput } from '../../utils/currenc
 import { mensagemDeErro } from '../../utils/errorMessage';
 import { uploadOrcamentoAttachment } from '../../services/ticketStorage';
 import { anexosDoOrcamento, totalDosItens, valorDe } from './orcamento';
-import { BotaoDeAnexar, ErroDoModal, RodapeDoModal } from './partesDoModal';
+import { BotaoDeAnexar, ErroDoModal, NomeDoAnexo, RodapeDoModal, useAbrirAnexo } from './partesDoModal';
 import type { ItemDoOrcamento, Ticket, TicketAttachment } from '../../types';
 
 /**
@@ -58,6 +58,7 @@ export function ModalDeOrcamento({
   const [erro, setErro] = useState<{ titulo: string; texto: string }>({ titulo: '', texto: '' });
   const emCurso = useRef(false);
   const corpoRef = useRef<HTMLDivElement>(null);
+  const visualizar = useAbrirAnexo(ticket.id);
 
   const soma = totalDosItens(itens);
   const comValor = itens.filter(i => valorDe(i.valor) !== null).length;
@@ -76,6 +77,7 @@ export function ModalDeOrcamento({
     for (const arquivo of arquivos) {
       try {
         const novo = await uploadOrcamentoAttachment(ticket.id, arquivo);
+        visualizar.lembrar(novo, arquivo);
         setAnexos(lista => [...lista, novo]);
       } catch (e) {
         falharam.push(`${arquivo.name}: ${mensagemDeErro(e, 'falha ao enviar')}`);
@@ -119,12 +121,15 @@ export function ModalDeOrcamento({
           <h3 id="orcamento-anexos" className="text-[13.5px] font-semibold text-sv-tinta-2">
             Propostas e fotos
           </h3>
+          {/* ⚠️ `grid-cols-1` (minmax(0,1fr)) e não a coluna implícita `auto`: a `auto` tem
+              como mínimo a largura do nome inteiro (`truncate` não corta o mínimo), e um nome
+              de 120 letras alargava o modal todo, com rolagem de lado (dono, 18/12). */}
           {anexos.length > 0 && (
-            <ul className="m-0 grid list-none gap-1 p-0">
+            <ul className="m-0 grid list-none grid-cols-1 gap-1 p-0">
               {anexos.map((item, i) => (
                 <li key={item.id || item.path || i} className="flex min-h-9 items-center gap-2 rounded-[3px] border-[1.5px] border-sv-regua bg-sv-chao pl-2.5 pr-1 text-[14px]">
                   <DocumentoIcon size={16} className="shrink-0 text-sv-tinta-2" />
-                  <span className="min-w-0 flex-1 truncate">{item.name}</span>
+                  <NomeDoAnexo anexo={item} onAbrir={visualizar.abrir} />
                   {/* Só tira daqui: o arquivo continua guardado, e apagá-lo de dentro de um
                       modal de valor seria uma exclusão sem confirmação. */}
                   <button

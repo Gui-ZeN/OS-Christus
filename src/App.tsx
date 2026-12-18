@@ -1,4 +1,4 @@
-﻿import React, { Component, lazy, ReactNode, Suspense, useEffect, useMemo, useRef, useState, type ComponentType } from 'react';
+﻿import React, { Component, lazy, ReactNode, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType } from 'react';
 
 import {
   AbrirForaIcon,
@@ -197,6 +197,7 @@ export default function App() {
   } = useApp();
 
   const attachmentContentRef = useRef<HTMLDivElement>(null);
+  const visualizadorRef = useRef<HTMLDialogElement>(null);
   const [showAllAttachmentNames, setShowAllAttachmentNames] = useState(false);
   const [resolvedAttachmentItems, setResolvedAttachmentItems] = useState<AttachmentPreviewItem[]>([]);
   const [attachmentResolveLoading, setAttachmentResolveLoading] = useState(false);
@@ -265,11 +266,35 @@ export default function App() {
   useEffect(() => {
     function handleEsc(event: KeyboardEvent) {
       if (event.key !== 'Escape') return;
-      if (attachmentPreview) closeAttachment();
+      if (!attachmentPreview) return;
+      // ⚠️ `preventDefault` segura o Esc no visualizador: sem ele, o navegador ainda
+      // entregaria o mesmo Esc ao `Dialogo` de baixo (o orçamento) depois que o
+      // visualizador sai, e os dois fechavam de uma vez.
+      event.preventDefault();
+      closeAttachment();
     }
     document.addEventListener('keydown', handleEsc);
     return () => document.removeEventListener('keydown', handleEsc);
   }, [attachmentPreview, closeAttachment]);
+
+  /*
+   * ⚠️ O VISUALIZADOR É UM <dialog> MODAL, não uma <div> com z-50 (18/12/2026): ele abre
+   * POR CIMA de um `Dialogo` (o orçamento e o realizado do Financeiro). O `showModal()`
+   * do `Dialogo` põe aquele modal na camada de cima e deixa o resto da página inerte — a
+   * div ficava atrás dele, sem clique e sem foco. Só outro `showModal()` sobe acima.
+   * Ao fechar, o foco volta a quem abriu (o botão com o nome do anexo).
+   */
+  const visualizadorAberto = Boolean(attachmentPreview);
+  useLayoutEffect(() => {
+    const dialogo = visualizadorRef.current;
+    if (!visualizadorAberto || !dialogo) return;
+    const quemAbriu = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    if (!dialogo.open) dialogo.showModal();
+    return () => {
+      if (dialogo.open) dialogo.close();
+      if (quemAbriu?.isConnected) quemAbriu.focus();
+    };
+  }, [visualizadorAberto]);
 
   useEffect(() => {
     if (!attachmentPreview) return;
@@ -604,12 +629,23 @@ export default function App() {
         // O visualizador de anexo, na Sinalização de Obra desde a F3.1 (mesmo comportamento:
         // Esc e clique fora fecham, abre no topo, avisa o anexo que não carregou).
         return (
-          <div
-            className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 md:p-8"
+          <dialog
+            ref={visualizadorRef}
+            className="m-0 h-full max-h-none w-full max-w-none items-center justify-center border-0 bg-transparent p-4 open:flex md:p-8 backdrop:bg-black/60"
             onClick={event => {
               if (event.target === event.currentTarget) closeAttachment();
             }}
-            role="dialog"
+            onCancel={event => {
+              event.preventDefault();
+              closeAttachment();
+            }}
+            // O Chrome fecha sozinho no 2º Esc seguido, mesmo com o `cancel` barrado.
+            // ⚠️ Só se continuar fechado: o `close()` do efeito, no remonte do StrictMode,
+            // chega depois com o visualizador já reaberto (a mesma pegadinha do `Dialogo`).
+            onClose={() => {
+              const dialogo = visualizadorRef.current;
+              if (dialogo?.isConnected && !dialogo.open) closeAttachment();
+            }}
             aria-modal="true"
             aria-label="Visualizador de anexo"
           >
@@ -696,7 +732,7 @@ export default function App() {
                 )}
               </div>
             </div>
-          </div>
+          </dialog>
         );
       })()}
     </>

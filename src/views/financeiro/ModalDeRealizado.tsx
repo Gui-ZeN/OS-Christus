@@ -6,7 +6,7 @@ import { formatCurrency, sanitizeCurrencyTypingInput } from '../../utils/currenc
 import { mensagemDeErro } from '../../utils/errorMessage';
 import { uploadOrcamentoAttachment } from '../../services/ticketStorage';
 import { notaPreenchida, problemasNasNotas, totalDasNotas, valorDe } from './orcamento';
-import { BotaoDeAnexar, ErroDoModal, RodapeDoModal } from './partesDoModal';
+import { BotaoDeAnexar, ErroDoModal, NomeDoAnexo, RodapeDoModal, useAbrirAnexo } from './partesDoModal';
 import type { NotaFiscalDaOs, Ticket } from '../../types';
 
 /**
@@ -72,6 +72,7 @@ export function ModalDeRealizado({
   const [tentou, setTentou] = useState(false);
   const emCurso = useRef(false);
   const corpoRef = useRef<HTMLDivElement>(null);
+  const visualizar = useAbrirAnexo(ticket.id);
 
   const total = totalDasNotas(notas);
   const digitadoAntes = valorDe(ticket.orcamento?.realizado);
@@ -82,6 +83,7 @@ export function ModalDeRealizado({
     setErro({ titulo: '', texto: '' });
     try {
       const anexo = await uploadOrcamentoAttachment(ticket.id, arquivo);
+      visualizar.lembrar(anexo, arquivo);
       mudar(id, { anexo });
     } catch (e) {
       setErro({ titulo: 'Não anexou.', texto: `${arquivo.name}: ${mensagemDeErro(e, 'falha ao anexar a nota.')}` });
@@ -188,7 +190,7 @@ export function ModalDeRealizado({
                     {nota.anexo ? (
                       <>
                         <DocumentoIcon size={16} className="shrink-0 text-sv-tinta-2" />
-                        <span className="min-w-0 flex-1 truncate">{nota.anexo.name}</span>
+                        <NomeDoAnexo anexo={nota.anexo} onAbrir={visualizar.abrir} />
                         {/* Só tira daqui: o arquivo continua guardado — apagar de dentro de um
                             modal de valor seria exclusão sem confirmação. */}
                         <button

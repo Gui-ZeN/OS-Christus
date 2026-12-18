@@ -3,6 +3,16 @@
 Registro consolidado das mudanças. O histórico granular (com o "porquê") está
 nas mensagens de commit; este arquivo agrupa por tema para leitura rápida.
 
+## 2026-12-18 (Financeiro: abrir o anexo dentro do modal)
+
+- O nome do anexo nos modais de Orçado e Realizado vira link e abre o arquivo no visualizador
+  (antes não havia como ver o PDF da nota). O arquivo que acabou de subir abre da cópia local até
+  o Salvar, porque o servidor só entrega o que já está citado na OS.
+- O visualizador de anexo passou a ser um `<dialog>` modal: abre POR CIMA do modal do Financeiro
+  (antes ficava atrás, sem clique) e o Esc fecha só ele. Nome de arquivo longo não alarga o modal.
+- E2E do Financeiro cobre abrir o anexo por cima do modal e o Esc fechando só o visualizador
+  (vermelho com o visualizador antigo).
+
 ## 2026-12-17 (endereço por caminho e ajustes de texto)
 
 - **As telas da equipe ganham caminho próprio**: `/inicio`, `/gestao`, `/financeiro`, `/indicadores`,

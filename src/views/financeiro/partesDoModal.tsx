@@ -1,6 +1,8 @@
-import { useRef, type ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import { AlertaCirculoIcon, AnexoIcon, CarregandoIcon, OkIcon } from '../../components/icons/src';
 import { acao, acaoPrincipal } from '../../components/sv/denso';
+import { resolveAttachmentPreviewType, useAttachmentPreview } from '../../context/AttachmentPreviewContext';
+import type { TicketAttachment } from '../../types';
 
 /**
  * O QUE OS DOIS MODAIS DO FINANCEIRO TÊM IGUAL (F3.9): o rodapé com o total e os
@@ -77,6 +79,53 @@ export function RodapeDoModal({
         {salvando ? 'Salvando…' : 'Salvar'}
       </button>
     </div>
+  );
+}
+
+/**
+ * Abre um anexo do modal no visualizador global do App (o mesmo do painel da OS).
+ *
+ * ⚠️ O ARQUIVO QUE ACABOU DE SUBIR NÃO ABRE PELO SERVIDOR ATÉ O SALVAR: o download
+ * (`/api/attachments`) só entrega o que está CITADO na OS (`buscadorDeReferencia`), e a
+ * citação nasce quando o orçamento é gravado — antes disso dá "Anexo não encontrado".
+ * Esse abre da cópia que a própria pessoa escolheu (`lembrar`), sem ir ao servidor.
+ */
+export function useAbrirAnexo(ticketId: string) {
+  const { openAttachment } = useAttachmentPreview();
+  const locais = useRef(new Map<string, string>());
+  useEffect(() => {
+    const mapa = locais.current;
+    return () => {
+      mapa.forEach(url => URL.revokeObjectURL(url));
+      mapa.clear();
+    };
+  }, []);
+  return {
+    lembrar: (anexo: TicketAttachment, arquivo: File) => locais.current.set(anexo.path, URL.createObjectURL(arquivo)),
+    abrir: (anexo: TicketAttachment) => {
+      const local = locais.current.get(anexo.path);
+      openAttachment(
+        anexo.name,
+        resolveAttachmentPreviewType(anexo.contentType, anexo.name),
+        local ? { url: local } : { url: anexo.url, ticketId, path: anexo.path, driveFileId: anexo.driveFileId }
+      );
+    },
+  };
+}
+
+/** O nome do anexo, que abre o arquivo; corta com reticências em vez de alargar o modal. */
+export function NomeDoAnexo({ anexo, onAbrir }: { anexo: TicketAttachment; onAbrir: (anexo: TicketAttachment) => void }) {
+  return (
+    <button
+      type="button"
+      aria-haspopup="dialog"
+      aria-label={`Abrir ${anexo.name}`}
+      title={anexo.name}
+      onClick={() => onAbrir(anexo)}
+      className="min-w-0 flex-1 truncate border-0 bg-transparent py-1 text-left text-sv-azul underline underline-offset-[3px] hover:no-underline"
+    >
+      {anexo.name}
+    </button>
   );
 }
 

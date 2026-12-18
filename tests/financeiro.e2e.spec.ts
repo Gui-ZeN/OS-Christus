@@ -300,6 +300,14 @@ test.describe('Financeiro', () => {
     await expect(modal).toBeVisible();
     await expect(modal.getByText('nf-e2e.pdf')).toBeVisible({ timeout: 15000 });
     await expect(modal.getByLabel('Valor da nota 1, em reais')).toBeFocused();
+    // O nome do anexo abre o arquivo no visualizador, POR CIMA do modal; o Esc fecha só o
+    // visualizador e o modal continua (18/12).
+    await modal.getByRole('button', { name: 'Abrir nf-e2e.pdf' }).click();
+    const visualizador = page.getByRole('dialog', { name: 'Visualizador de anexo' });
+    await expect(visualizador).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(visualizador).toHaveCount(0);
+    await expect(modal).toBeVisible();
     await modal.getByLabel('Valor da nota 1, em reais').fill('320,00');
     await modal.getByLabel('Data do pagamento da nota 1').fill('2026-12-10');
     await modal.getByRole('button', { name: 'Salvar', exact: true }).click();
