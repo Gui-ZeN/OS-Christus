@@ -51,6 +51,9 @@ const os = extra => ({
 async function limpar() {
   for (const id of [NO_LOTE, FORA_DO_LOTE]) await db.collection('tickets').doc(id).delete().catch(() => {});
   await db.collection('revisaoTokens').doc(TOKEN).delete().catch(() => {});
+  for (const id of [NO_LOTE, FORA_DO_LOTE]) {
+    for (const d of (await db.collection('auditLogs').where('entityId', '==', id).get()).docs) await d.ref.delete();
+  }
 }
 
 async function semear({ criadoEm = new Date() } = {}) {
@@ -67,6 +70,27 @@ async function semear({ criadoEm = new Date() } = {}) {
 }
 
 const ler = async id => (await db.collection('tickets').doc(id).get()).data() || {};
+const auditoria = async id => (await db.collection('auditLogs').where('entityId', '==', id).get()).docs.map(d => d.data());
+
+/**
+ * ⚠️ O REGISTRO EXISTIA E NÃO DIZIA NADA: a rota mandava `actorEmail`, `targetId` e
+ * `details`, que o `writeAuditLog` não lê. Saía "sistema", sem OS e sem status — e a
+ * resposta era 200 do mesmo jeito. Por isso a busca aqui é pela OS.
+ */
+async function conferirAuditoria(resposta, { action, statusNovo }) {
+  const logs = await auditoria(NO_LOTE);
+  const log = logs[0] || {};
+  check(`"${resposta}" deixa UM registro de auditoria ligado à OS`, logs.length === 1, `registros=${logs.length}`);
+  check('com a ação e a entidade', log.action === action && log.entity === 'ticket', `${log.action} / ${log.entity}`);
+  check('com quem respondeu', log.actor === 'gestora@test.local', String(log.actor));
+  check('com o status anterior', log.before?.status === 'Aguardando Orçamento', JSON.stringify(log.before));
+  check(
+    'com a resposta e o status novo',
+    log.after?.resposta === resposta && log.after?.status === statusNovo,
+    JSON.stringify(log.after)
+  );
+  check('e a origem: veio do link, não do painel', log.metadata?.via === 'link-da-revisao', JSON.stringify(log.metadata));
+}
 
 const responder = (ticketId, resposta, token = TOKEN) =>
   fetch(`${API}/api/tickets?route=revisao-pagina`, {
@@ -134,6 +158,7 @@ async function main() {
     String(fechada.revisaoRespondidaPor || '') === 'gestora@test.local',
     String(fechada.revisaoRespondidaPor)
   );
+  await conferirAuditoria('encerrar', { action: 'ticket.close.revisao-semanal', statusNovo: 'Encerrada' });
 
   // ══ Desfazer, que é o que torna encerrar seguro.
   const desfez = await responder(NO_LOTE, 'desfazer');
@@ -177,6 +202,7 @@ async function main() {
     Number(adiada.adiamentos || 0) === 1,
     `adiamentos=${adiada.adiamentos}`
   );
+  await conferirAuditoria('ver-depois', { action: 'ticket.revisao-semanal', statusNovo: 'Aguardando Orçamento' });
 
   // ══ Resposta que não existe.
   const inventada = await responder(NO_LOTE, 'resposta-inventada');

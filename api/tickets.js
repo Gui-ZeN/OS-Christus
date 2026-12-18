@@ -1786,9 +1786,13 @@ async function handleRevisaoSemanal(req, res) {
       if (autor) {
         await writeAuditLog({
           action: efeito.status === 'Encerrada' ? 'ticket.close.revisao-semanal' : 'ticket.revisao-semanal',
-          actorEmail: autor,
-          targetId: ticketId,
-          details: { resposta, statusAnterior: String(ticket.status || ''), via: 'link-da-revisao' },
+          actor: autor,
+          entity: 'ticket',
+          entityId: ticketId,
+          before: { status: String(ticket.status || '') },
+          after: { resposta, status: efeito.status || String(ticket.status || '') },
+          // O link prova posse do token, não a identidade: a origem fica no registro.
+          metadata: { via: 'link-da-revisao' },
         }).catch(() => {});
       }
 

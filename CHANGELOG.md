@@ -3,6 +3,16 @@
 Registro consolidado das mudanças. O histórico granular (com o "porquê") está
 nas mensagens de commit; este arquivo agrupa por tema para leitura rápida.
 
+## 2026-12-18 (revisão semanal: a auditoria passa a dizer quem e qual OS)
+
+- Encerrar, "Ainda pendente" e "Ver depois" pelo link da revisão semanal gravavam em `auditLogs` ator "sistema", entidade "unknown"
+  e nenhuma OS: a chamada usava `actorEmail`/`targetId`/`details`, que o `writeAuditLog` não lê.
+  Agora gravam quem respondeu, a OS, o status anterior, a resposta e o status novo, com a origem
+  `link-da-revisao` em `metadata`. As outras chamadas de `writeAuditLog` foram conferidas: nenhuma
+  tinha o mesmo defeito. Os registros antigos não são corrigidos; o autor de cada resposta
+  está na própria OS (`revisaoRespondidaPor`, só a última).
+- `revisao-semanal.mjs` confere o registro ao encerrar e ao adiar (vermelho antes: 12 de 34).
+
 ## 2026-12-18 (Financeiro: abrir o anexo dentro do modal)
 
 - O nome do anexo nos modais de Orçado e Realizado vira link e abre o arquivo no visualizador
