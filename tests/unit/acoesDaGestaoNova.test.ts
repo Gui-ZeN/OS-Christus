@@ -3,6 +3,7 @@ import { adicionarDestinatario } from '../../src/components/ui/ListaDeDestinatar
 import { SUSPENSION_REASON } from '../../src/constants/agenda';
 import type { Ticket } from '../../src/types';
 import { atalhosDeQuando, problemaNaProximaAcao, problemaNaSuspensao } from '../../src/utils/logicaDaAcao';
+import { bloqueioParaAvancar } from '../../src/utils/statusChangeGuard';
 import { comoFechou } from '../../src/views/gestao/comoFechou';
 import {
   atalhoDaEtapa,
@@ -34,6 +35,8 @@ const os = (over: Partial<Ticket> = {}): Ticket =>
     priority: 'Alta',
     macroServiceId: 'm1',
     serviceCatalogId: 's1',
+    ambientes: ['sala'],
+    andar: '2',
     history: [],
     ...over,
   }) as Ticket;
@@ -92,7 +95,7 @@ describe('o clique que já grava', () => {
 
   it('avançar para etapa interna classificada: nada a pedir, grava no clique (E, Enter)', () => {
     const pede = oQueODestinoPede(os(), 'Contratação', validos);
-    expect(pede).toEqual({ motivo: false, classificacao: false, aviso: false });
+    expect(pede).toEqual({ motivo: false, classificacao: false, local: false, aviso: false });
     expect(gravaNoClique(pede)).toBe(true);
   });
 
@@ -113,6 +116,32 @@ describe('o clique que já grava', () => {
     expect(oQueODestinoPede(sem, 'Contratação', { classificacaoValida: false }).classificacao).toBe(true);
     // Cancelar não exige classificação.
     expect(oQueODestinoPede(sem, 'Cancelada', { classificacaoValida: false }).classificacao).toBe(false);
+  });
+
+  it('sem Ambiente e Andar, avançar, pular e concluir pedem o local, e não gravam no clique', () => {
+    const sem = os({ ambientes: undefined, andar: undefined });
+    for (const destino of ['Contratação', 'Aguardando Execução', 'Concluída']) {
+      const pede = oQueODestinoPede(sem, destino, validos);
+      expect(pede.local).toBe(true);
+      expect(gravaNoClique(pede)).toBe(false);
+    }
+    // Só o local basta para abrir a confirmação.
+    expect(oQueODestinoPede(sem, 'Contratação', validos)).toEqual({ motivo: false, classificacao: false, local: true, aviso: false });
+    // Meio local não é local.
+    expect(oQueODestinoPede(os({ andar: undefined }), 'Contratação', validos).local).toBe(true);
+    expect(oQueODestinoPede(os({ ambientes: [] }), 'Contratação', validos).local).toBe(true);
+  });
+
+  it('com local, nada a pedir; voltar, cancelar e reabrir sem local não pedem', () => {
+    expect(oQueODestinoPede(os(), 'Concluída', validos).local).toBe(false);
+    const sem = { ambientes: undefined, andar: undefined };
+    expect(oQueODestinoPede(os(sem), 'Em análise', validos).local).toBe(false);
+    expect(oQueODestinoPede(os(sem), 'Cancelada', validos).local).toBe(false);
+    expect(oQueODestinoPede(os({ ...sem, status: 'Encerrada' }), 'Em execução', validos).local).toBe(false);
+  });
+
+  it('a OS sem local não vira "Travada": a faixa vermelha é só da classificação', () => {
+    expect(bloqueioParaAvancar(os({ ambientes: undefined, andar: undefined }))).toBeNull();
   });
 
   it('reabrir sempre pede motivo', () => {

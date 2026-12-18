@@ -22,6 +22,11 @@ export type DadosDaTrocaDeEtapa = {
   motivo?: string;
   /** Só os ids: os nomes o servidor tira do catálogo. */
   classificacao?: { macroServiceId: string; serviceCatalogId: string };
+  /**
+   * Ambiente e andar da OS que ainda não os tem, ao avançar ou concluir (18/12/2026). Sem ele
+   * o servidor responde 409 `sem-local`; na OS que já tem local, ele é ignorado.
+   */
+  local?: DadosDaCorrecaoDoLocal;
   /** AAAA-MM-DD em que a OS entrou na etapa. */
   data?: string;
   /** Só `false` cala o aviso ao solicitante. */

@@ -134,7 +134,9 @@ function Triar({
   const [busca, setBusca] = useState('');
   const [salvando, setSalvando] = useState(false);
   const [erro, setErro] = useState('');
-  const [invalidos, setInvalidos] = useState<Set<CampoDoTriar>>(() => new Set());
+  // Confirmou com algo faltando: daí em diante o aviso é CALCULADO dos campos, como no Trocar
+  // etapa. Guardado como texto, ele continuava na tela depois de a pessoa preencher (18/12).
+  const [cobrando, setCobrando] = useState(false);
   // A trava do duplo clique: o estado só muda no próximo render. A chave do servidor
   // seguraria a 2ª gravação; esta evita o 2º pedido.
   const emCurso = useRef(false);
@@ -174,23 +176,25 @@ function Triar({
     alvo?.focus();
   };
 
+  const falta = faltaNoTriar(r);
+  // A regra do servidor para o detalhe (uma linha, sem controle), dita antes da viagem — só
+  // quando ele vai: o detalhe antigo intocado não trava o Triar.
+  const detalheLido = vaiODetalhe(r, detalheInicial) ? lerDetalhe(r.detalhe) : { detalhe: null };
+  const erroDoDetalhe = 'erro' in detalheLido ? detalheLido.erro : '';
+  const oQueFalta = !recusando
+    ? fraseDoQueFalta(falta) || erroDoDetalhe
+    : motivo.trim()
+      ? ''
+      : 'Diga o motivo da recusa: ele fica no histórico interno.';
+  const aviso = erro || (cobrando ? oQueFalta : '');
+
   const mandarAceite = async () => {
     if (emCurso.current || !aindaNova) return;
     if (carregandoDiretorio) return setErro('Espere as equipes carregarem.');
-    const falta = faltaNoTriar(r);
-    setInvalidos(new Set(falta.map(f => f.campo)));
-    if (falta.length > 0) {
-      setErro(fraseDoQueFalta(falta));
-      focarCampo(falta[0].campo);
-      return;
-    }
-    // A regra do servidor para o detalhe (uma linha, sem controle), dita antes da viagem — só
-    // quando ele vai: o detalhe antigo intocado não trava o Triar.
-    const detalheLido = vaiODetalhe(r, detalheInicial) ? lerDetalhe(r.detalhe) : { detalhe: null };
-    if ('erro' in detalheLido) {
-      setInvalidos(new Set(['detalhe']));
-      setErro(detalheLido.erro);
-      return focarCampo('detalhe');
+    if (oQueFalta) {
+      setErro('');
+      setCobrando(true);
+      return focarCampo(falta[0]?.campo ?? 'detalhe');
     }
     const problemaNaData = problemaNaDataDaEtapa(data, limites);
     if (problemaNaData) {
@@ -219,8 +223,9 @@ function Triar({
 
   const mandarRecusa = async () => {
     if (emCurso.current || !aindaNova) return;
-    if (!motivo.trim()) {
-      setErro('Diga o motivo da recusa: ele fica no histórico interno.');
+    if (oQueFalta) {
+      setErro('');
+      setCobrando(true);
       document.getElementById(idMotivo)?.focus();
       return;
     }
@@ -256,6 +261,7 @@ function Triar({
     if (salvando) return;
     setRecusando(true);
     setErro('');
+    setCobrando(false);
     requestAnimationFrame(() => document.getElementById(idMotivo)?.focus());
   };
 
@@ -276,7 +282,8 @@ function Triar({
   }, [busca, diretorio.ativos]);
   const alternarTerceiro = (id: string) =>
     setR(atual => ({ ...atual, terceiros: atual.terceiros.includes(id) ? atual.terceiros.filter(t => t !== id) : [...atual.terceiros, id] }));
-  const invalido = (c: CampoDoTriar) => invalidos.has(c) || undefined;
+  const invalido = (c: CampoDoTriar) =>
+    (cobrando && !recusando && (falta.some(f => f.campo === c) || (c === 'detalhe' && Boolean(erroDoDetalhe)))) || undefined;
   const ocupado = salvando ? true : undefined;
   const requester = repairMojibake(ticket.requester || '');
 
@@ -315,15 +322,9 @@ function Triar({
 
         <CamposDoLocal
           ambientes={r.ambientes}
-          onAmbientes={ambientes => {
-            mudar({ ambientes });
-            setInvalidos(atual => (atual.has('ambiente') ? new Set([...atual].filter(c => c !== 'ambiente')) : atual));
-          }}
+          onAmbientes={ambientes => mudar({ ambientes })}
           andar={r.andar}
-          onAndar={andar => {
-            mudar({ andar });
-            setInvalidos(atual => (atual.has('andar') ? new Set([...atual].filter(c => c !== 'andar')) : atual));
-          }}
+          onAndar={andar => mudar({ andar })}
           palpite={palpite}
           invalido={{ ambiente: invalido('ambiente'), andar: invalido('andar') }}
           focoInicial
@@ -380,7 +381,6 @@ function Triar({
                       onChange={() => {
                         // Trocar a equipe limpa os terceiros: eram da equipe anterior.
                         setR(atual => ({ ...atual, equipe: team.name, terceiros: atual.equipe === team.name ? atual.terceiros : [] }));
-                        setInvalidos(atual => new Set([...atual].filter(c => c !== 'equipe')));
                       }}
                       className="sr-only"
                     />
@@ -401,10 +401,7 @@ function Triar({
                     name={`urgencia-triar-${ticket.id}`}
                     value={valor}
                     checked={r.urgencia === valor}
-                    onChange={() => {
-                      mudar({ urgencia: valor });
-                      setInvalidos(atual => new Set([...atual].filter(c => c !== 'urgencia')));
-                    }}
+                    onChange={() => mudar({ urgencia: valor })}
                     className="sr-only"
                   />
                   {valor}
@@ -592,12 +589,12 @@ function Triar({
       </div>
 
       {/* O pé gruda no fim do corpo: com terceiros abertos o corpo rola, e os botões ficam à vista. */}
-      <div className="sticky bottom-0 z-10 -mx-[18px] -mb-4 mt-4 border-t border-sv-regua bg-sv-placa px-[18px] pb-4 pt-3">
+      <div className="sticky -bottom-4 z-10 -mx-[18px] -mb-4 mt-4 border-t border-sv-regua bg-sv-placa px-[18px] pb-4 pt-3">
         <div role="alert">
-          {erro ? (
+          {aviso ? (
             <p className="mb-2 flex items-start gap-1.5 text-[14px] text-sv-tinta [overflow-wrap:anywhere]">
               <AlertaCirculoIcon size={16} className="mt-0.5 shrink-0 text-sv-vermelho" />
-              {erro}
+              {aviso}
             </p>
           ) : null}
         </div>
@@ -616,6 +613,7 @@ function Triar({
                   if (salvando) return;
                   setRecusando(false);
                   setErro('');
+                  setCobrando(false);
                 }}
               >
                 Voltar ao aceite

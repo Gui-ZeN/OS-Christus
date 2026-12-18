@@ -13,9 +13,11 @@ import {
   MODOS_DE_ESCRITA,
   modoDeEscrita,
   motivoExigido,
+  pedeLocal,
   podeEscreverNoModo,
   podeExecutarAcao,
 } from '../../api/_lib/acoesDaOs.js';
+import { impressaoDoPedido } from '../../api/_lib/transicaoDeEtapa.js';
 
 /**
  * A TABELA DAS AÇÕES DA OS e as regras puras da troca de etapa (F2.0, 02/12/2026).
@@ -126,6 +128,46 @@ describe('quando o motivo é obrigatório', () => {
   it('status fora do mapa: qualquer destino pede motivo', () => {
     expect(motivoExigido('Status Legado X', 'Nova OS')).toBe(true);
     expect(motivoExigido('Status Legado X', 'Em análise')).toBe(true);
+  });
+});
+
+describe('quando a troca de etapa pede o local (dono, 18/12/2026)', () => {
+  const semLocal = (status: string) => ({ status });
+  it('avançar, pular e concluir pedem, se a OS não tem', () => {
+    expect(pedeLocal(semLocal('Aguardando Parecer Técnico'), 'Em orçamento')).toBe(true);
+    expect(pedeLocal(semLocal('Aguardando Parecer Técnico'), 'Em execução')).toBe(true);
+    expect(pedeLocal(semLocal('Em andamento'), 'Concluída')).toBe(true);
+  });
+
+  it('voltar, cancelar, reabrir e status fora do mapa não pedem', () => {
+    expect(pedeLocal(semLocal('Em andamento'), 'Em orçamento')).toBe(false);
+    expect(pedeLocal(semLocal('Em andamento'), 'Cancelada')).toBe(false);
+    expect(pedeLocal(semLocal('Encerrada'), 'Em execução')).toBe(false);
+    expect(pedeLocal(semLocal('Cancelada'), 'Em análise')).toBe(false);
+    expect(pedeLocal(semLocal('Status Legado X'), 'Concluída')).toBe(false);
+  });
+
+  it('"tem local" é ambiente E andar; metade não conta', () => {
+    const com = (extra: object) => pedeLocal({ status: 'Em andamento', ...extra }, 'Concluída');
+    expect(com({ ambientes: ['banheiro'], andar: '2' })).toBe(false);
+    expect(com({ ambientes: ['telhado'], andar: 'nao-se-aplica' })).toBe(false);
+    for (const metade of [{ ambientes: ['banheiro'] }, { andar: '2' }, { ambientes: [], andar: '2' }, { ambientes: null, andar: null }, { ambientes: 'banheiro', andar: '2' }]) {
+      expect(com(metade)).toBe(true);
+    }
+  });
+});
+
+describe('a impressão do pedido (idempotência)', () => {
+  const pedido = { etapa: 'Concluída', motivo: null, classificacao: null, data: null, de: null, avisar: true, destinatarios: null };
+  it('sem local é a MESMA de antes de 18/12: a repetição que atravessa o deploy não vira 409', () => {
+    expect(impressaoDoPedido(pedido)).toBe('0ec573125cce2bda8ebaefc51fbd57b4');
+    expect(impressaoDoPedido({ ...pedido, local: null })).toBe('0ec573125cce2bda8ebaefc51fbd57b4');
+  });
+
+  it('cada parte do local muda a impressão', () => {
+    const com = (local: object) => impressaoDoPedido({ ...pedido, local: { ambientes: ['banheiro'], andar: '2', detalhe: null, ...local } });
+    const todas = [impressaoDoPedido(pedido), com({}), com({ ambientes: ['telhado'] }), com({ andar: '3' }), com({ detalhe: 'Bloco D' })];
+    expect(new Set(todas).size).toBe(todas.length);
   });
 });
 

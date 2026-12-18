@@ -79,6 +79,7 @@ import { ModalAtribuir } from './ModalAtribuir';
 import { ModalEditarOs } from './ModalEditarOs';
 import { ModalExcluirOs } from './ModalExcluirOs';
 import { ModalQuandoAnda } from './ModalQuandoAnda';
+import { ModalTerceiro } from './ModalTerceiro';
 import { ModalTrocarEtapa } from './ModalTrocarEtapa';
 import { ModalTriar } from './ModalTriar';
 import { abertasNoMesmoLocal } from './mesmoLocal';
@@ -1257,6 +1258,14 @@ export function GestaoView() {
       )}
       {modal?.acao === 'responsavel' && (
         <ModalAtribuir ticketId={modal.id} onFechar={() => setModal(null)} focoDeVolta={primeiraAcaoDoPainel} />
+      )}
+      {modal?.acao === 'terceiro' && (
+        <ModalTerceiro
+          ticketId={modal.id}
+          onFechar={() => setModal(null)}
+          onSalvo={id => setFeito(`${id} atualizada.`)}
+          focoDeVolta={primeiraAcaoDoPainel}
+        />
       )}
       {modal?.acao === 'proxima' && (
         <ModalQuandoAnda ticketId={modal.id} onFechar={() => setModal(null)} focoDeVolta={primeiraAcaoDoPainel} />

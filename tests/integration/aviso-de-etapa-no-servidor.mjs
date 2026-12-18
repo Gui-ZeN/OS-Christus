@@ -130,6 +130,8 @@ async function semear(id, extra = {}) {
     // Classificadas: desde a F2.0 todo destino de Orçamento em diante exige classificação
     // válida no catálogo, também pelo PATCH.
     macroServiceId: 'macro-aviso', serviceCatalogId: 'servico-aviso',
+    // Com local: desde 18/12/2026 avançar sem ele é `sem-local`.
+    ambientes: ['banheiro'], andar: '2',
     ...extra,
   });
 }

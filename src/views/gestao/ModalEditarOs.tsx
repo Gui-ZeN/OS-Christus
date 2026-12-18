@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { ETAPA, etapaDe } from '../../../api/_lib/etapas.js';
 import { AMBIENTE_OUTRO, palpiteDoLocal } from '../../../api/_lib/localDaOs.js';
 import { AdicionarIcon, AlertaCirculoIcon, AtualizarIcon, CarregandoIcon, FecharIcon, OkIcon } from '../../components/icons/src';
@@ -12,7 +12,6 @@ import {
   emailsDoTerceiro,
   equipeExterna,
   servicosDoMacro,
-  terceirosEscolhidos,
 } from '../../hooks/propriedadesDaOs';
 import { useCadastrosDaOs, usePropriedadesDaOs } from '../../hooks/usePropriedadesDaOs';
 import { ApiError } from '../../services/apiClient';
@@ -20,9 +19,9 @@ import type { Ticket } from '../../types';
 import { mensagemDeErro } from '../../utils/errorMessage';
 import { repairMojibake } from '../../utils/text';
 import { opcoesComOAtual } from '../../utils/classificacao';
-import { chaveDaEspecialidade } from '../terceiros/especialidades';
 import { FormularioDoTerceiro, type RascunhoDoTerceiro } from '../terceiros/FormularioDoTerceiro';
 import { CamposDoLocal } from './CamposDoLocal';
+import { EscolhaDeTerceiros } from './EscolhaDeTerceiros';
 import { andarEfetivo, fraseDaRecusa } from './triagem';
 
 /**
@@ -109,7 +108,6 @@ function EditarOs({
   const [cadastrando, setCadastrando] = useState(false);
   const [erroDoCadastro, setErroDoCadastro] = useState<{ campo: 'nome' | 'geral'; texto: string } | null>(null);
 
-  const idBusca = useId();
   const botaoCadastrarRef = useRef<HTMLButtonElement>(null);
   const selectMacroRef = useRef<HTMLSelectElement>(null);
   const selectServicoRef = useRef<HTMLSelectElement>(null);
@@ -117,7 +115,6 @@ function EditarOs({
   const carregandoDiretorio = cadastros.estadoDoDiretorio === 'carregando';
   const algoFalhou = [cadastros.estadoDoDiretorio, cadastros.estadoDoCatalogo, cadastros.estadoDasEspecialidades].includes('falhou');
   const externa = diretorio.carregado && equipeExterna(rascunho.equipe, diretorio.equipes);
-  const escolhidos = terceirosEscolhidos(rascunho, diretorio.ativos);
 
   // ── Ambiente e andar (F3.5, A10) ────────────────────────────────────────────────
   // Só na OS aceita e aberta, e pela ação `corrigir-local` (fora do PATCH): em Nova OS o local é
@@ -222,13 +219,6 @@ function EditarOs({
   };
 
   // ── Terceiros ───────────────────────────────────────────────────────────────────
-  const resultados = useMemo(() => {
-    const termo = chaveDaEspecialidade(busca);
-    if (!termo) return diretorio.ativos;
-    return diretorio.ativos.filter(
-      vendor => chaveDaEspecialidade(vendor.name).includes(termo) || (vendor.tags || []).some(tag => chaveDaEspecialidade(tag).includes(termo))
-    );
-  }, [busca, diretorio.ativos]);
   const alternarTerceiro = (id: string) =>
     mudar(r => ({ ...r, terceiros: r.terceiros.includes(id) ? r.terceiros.filter(item => item !== id) : [...r.terceiros, id] }));
 
@@ -571,81 +561,15 @@ function EditarOs({
         {externa && (
           <fieldset className="grid content-start gap-2.5 md:col-span-2">
             <legend className={tituloDoBloco}>Terceiros</legend>
-            <div className="flex flex-wrap items-center gap-1.5" aria-live="polite">
-              {escolhidos.length === 0 ? (
-                <span className="text-[13px] text-sv-tinta-2">Nenhum terceiro escolhido. É opcional.</span>
-              ) : (
-                escolhidos.map(vendor => (
-                  <span
-                    key={vendor.id}
-                    className="inline-flex min-h-7 items-center gap-1 rounded-[3px] border-2 border-sv-regua-forte bg-sv-amarelo py-0 pl-2 pr-0.5 text-[13px] font-semibold text-sv-sobre-amarelo [overflow-wrap:anywhere]"
-                  >
-                    {vendor.name}
-                    <button
-                      type="button"
-                      onClick={() => alternarTerceiro(vendor.id)}
-                      aria-label={`Tirar ${vendor.name}`}
-                      title="Tirar"
-                      className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-[2px] hover:bg-black/10"
-                    >
-                      <FecharIcon size={14} />
-                    </button>
-                  </span>
-                ))
-              )}
-            </div>
+            <EscolhaDeTerceiros
+              ativos={diretorio.ativos}
+              escolhidos={rascunho.terceiros}
+              onAlternar={vendor => alternarTerceiro(vendor.id)}
+              busca={busca}
+              onBusca={setBusca}
+              semEscolha="Nenhum terceiro escolhido. É opcional."
+            />
             <div className="grid gap-1">
-              <label htmlFor={idBusca} className={rotuloDoCampo}>
-                Escolher terceiro (nome ou especialidade)
-              </label>
-              <input
-                id={idBusca}
-                type="search"
-                value={busca}
-                onChange={event => setBusca(event.target.value)}
-                onKeyDown={event => {
-                  // Enter escolhe o primeiro da lista; não salva a OS.
-                  if (event.key !== 'Enter') return;
-                  event.preventDefault();
-                  const primeiro = resultados.find(vendor => !rascunho.terceiros.includes(vendor.id));
-                  if (primeiro) {
-                    alternarTerceiro(primeiro.id);
-                    setBusca('');
-                  }
-                }}
-                autoComplete="off"
-                placeholder="Procurar"
-                className={campo}
-              />
-              <ul aria-label="Terceiros do cadastro" className="max-h-40 overflow-y-auto border-2 border-sv-regua bg-sv-placa">
-                {resultados.length === 0 ? (
-                  <li className="px-2 py-1.5 text-[13px] text-sv-tinta-2">
-                    {diretorio.ativos.length === 0 ? 'Nenhum terceiro ativo no cadastro.' : 'Nenhum terceiro com esse nome ou especialidade.'}
-                  </li>
-                ) : (
-                  resultados.map(vendor => {
-                    const escolhido = rascunho.terceiros.includes(vendor.id);
-                    return (
-                      <li key={vendor.id}>
-                        <button
-                          type="button"
-                          aria-pressed={escolhido}
-                          onClick={() => alternarTerceiro(vendor.id)}
-                          className="flex min-h-8 w-full items-center gap-2 px-2 py-1 text-left text-[14px] hover:bg-sv-chao aria-pressed:font-semibold"
-                        >
-                          <span className="inline-flex h-4 w-4 shrink-0 items-center justify-center border-2 border-sv-regua-forte">
-                            {escolhido && <OkIcon size={12} />}
-                          </span>
-                          <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{vendor.name}</span>
-                          {(vendor.tags || []).length > 0 && (
-                            <span className="truncate text-[12px] text-sv-tinta-2">{(vendor.tags || []).join(', ')}</span>
-                          )}
-                        </button>
-                      </li>
-                    );
-                  })
-                )}
-              </ul>
               <button
                 ref={botaoCadastrarRef}
                 type="button"
@@ -688,7 +612,7 @@ function EditarOs({
        * o Salvar (e o que ele respondeu) continua à vista em 1366 × 768. As mensagens ficam
        * logo acima dos botões. Sempre montadas: região viva que nasce com o texto não é lida.
        */}
-      <div className="sticky bottom-0 z-10 -mx-[18px] -mb-4 mt-4 border-t border-sv-regua bg-sv-placa px-[18px] pb-4 pt-3">
+      <div className="sticky -bottom-4 z-10 -mx-[18px] -mb-4 mt-4 border-t border-sv-regua bg-sv-placa px-[18px] pb-4 pt-3">
         <div role="alert">
           {erro ? (
             <p className="mb-2 flex items-start gap-1.5 text-[14px] text-sv-tinta [overflow-wrap:anywhere]">

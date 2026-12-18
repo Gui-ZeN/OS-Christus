@@ -26,6 +26,7 @@ import {
   type PlanoDoPainel,
   type PropriedadesDaOs,
 } from './propriedadesDaOs';
+import { guardarTerceirosDaSessao } from './terceirosDaSessao';
 
 /**
  * O ESTADO DAS PROPRIEDADES DE UMA OS (F3.4): o painel da Caixa e o "Editar OS" da Gestão.
@@ -197,8 +198,11 @@ type Estado = 'carregando' | 'pronto' | 'falhou';
  * abertura, e não uma vez na tela: o modal abre pouco, e assim mostra o cadastro de agora.
  *
  * ⚠️ `diretorio.carregado` só vira true com a leitura BEM-SUCEDIDA (a guarda F1 depende disso).
+ *
+ * `soDiretorio`: o modal "Terceiro" não usa o catálogo nem as especialidades, e não os pede
+ * (cada leitura conta na cota gratuita do Firebase).
  */
-export function useCadastrosDaOs() {
+export function useCadastrosDaOs({ soDiretorio = false }: { soDiretorio?: boolean } = {}) {
   const [diretorio, setDiretorio] = useState<DiretorioDaOs>({ carregado: false, equipes: [], ativos: [], todos: [] });
   const [estadoDoDiretorio, setEstadoDoDiretorio] = useState<Estado>('carregando');
   const [catalogo, setCatalogo] = useState<CatalogoDaOs>({ macroServices: [], servicos: [] });
@@ -224,6 +228,11 @@ export function useCadastrosDaOs() {
         console.error('Editar OS: o diretório não carregou.', erro);
         if (vivo) setEstadoDoDiretorio('falhou');
       });
+    if (soDiretorio) {
+      return () => {
+        vivo = false;
+      };
+    }
     fetchCatalog()
       .then(c => {
         if (!vivo) return;
@@ -247,7 +256,12 @@ export function useCadastrosDaOs() {
     return () => {
       vivo = false;
     };
-  }, [tentativa]);
+  }, [tentativa, soDiretorio]);
+
+  // O que chegou (e o terceiro cadastrado aqui) renova a cópia que o painel da OS mostra.
+  useEffect(() => {
+    if (diretorio.carregado) guardarTerceirosDaSessao(diretorio.todos);
+  }, [diretorio]);
 
   /** Tenta de novo só o que falhou; o que carregou fica (e a escolha em curso também). */
   const tentarDeNovo = useCallback(() => {

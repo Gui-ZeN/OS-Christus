@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { ETAPA, etapaDe, statusCanonicoDaEtapa } from '../../../api/_lib/etapas.js';
+import { AMBIENTE_OUTRO, MAX_AMBIENTES, MAX_DETALHE, lerDetalhe, palpiteDoLocal } from '../../../api/_lib/localDaOs.js';
 import {
   AlertaCirculoIcon,
   CarregandoIcon,
@@ -35,6 +36,7 @@ import { MAX_DESTINATARIOS } from '../../../api/_lib/avisoAoSolicitante.js';
 import type { Ticket } from '../../types';
 import { bloqueioParaAvancar } from '../../utils/statusChangeGuard';
 import { repairMojibake } from '../../utils/text';
+import { CamposDoLocal } from './CamposDoLocal';
 import {
   atalhoDaEtapa,
   destinosDaEtapa,
@@ -44,6 +46,7 @@ import {
   tipoDaMudanca,
   type TipoDaMudanca,
 } from './destinosDaEtapa';
+import { andarEfetivo, faltaNoLocal, fraseDoQueFalta, type CampoDoTriar } from './triagem';
 
 /**
  * TROCAR ETAPA NA GESTÃO NOVA (F2.1e, 12/2026). Desenho: a `gavetaEtapa` do protótipo
@@ -52,7 +55,7 @@ import {
  * Os destinos são BOTÕES, não um select: "Avançar" (com o foco) e "Concluir" em
  * destaque, o resto num grupo menor. O destino que não pede nada além do clique GRAVA
  * no clique — "E, Enter" anda uma casa em dois toques (`gravaNoClique`). O que pede
- * motivo, classificação ou a decisão do aviso abre a confirmação logo abaixo, com o
+ * motivo, classificação, local ou a decisão do aviso abre a confirmação logo abaixo, com o
  * foco no campo que falta; o rótulo do botão termina em "…" para avisar isso antes.
  *
  * Nada aqui reimplementa a troca: as etapas, o motivo, a trava e o aviso são as regras
@@ -151,13 +154,28 @@ function TrocaDeEtapa({
   const [catalogo, setCatalogo] = useState<{ macros: CatalogMacroService[]; servicos: CatalogServiceItem[] } | 'carregando' | 'falhou'>(
     'carregando'
   );
+  /*
+   * O LOCAL da OS que saiu de Nova OS antes do Triar (dono, 18/12): nasce do palpite do
+   * assunto, como no Triar (o forte marcado, o fraco só sugerido), e é um só para todos os
+   * destinos — trocar de destino não perde a escolha. O `location` antigo pode ter quebra
+   * de linha, que o campo de uma linha esconderia e o servidor recusaria: vira espaço.
+   */
+  const [palpite] = useState(() => palpiteDoLocal(repairMojibake(ticket.subject || '')));
+  const [local, setLocal] = useState(() => ({
+    ambientes: palpite.ambientes.slice(0, MAX_AMBIENTES),
+    andar: palpite.andar || '',
+    detalhe: (ticket.location || '').replace(/\s+/g, ' ').trim(),
+  }));
+  // Confirmou com algo faltando: daí em diante o aviso é CALCULADO dos campos (`oQueFalta`).
+  // Guardado como texto, ele continuava na tela depois de a pessoa preencher (dono, 18/12).
+  const [cobrando, setCobrando] = useState(false);
+  const idDetalhe = useId();
   const [salvando, setSalvando] = useState(false);
   const [erro, setErro] = useState('');
   // A trava do duplo clique: o estado só muda no próximo render, e dois cliques no mesmo
   // quadro leriam `salvando` falso os dois. A chave da ação seguraria a 2ª gravação no
   // servidor; esta evita o 2º pedido.
   const emCurso = useRef(false);
-  const caixaRef = useRef<HTMLDivElement>(null);
   // Reabrindo, a confirmação já nasce aberta: o foco vai direto ao porquê (o efeito roda
   // depois do da moldura, que é filha deste componente).
   const [pedidoDeFoco, setPedidoDeFoco] = useState(() => (destinos.reabrindo ? 1 : 0));
@@ -209,12 +227,34 @@ function TrocaDeEtapa({
   const mostrarClassificacao = Boolean(destino && pedeClassificacao(destino));
   const encerrando = destino === ETAPA.CONCLUIDA;
   const avisoLigado = Boolean(escolhido?.pede.aviso && avisar);
+  const comOutro = local.ambientes.includes(AMBIENTE_OUTRO);
 
-  // Depois de abrir a confirmação, o foco vai ao primeiro campo que falta (ou ao botão).
+  // Depois de abrir a confirmação, o foco vai ao primeiro campo que falta (ou ao botão). Os
+  // campos do local são do `CamposDoLocal`, e o alvo é o controle dentro do grupo que falta.
   useEffect(() => {
     if (!pedidoDeFoco) return;
-    caixaRef.current?.querySelector<HTMLElement>('[data-foco-da-confirmacao]')?.focus();
+    const alvo = document.querySelector<HTMLElement>('dialog[open] [data-foco-da-confirmacao]');
+    const campoDoLocal = alvo?.dataset.focoDaConfirmacao;
+    (campoDoLocal && campoDoLocal !== 'true'
+      ? alvo?.querySelector<HTMLElement>(`[data-campo-do-triar="${campoDoLocal}"] :is(button, input)`)
+      : alvo
+    )?.focus();
   }, [pedidoDeFoco]);
+
+  const faltaLocal = faltaNoLocal(local);
+  const detalheLido = comOutro ? lerDetalhe(local.detalhe) : { detalhe: null };
+  const erroDoDetalhe = 'erro' in detalheLido ? detalheLido.erro : '';
+  const campoDoLocalQueFalta: CampoDoTriar | undefined = faltaLocal[0]?.campo ?? (erroDoDetalhe ? 'detalhe' : undefined);
+  /** A frase do que o destino ainda pede ('' = pode gravar). Classificação e local saem juntos. */
+  const oQueFalta = (d: string) => {
+    const p = pede(d);
+    if (p.motivo && !motivo.trim()) return 'Diga o porquê: voltar, cancelar ou reabrir fica explicado no histórico da OS.';
+    const frases = [p.classificacao ? 'Classifique o serviço para avançar.' : '', p.local ? fraseDoQueFalta(faltaLocal) : ''].filter(Boolean);
+    return frases.join(' ') || (p.local ? erroDoDetalhe : '');
+  };
+  const aviso = erro || (cobrando && destino ? oQueFalta(destino) : '');
+  const invalido = (c: CampoDoTriar) =>
+    (cobrando && (faltaLocal.some(f => f.campo === c) || (c === 'detalhe' && Boolean(erroDoDetalhe)))) || undefined;
 
   const gravar = async (d: string) => {
     if (emCurso.current) return;
@@ -224,12 +264,9 @@ function TrocaDeEtapa({
       setMudandoData(true);
       return setErro(problemaNaData);
     }
-    if (p.motivo && !motivo.trim()) {
-      setErro('Diga o porquê: voltar, cancelar ou reabrir fica explicado no histórico da OS.');
-      return setPedidoDeFoco(n => n + 1);
-    }
-    if (p.classificacao) {
-      setErro('Classifique o serviço para avançar.');
+    if (oQueFalta(d)) {
+      setErro('');
+      setCobrando(true);
       return setPedidoDeFoco(n => n + 1);
     }
     // O aviso só vale onde ele chega ao solicitante; no clique direto ele nem foi oferecido.
@@ -251,6 +288,16 @@ function TrocaDeEtapa({
         data,
         // Classificar e trocar numa escrita só, e só com os dois escolhidos (vazio o servidor recusa).
         ...(pedeClassificacao(d) && classificouAqui ? { classificacao: { macroServiceId: macro, serviceCatalogId: servico } } : {}),
+        // Só quando o destino pede: escolhido para avançar e escondido ao cancelar, não vai.
+        ...(p.local
+          ? {
+              local: {
+                ambientes: local.ambientes,
+                andar: andarEfetivo(local.ambientes, local.andar),
+                ...('detalhe' in detalheLido && detalheLido.detalhe ? { detalhe: detalheLido.detalhe } : {}),
+              },
+            }
+          : {}),
         // Só `false` cala (o servidor avisa por padrão); a lista só vai ao encerrar avisando.
         ...(comAviso ? (fecha ? { destinatarios } : {}) : { avisar: false }),
       });
@@ -278,6 +325,7 @@ function TrocaDeEtapa({
       // destinos o aviso começa desligado — avisar é decisão, não rotina.
       setAvisar(statusCanonicoDaEtapa(d) === TICKET_STATUS.CLOSED);
       setErro('');
+      setCobrando(false);
     }
     setPedidoDeFoco(n => n + 1);
   };
@@ -319,13 +367,17 @@ function TrocaDeEtapa({
   const ocupado = salvando ? true : undefined;
 
   /** O primeiro campo que falta recebe o foco quando a confirmação abre. */
-  const focoEm: 'classificacao' | 'motivo' | 'confirmar' = !escolhido
+  const campoQueFaltaNoLocal = escolhido?.pede.local ? campoDoLocalQueFalta : undefined;
+  const focoEm: 'classificacao' | 'local' | 'motivo' | 'confirmar' = !escolhido
     ? 'confirmar'
     : mostrarClassificacao && !classificouAqui
       ? 'classificacao'
-      : escolhido.pede.motivo
-        ? 'motivo'
-        : 'confirmar';
+      : campoQueFaltaNoLocal
+        ? 'local'
+        : escolhido.pede.motivo
+          ? 'motivo'
+          : 'confirmar';
+  const mudarLocal = (parcial: Partial<typeof local>) => setLocal(l => ({ ...l, ...parcial }));
 
   const macrosDisponiveis = catalogoPronto?.macros || [];
   const servicosDoMacro = (catalogoPronto?.servicos || []).filter(s => s.macroServiceId === macro);
@@ -476,7 +528,7 @@ function TrocaDeEtapa({
         </div>
 
         {destino && escolhido && (
-          <div ref={caixaRef} className="grid gap-2.5 rounded-[3px] border-2 border-sv-regua-forte bg-sv-chao p-3">
+          <div className="grid gap-2.5 rounded-[3px] border-2 border-sv-regua-forte bg-sv-chao p-3">
             <p className="text-[14px]">
               {escolhido.tipo === 'reabre' ? 'Reabrir em ' : 'Para '}
               <b className="font-semibold">{destino}</b>
@@ -526,6 +578,41 @@ function TrocaDeEtapa({
                         ))}
                       </select>
                     </label>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {escolhido.pede.local && (
+              <div className="grid gap-2" data-foco-da-confirmacao={focoEm === 'local' ? campoQueFaltaNoLocal : undefined}>
+                <p className="text-[13px] text-sv-tinta-2">
+                  <b className="font-semibold text-sv-tinta">Esta OS ainda não tem local.</b> Escolha aqui e ele vai junto com a troca.
+                </p>
+                <CamposDoLocal
+                  ambientes={local.ambientes}
+                  onAmbientes={ambientes => mudarLocal({ ambientes })}
+                  andar={local.andar}
+                  onAndar={andar => mudarLocal({ andar })}
+                  palpite={palpite}
+                  invalido={{ ambiente: invalido('ambiente'), andar: invalido('andar') }}
+                />
+                {comOutro && (
+                  <div className="grid gap-1" data-campo-do-triar="detalhe">
+                    <label htmlFor={idDetalhe} className={rotuloDoCampo}>
+                      Detalhe do local{' '}
+                      <span className="font-normal">· obrigatório com “Outro” · público: o solicitante e quem acompanha a sede veem</span>
+                    </label>
+                    <input
+                      id={idDetalhe}
+                      value={local.detalhe}
+                      onChange={event => mudarLocal({ detalhe: event.target.value })}
+                      maxLength={MAX_DETALHE}
+                      autoComplete="off"
+                      aria-required="true"
+                      aria-invalid={invalido('detalhe')}
+                      placeholder="Ex.: sala 12, bloco B, perto da cantina"
+                      className={campo}
+                    />
                   </div>
                 )}
               </div>
@@ -633,34 +720,39 @@ function TrocaDeEtapa({
                 Concluir: o relatório separa os dois.
               </p>
             )}
-
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                data-foco-da-confirmacao={focoEm === 'confirmar' || undefined}
-                className={destino === ETAPA.CANCELADA ? acaoPerigoCheia : acaoPrincipal}
-                aria-disabled={ocupado}
-                onClick={() => void gravar(destino)}
-              >
-                {salvando && <CarregandoIcon size={16} className="animate-spin motion-reduce:animate-none" />}
-                {rotuloDaConfirmacao(escolhido.tipo, destino)}
-              </button>
-              <span className="text-[13px] text-sv-tinta-2">Enter confirma</span>
-            </div>
           </div>
         )}
 
       </div>
 
-      {/* Fora da grade (o vão dela contaria a região vazia) e sempre montadas: região viva
-          que nasce junto com o texto não é lida. */}
-      <div role="alert">
-        {erro ? (
-          <p className="mt-3 flex items-start gap-1.5 text-[14px] text-sv-tinta [overflow-wrap:anywhere]">
-            <AlertaCirculoIcon size={16} className="mt-0.5 shrink-0 text-sv-vermelho" />
-            {erro}
-          </p>
-        ) : null}
+      {/* O pé gruda no fim do corpo, como no Triar: com classificação e local abertos o corpo
+          rola em tela baixa, e o Confirmar e a recusa ficam à vista. Fora da grade (o vão dela
+          contaria a região vazia) e sempre montado: região viva que nasce junto com o texto
+          não é lida. */}
+      <div className={destino ? 'sticky -bottom-4 z-10 -mx-[18px] -mb-4 mt-3 border-t border-sv-regua bg-sv-placa px-[18px] pb-4 pt-3' : undefined}>
+        <div role="alert">
+          {aviso ? (
+            <p className={`${destino ? 'mb-2' : 'mt-3'} flex items-start gap-1.5 text-[14px] text-sv-tinta [overflow-wrap:anywhere]`}>
+              <AlertaCirculoIcon size={16} className="mt-0.5 shrink-0 text-sv-vermelho" />
+              {aviso}
+            </p>
+          ) : null}
+        </div>
+        {destino && escolhido && (
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              data-foco-da-confirmacao={focoEm === 'confirmar' || undefined}
+              className={destino === ETAPA.CANCELADA ? acaoPerigoCheia : acaoPrincipal}
+              aria-disabled={ocupado}
+              onClick={() => void gravar(destino)}
+            >
+              {salvando && <CarregandoIcon size={16} className="animate-spin motion-reduce:animate-none" />}
+              {rotuloDaConfirmacao(escolhido.tipo, destino)}
+            </button>
+            <span className="text-[13px] text-sv-tinta-2">Enter confirma</span>
+          </div>
+        )}
       </div>
       {/* O clique direto não tem botão de confirmar: a espera aparece aqui. */}
       <div aria-live="polite">

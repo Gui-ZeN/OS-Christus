@@ -19,6 +19,9 @@ const base = 'active:translate-y-px disabled:cursor-not-allowed disabled:opacity
 /** Ação de apoio: placa branca de borda preta. `aria-pressed` vira placa preta. */
 export const acao = `inline-flex h-[34px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-[3px] border-2 border-sv-regua-forte bg-sv-placa px-3 font-placa text-[13px] font-bold uppercase tracking-[0.05em] text-sv-tinta hover:bg-sv-chao aria-pressed:bg-sv-tinta aria-pressed:text-sv-chao ${base}`;
 
+/** Ação de apoio em contorno azul (Editar, no painel da OS): chama mais que a preta, menos que a cheia. */
+export const acaoContornoAzul = `inline-flex h-[34px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-[3px] border-2 border-sv-azul bg-sv-placa px-3 font-placa text-[13px] font-bold uppercase tracking-[0.05em] text-sv-azul hover:bg-sv-azul-claro ${base}`;
+
 /** A ação principal do bloco: azul. */
 export const acaoPrincipal = `inline-flex h-[34px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-[3px] border-2 border-sv-azul bg-sv-azul px-3 font-placa text-[13px] font-bold uppercase tracking-[0.05em] text-sv-sobre-azul hover:brightness-110 ${base}`;
 

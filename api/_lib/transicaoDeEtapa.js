@@ -316,6 +316,9 @@ export function impressaoDoPedido(pedido) {
     pedido.de ?? null,
     pedido.avisar !== false,
     pedido.destinatarios ?? null,
+    // Só quando veio: sem local a impressão é a de antes de 18/12/2026, e a repetição de um
+    // pedido gravado antes do deploy continua sendo a mesma.
+    ...(pedido.local ? [[pedido.local.ambientes, pedido.local.andar, pedido.local.detalhe]] : []),
   ]);
   return createHash('sha256').update(canonico).digest('hex').slice(0, 32);
 }

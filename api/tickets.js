@@ -81,6 +81,7 @@ import {
   lerTextoDaNota,
   modoDeEscrita,
   motivoExigido,
+  pedeLocal,
   podeEscreverNoModo,
   podeExecutarAcao,
   urgenciaValida,
@@ -1967,8 +1968,8 @@ const TROCAR_ETAPA = Object.freeze({
   nome: 'trocar-etapa',
   chaveValida: chaveDaAcaoValida,
   mensagemDaChaveInvalida: 'chave inválida: use etapa-<uuid>.',
-  // A linha pública (transição com motivo) tem id derivado da chave.
-  idsDerivados: chave => [`${chave}-publica`],
+  // A linha pública (transição com motivo) e a entrada do local têm id derivado da chave.
+  idsDerivados: chave => [`${chave}-publica`, `${chave}-local`],
   validar: lerPedidoDeTrocaDeEtapa,
   impressao: pedido => impressaoDoPedido({
     etapa: pedido.etapa,
@@ -1978,6 +1979,7 @@ const TROCAR_ETAPA = Object.freeze({
     de: pedido.de ?? null,
     avisar: pedido.avisar,
     destinatarios: pedido.destinatarios,
+    local: pedido.local,
   }),
   aplicar: aplicarTrocaDeEtapa,
   auditoria: (r, { chave, user, pedido }) => ({
@@ -2019,6 +2021,17 @@ function lerPedidoDeTrocaDeEtapa(dados) {
     if (validacao.erro) return { recusa: [400, 'destinatarios-invalidos', validacao.erro] };
     destinatarios = validacao.lista;
   }
+  // O local (18/12/2026): a forma é conferida sempre; se ele é exigido ou ignorado, só a
+  // transação sabe (`pedeLocal`).
+  let local = null;
+  if (dados.local !== undefined && dados.local !== null) {
+    if (typeof dados.local !== 'object' || Array.isArray(dados.local)) {
+      return { recusa: [400, 'local-invalido', 'Local inválido: informe ambientes e andar.'] };
+    }
+    const lidoLocal = lerLocalDaOs(dados.local);
+    if (lidoLocal.codigo) return { recusa: [400, lidoLocal.codigo, lidoLocal.erro] };
+    local = lidoLocal.local;
+  }
   return {
     pedido: {
       etapa: dados.etapa,
@@ -2028,6 +2041,7 @@ function lerPedidoDeTrocaDeEtapa(dados) {
       dataInformada,
       avisar,
       destinatarios,
+      local,
       statusDestino: statusCanonicoDaEtapa(dados.etapa),
     },
   };
@@ -2055,6 +2069,15 @@ async function aplicarTrocaDeEtapa(tx, { db, id, chave, user, actor, rotuloDoAto
   if (!motivo && motivoExigido(data.status, etapa)) {
     return { recusa: [400, 'motivo-ausente', 'Informe o motivo: voltar, cancelar ou reabrir pede explicação.'] };
   }
+  // O LOCAL DE QUEM NÃO TEM (dono, 18/12/2026): a OS que saiu de Nova OS antes do Triar ganha
+  // Ambiente e Andar ao avançar. Vem ANTES da classificação: faltando os dois, `sem-local` sai
+  // primeiro, e nada é gravado pela metade. Quem já tem NÃO é sobrescrito (outra pessoa pode
+  // ter preenchido no meio; corrigir é `corrigir-local`), e voltar/cancelar/reabrir ignora.
+  const faltaLocal = pedeLocal(data, etapa);
+  if (faltaLocal && !pedido.local) {
+    return { recusa: [409, 'sem-local', 'Informe o ambiente e o andar para avançar.'] };
+  }
+  const local = faltaLocal ? pedido.local : null;
 
   // R6: classificação contra o catálogo — a que veio agora, ou a já gravada. Exigida
   // pelo DESTINO: de Orçamento em diante, venha de onde vier (decisão do dono).
@@ -2105,7 +2128,13 @@ async function aplicarTrocaDeEtapa(tx, { db, id, chave, user, actor, rotuloDoAto
   const agora = new Date();
   // O status vai aqui: o módulo devolve só o que a transição MUDA além dele (no PATCH
   // o status já vinha em `updates`).
-  const payload = { status: statusDestino, ...transicao.mudancas, ...(classificacaoGravada || {}), updatedAt: agora };
+  const payload = {
+    status: statusDestino,
+    ...transicao.mudancas,
+    ...(classificacaoGravada || {}),
+    ...(local ? camposDoLocal(data, local) : {}),
+    updatedAt: agora,
+  };
 
   // R10: reabrir descarta a avaliação do encerramento que deixou de existir — mas a
   // nota não some: vai para `avaliacoesAnteriores`, campo só do servidor (fora da
@@ -2155,7 +2184,17 @@ async function aplicarTrocaDeEtapa(tx, { db, id, chave, user, actor, rotuloDoAto
         ...(statusDestino === TICKET_STATUS.CANCELED ? { sender: 'Sistema' } : {}),
       }
     : null;
-  const novas = linhaPublica ? [linhaPublica, entrada] : [entrada];
+  // O local em entrada INTERNA própria: na linha da etapa, que pode ser pública, o que a
+  // pessoa digitou no detalhe iria para o solicitante.
+  const entradaDoLocal = local && {
+    id: `${chave}-local`,
+    type: 'system',
+    sender,
+    time: agora,
+    visibility: 'internal',
+    text: `Local informado na troca de etapa: ${descreverLocal(local.ambientes, local.andar, local.detalhe)}.`,
+  };
+  const novas = [linhaPublica, entradaDoLocal, entrada].filter(Boolean);
   const freshHistory = Array.isArray(data.history) ? data.history : [];
   payload.history = boundEmbeddedHistory([...freshHistory, ...novas], data.historySubcollectionReady === true);
 
@@ -2715,16 +2754,27 @@ const CORRIGIR_LOCAL = Object.freeze({
   }),
 });
 
+/** O que um local escolhido grava na OS (`corrigir-local` e `trocar-etapa`). `location` só com detalhe. */
+function camposDoLocal(data, { ambientes, andar, detalhe }) {
+  return {
+    ambientes,
+    andar,
+    ambienteDoPalpite: escolhaEhOPalpite(data.subject, ambientes),
+    ...(detalhe ? { location: detalhe } : {}),
+  };
+}
+
+function descreverLocal(ambientes, andar, detalhe) {
+  const local = localPorExtenso(ambientes, andar) || 'sem local';
+  return detalhe ? `${local} (detalhe: ${detalhe})` : local;
+}
+
 const ETAPAS_SEM_CORRECAO_DE_LOCAL = new Set([ETAPA.NOVA, ETAPA.CONCLUIDA, ETAPA.CANCELADA]);
 
 async function aplicarCorrecaoDoLocal(tx, { chave, user, actor, pedido, impressao, data, docRef }) {
   if (!etapaConhecida(data.status) || ETAPAS_SEM_CORRECAO_DE_LOCAL.has(etapaDe(data.status))) {
     return { recusa: [409, 'etapa-mudou', 'O local só se corrige com a OS aceita e aberta. Recarregue antes de decidir.'] };
   }
-  const descrever = (ambientes, andar, location) => {
-    const local = localPorExtenso(ambientes, andar) || 'sem local';
-    return location ? `${local} (detalhe: ${location})` : local;
-  };
   const agora = new Date();
   const location = pedido.detalhe || data.location || '';
   const antes = {
@@ -2732,19 +2782,14 @@ async function aplicarCorrecaoDoLocal(tx, { chave, user, actor, pedido, impressa
     andar: data.andar ?? null,
     location: data.location ?? null,
   };
-  const depois = {
-    ambientes: pedido.ambientes,
-    andar: pedido.andar,
-    ambienteDoPalpite: escolhaEhOPalpite(data.subject, pedido.ambientes),
-    ...(pedido.detalhe ? { location: pedido.detalhe } : {}),
-  };
+  const depois = camposDoLocal(data, pedido);
   const entrada = {
     id: chave,
     type: 'system',
     sender: actorHistoryLabel(user, actor),
     time: agora,
     visibility: 'internal',
-    text: `Local corrigido: ${descrever(antes.ambientes, antes.andar, antes.location)} → ${descrever(pedido.ambientes, pedido.andar, location)}.`,
+    text: `Local corrigido: ${descreverLocal(antes.ambientes, antes.andar, antes.location)} → ${descreverLocal(pedido.ambientes, pedido.andar, location)}.`,
     acao: { tipo: 'corrigir-local', chave, impressao },
   };
   const freshHistory = Array.isArray(data.history) ? data.history : [];

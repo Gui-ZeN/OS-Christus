@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { getApps, initializeApp } from 'firebase-admin/app';
-import { getFirestore } from 'firebase-admin/firestore';
+import { FieldValue, getFirestore } from 'firebase-admin/firestore';
 import { abrirNaGestao } from './e2e/gestaoNova';
 import { loginWithPassword } from './e2e/login';
 
@@ -28,6 +28,16 @@ const MACRO = { id: 'macro-gestao-e2e', name: 'Macro Gestão E2E' };
 const SERVICO = { id: 'serv-gestao-e2e', name: 'Serviço Gestão E2E', macroServiceId: MACRO.id };
 const SEM_CLASSIFICACAO = { id: 'OS-99511', subject: 'E2E Gestão: Nova OS sem classificação' };
 const CHAVE_USADA = { id: 'OS-99512', subject: 'E2E Gestão: resposta perdida na troca' };
+// Os assuntos decidem o palpite: "corredor" é forte (vem marcado); o outro não diz lugar nenhum.
+const SEM_LOCAL = { id: 'OS-99513', subject: 'E2E Gestão: goteira no corredor' };
+const SEM_NADA = { id: 'OS-99514', subject: 'E2E Gestão: sem classificação e sem lugar' };
+const CLASSIFICADA = {
+  macroServiceId: MACRO.id,
+  macroServiceName: MACRO.name,
+  serviceCatalogId: SERVICO.id,
+  serviceCatalogName: SERVICO.name,
+};
+const COM_LOCAL = { ambientes: ['recepcao'], andar: 'terreo' };
 
 function db() {
   if (!process.env.FIRESTORE_EMULATOR_HOST) {
@@ -75,6 +85,16 @@ async function semearOs(os: { id: string; subject: string }, extra: Record<strin
   });
 }
 
+/** As ações que a tela mandou. */
+function acoesPedidas(page: Page) {
+  const acoes: Array<{ acao: string; dados: Record<string, unknown> }> = [];
+  page.on('request', r => {
+    const url = new URL(r.url());
+    if (url.pathname === '/api/tickets' && url.searchParams.get('route') === 'acao' && r.method() === 'POST') acoes.push(JSON.parse(r.postData() || '{}'));
+  });
+  return acoes;
+}
+
 /**
  * Abre a OS na Gestão e o modal "Trocar etapa" do painel. Os campos de classificação são
  * <label> que envolvem o controle: o nome acessível inclui a opção escolhida, por isso são
@@ -103,7 +123,7 @@ test.describe('Trocar etapa na Gestão', () => {
   });
 
   test.afterAll(async () => {
-    for (const os of [SEM_CLASSIFICACAO, CHAVE_USADA]) await db().recursiveDelete(db().collection('tickets').doc(os.id));
+    for (const os of [SEM_CLASSIFICACAO, CHAVE_USADA, SEM_LOCAL, SEM_NADA]) await db().recursiveDelete(db().collection('tickets').doc(os.id));
     await db().collection('macroServices').doc(MACRO.id).delete();
     await db().collection('serviceCatalog').doc(SERVICO.id).delete();
   });
@@ -112,7 +132,7 @@ test.describe('Trocar etapa na Gestão', () => {
   // `aceitar`) ou cancelando, e a `trocar-etapa` recusa com `use-aceitar`. O que o teste guarda
   // (classificar e trocar numa ação só) vale igual saindo de Em análise.
   test('Em análise sem classificação → Em orçamento: classifica no modal e grava as duas numa ação só', async ({ page }) => {
-    await semearOs(SEM_CLASSIFICACAO, { status: 'Aguardando Parecer Técnico' });
+    await semearOs(SEM_CLASSIFICACAO, { status: 'Aguardando Parecer Técnico', ...COM_LOCAL });
     const patches: unknown[] = [];
     const acoes: Array<Record<string, unknown>> = [];
     page.on('request', r => {
@@ -207,4 +227,232 @@ test.describe('Trocar etapa na Gestão', () => {
     expect(historico).toContain(primeiroMotivo);
     expect(historico).not.toContain(segundoMotivo);
   });
+
+  /*
+   * O LOCAL NA TROCA (dono, 18/12): a OS que saiu de Nova OS antes do Triar (F3.5) não tem
+   * Ambiente e Andar, e ganha ao avançar ou concluir. Os testes leem o documento.
+   */
+  test('sem local: avançar pede Ambiente e Andar, e grava a etapa e o local numa ação só', async ({ page }) => {
+    await semearOs(SEM_LOCAL, { status: 'Aguardando Orçamento', ...CLASSIFICADA });
+    const acoes = acoesPedidas(page);
+    const dialogo = await abrirTrocaDeEtapa(page, SEM_LOCAL.id);
+    const linha = page.locator(`tr[data-os="${SEM_LOCAL.id}"]`);
+    // Sem local não é trava: nem na linha, nem no modal.
+    await expect(linha).not.toContainText(/travada/i);
+    await expect(dialogo.getByText(/Travada/)).toHaveCount(0);
+
+    await dialogo.getByRole('button', { name: 'Avançar · Contratação…' }).click();
+    await expect(dialogo.getByText('Esta OS ainda não tem local.')).toBeVisible();
+    await expect(dialogo.getByLabel(/^Macroserviço/)).toHaveCount(0);
+    // O palpite forte do assunto vem marcado; o que falta é o andar, e o foco está nele.
+    const corredor = dialogo.getByRole('button', { name: /^Corredor\/hall/ });
+    await expect(corredor).toHaveAttribute('aria-pressed', 'true');
+    await expect(dialogo.getByRole('radio', { name: 'Térreo' })).toBeFocused();
+    const mover = dialogo.getByRole('button', { name: 'Mover para Contratação', exact: true });
+    await mover.click();
+    await expect(dialogo.getByRole('alert')).toHaveText('Falta escolher o andar (ou “Não informado”).');
+    await expect(dialogo.getByRole('radio', { name: 'Térreo' })).toBeFocused();
+    await page.waitForTimeout(300);
+    expect(acoes).toEqual([]);
+    expect((await lerOs(SEM_LOCAL.id)).status).toBe('Aguardando Orçamento');
+
+    // Escolhe, passa por um destino que não pede (cancelar) e volta: a escolha continua.
+    await dialogo.getByRole('button', { name: 'Banheiro/vestiário', exact: true }).click();
+    await dialogo.getByText('2º', { exact: true }).click();
+    await dialogo.getByRole('button', { name: 'Cancelar OS…' }).click();
+    await expect(dialogo.getByText('Esta OS ainda não tem local.')).toHaveCount(0);
+    await dialogo.getByRole('button', { name: 'Avançar · Contratação…' }).click();
+    await expect(corredor).toHaveAttribute('aria-pressed', 'true');
+    await expect(dialogo.getByRole('radio', { name: '2º' })).toBeChecked();
+    // Nada falta: o foco já está no Confirmar, e o Enter grava.
+    await expect(mover).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(dialogo).toHaveCount(0);
+
+    await expect.poll(async () => (await lerOs(SEM_LOCAL.id)).status, { timeout: 15000 }).toBe('Aguardando Anexo de Contrato');
+    expect(await lerOs(SEM_LOCAL.id)).toMatchObject({ ambientes: ['banheiro', 'corredor'], andar: '2' });
+    expect(acoes).toHaveLength(1);
+    expect([...(acoes[0].dados.local as { ambientes: string[] }).ambientes].sort()).toEqual(['banheiro', 'corredor']);
+    expect(acoes[0].dados).toMatchObject({ etapa: 'Contratação', de: 'Em orçamento', local: { andar: '2' } });
+    // O nome na lista já traz o lugar, sem recarregar.
+    await expect(linha).toContainText('Banheiro/Corredor - 2º andar - E2E Gestão: goteira no corredor');
+  });
+
+  test('com local: avançar grava no clique, sem pedir nem mandar o local', async ({ page }) => {
+    await semearOs(SEM_LOCAL, { status: 'Aguardando Orçamento', ...CLASSIFICADA, ...COM_LOCAL });
+    const acoes = acoesPedidas(page);
+    const dialogo = await abrirTrocaDeEtapa(page, SEM_LOCAL.id);
+    await dialogo.getByRole('button', { name: 'Avançar · Contratação', exact: true }).click();
+    await expect(dialogo).toHaveCount(0);
+    await expect.poll(async () => (await lerOs(SEM_LOCAL.id)).status, { timeout: 15000 }).toBe('Aguardando Anexo de Contrato');
+    expect(acoes).toHaveLength(1);
+    expect(acoes[0].dados).not.toHaveProperty('local');
+    expect(await lerOs(SEM_LOCAL.id)).toMatchObject(COM_LOCAL);
+  });
+
+  test('sem local: voltar e cancelar não pedem o local, só o motivo', async ({ page }) => {
+    await semearOs(SEM_LOCAL, { status: 'Aguardando Orçamento', ...CLASSIFICADA });
+    const acoes = acoesPedidas(page);
+    const dialogo = await abrirTrocaDeEtapa(page, SEM_LOCAL.id);
+    // Passa antes pelo avançar: o palpite marcado ali não pode ir escondido no "voltar".
+    await dialogo.getByRole('button', { name: 'Avançar · Contratação…' }).click();
+    await dialogo.getByRole('button', { name: 'Em análise…' }).click();
+    await expect(dialogo.getByText('Esta OS ainda não tem local.')).toHaveCount(0);
+    const motivo = dialogo.getByPlaceholder('Uma linha basta');
+    await expect(motivo).toBeFocused();
+    await motivo.fill('orçamento refeito');
+    await page.keyboard.press('Enter');
+    await expect(dialogo).toHaveCount(0);
+    await expect.poll(async () => (await lerOs(SEM_LOCAL.id)).status, { timeout: 15000 }).toBe('Aguardando Parecer Técnico');
+
+    await page.getByRole('region', { name: `OS ${SEM_LOCAL.id}` }).getByRole('button', { name: 'Trocar etapa', exact: true }).click();
+    await dialogo.getByRole('button', { name: 'Cancelar OS…' }).click();
+    await expect(dialogo.getByText('Esta OS ainda não tem local.')).toHaveCount(0);
+    await motivo.fill('duplicada');
+    await dialogo.getByRole('button', { name: 'Cancelar a OS', exact: true }).click();
+    await expect(dialogo).toHaveCount(0);
+    await expect.poll(async () => (await lerOs(SEM_LOCAL.id)).status, { timeout: 15000 }).toBe('Cancelada');
+
+    expect(acoes).toHaveLength(2);
+    for (const { dados } of acoes) expect(dados).not.toHaveProperty('local');
+    expect((await lerOs(SEM_LOCAL.id)).ambientes ?? null).toBeNull();
+  });
+
+  test('sem classificação e sem local: os dois no mesmo modal, e a recusa do servidor não perde nada', async ({ page }) => {
+    await semearOs(SEM_NADA, { status: 'Aguardando Parecer Técnico', location: '' });
+    const acoes = acoesPedidas(page);
+    // A 1ª tentativa é recusada com um 400 do validador do local.
+    let recusas = 1;
+    await page.route(
+      url => url.pathname === '/api/tickets' && url.searchParams.get('route') === 'acao',
+      route =>
+        recusas-- > 0
+          ? route.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ ok: false, codigo: 'detalhe-invalido', error: 'O detalhe do local precisa ser texto.' }) })
+          : route.fallback()
+    );
+    const dialogo = await abrirTrocaDeEtapa(page, SEM_NADA.id);
+    await dialogo.getByRole('button', { name: 'Avançar · Em orçamento…' }).click();
+    await expect(dialogo.getByText('Falta classificar o serviço.', { exact: true })).toBeVisible();
+    await expect(dialogo.getByText('Esta OS ainda não tem local.')).toBeVisible();
+    await expect(dialogo.getByLabel(/^Macroserviço/)).toBeFocused();
+
+    const alerta = dialogo.getByRole('alert');
+    const mover = dialogo.getByRole('button', { name: 'Mover para Em orçamento', exact: true });
+    await mover.click();
+    await expect(alerta).toHaveText('Classifique o serviço para avançar. Falta escolher o ambiente.');
+
+    await dialogo.getByLabel(/^Macroserviço/).selectOption(MACRO.id);
+    await dialogo.getByLabel(/^Serviço/).selectOption(SERVICO.id);
+    // Classificado, falta só o local, e o foco vai para ele.
+    await mover.click();
+    await expect(alerta).toHaveText('Falta escolher o ambiente.');
+    await expect(dialogo.getByRole('button', { name: 'Sala', exact: true })).toBeFocused();
+
+    // "Outro" exige o detalhe.
+    await dialogo.getByRole('button', { name: 'mais…' }).click();
+    await dialogo.getByRole('button', { name: 'Outro', exact: true }).click();
+    await dialogo.getByText('Não informado', { exact: true }).click();
+    await mover.click();
+    const detalhe = dialogo.getByLabel(/^Detalhe do local/);
+    await expect(alerta).toContainText('o detalhe do local');
+    await expect(detalhe).toBeFocused();
+    expect(acoes).toEqual([]);
+    await detalhe.fill('casinha do gerador');
+
+    await page.keyboard.press('Enter');
+    await expect(alerta).toContainText('A etapa não mudou: O detalhe do local precisa ser texto.');
+    await expect(detalhe).toHaveValue('casinha do gerador');
+    await expect(dialogo.getByRole('button', { name: 'Outro', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await expect(dialogo.getByLabel(/^Serviço/)).toHaveValue(SERVICO.id);
+
+    await mover.click();
+    await expect(dialogo).toHaveCount(0);
+    await expect.poll(async () => (await lerOs(SEM_NADA.id)).status, { timeout: 15000 }).toBe('Aguardando Orçamento');
+    expect(await lerOs(SEM_NADA.id)).toMatchObject({
+      ambientes: ['outro'],
+      andar: 'nao-informado',
+      location: 'casinha do gerador',
+      macroServiceId: MACRO.id,
+      serviceCatalogId: SERVICO.id,
+    });
+    expect(acoes).toHaveLength(2);
+  });
+
+  // O aviso ficava na tela depois de preenchido o campo, e só saía no Confirmar seguinte.
+  test('o aviso do que falta acompanha os campos: passa ao próximo e some quando nada falta', async ({ page }) => {
+    await semearOs(SEM_NADA, { status: 'Aguardando Parecer Técnico', location: '' });
+    const acoes = acoesPedidas(page);
+    const dialogo = await abrirTrocaDeEtapa(page, SEM_NADA.id);
+    await dialogo.getByRole('button', { name: 'Avançar · Em orçamento…' }).click();
+    const alerta = dialogo.getByRole('alert');
+    // Antes de confirmar, nada é cobrado.
+    await expect(alerta).toHaveText('');
+    await dialogo.getByRole('button', { name: 'Mover para Em orçamento', exact: true }).click();
+    await expect(alerta).toHaveText('Classifique o serviço para avançar. Falta escolher o ambiente.');
+
+    await dialogo.getByRole('button', { name: 'Sala', exact: true }).click();
+    await expect(alerta).toHaveText('Classifique o serviço para avançar. Falta escolher o andar (ou “Não informado”).');
+    await dialogo.getByText('2º', { exact: true }).click();
+    await expect(alerta).toHaveText('Classifique o serviço para avançar.');
+    await dialogo.getByLabel(/^Macroserviço/).selectOption(MACRO.id);
+    await expect(alerta).toHaveText('Classifique o serviço para avançar.');
+    await dialogo.getByLabel(/^Serviço/).selectOption(SERVICO.id);
+    await expect(alerta).toHaveText('');
+
+    // O mesmo com o motivo; e trocar de destino não leva a cobrança do anterior.
+    await dialogo.getByRole('button', { name: 'Cancelar OS…' }).click();
+    await expect(alerta).toHaveText('');
+    await dialogo.getByRole('button', { name: 'Cancelar a OS', exact: true }).click();
+    await expect(alerta).toContainText('Diga o porquê');
+    await dialogo.getByPlaceholder('Uma linha basta').fill('duplicada');
+    await expect(alerta).toHaveText('');
+    expect(acoes).toEqual([]);
+  });
+
+  test('tela velha: o servidor recusa com sem-local, o modal diz, e o próximo clique pede o local', async ({ page }) => {
+    await semearOs(SEM_LOCAL, { status: 'Aguardando Orçamento', ...CLASSIFICADA, ...COM_LOCAL });
+    const dialogo = await abrirTrocaDeEtapa(page, SEM_LOCAL.id);
+    // A OS perde o local depois que a tela a leu: quem nega é o servidor. O `updatedAt` anda
+    // como em toda gravação: a recarga silenciosa da recusa só traz o que mudou.
+    await db().collection('tickets').doc(SEM_LOCAL.id).update({ ambientes: FieldValue.delete(), andar: FieldValue.delete(), updatedAt: new Date() });
+    await dialogo.getByRole('button', { name: 'Avançar · Contratação', exact: true }).click();
+    await expect(dialogo.getByRole('alert')).toContainText('A etapa não mudou: Informe o ambiente e o andar para avançar.');
+    expect((await lerOs(SEM_LOCAL.id)).status).toBe('Aguardando Orçamento');
+    await dialogo.getByRole('button', { name: 'Avançar · Contratação…' }).click({ timeout: 15000 });
+    await expect(dialogo.getByText('Esta OS ainda não tem local.')).toBeVisible();
+  });
+
+  for (const [largura, altura] of [[390, 768], [1366, 768]]) {
+    test(`${largura}×${altura}: com classificação, local e aviso abertos, nada rola de lado e o Confirmar fica à vista`, async ({ page }) => {
+      await semearOs(SEM_NADA, { status: 'Aguardando Parecer Técnico', location: '' });
+      const dialogo = await abrirTrocaDeEtapa(page, SEM_NADA.id);
+      await page.setViewportSize({ width: largura, height: altura });
+      await dialogo.getByRole('button', { name: 'Concluir…' }).click();
+      await dialogo.getByRole('button', { name: 'mais…' }).click();
+      await dialogo.getByRole('button', { name: 'Outro', exact: true }).click();
+      const concluir = dialogo.getByRole('button', { name: 'Concluir a OS', exact: true });
+      await concluir.click();
+      await expect(dialogo.getByRole('alert')).toContainText('Classifique o serviço');
+      await expect(dialogo.getByRole('alert')).toBeInViewport({ ratio: 1 });
+      await expect(concluir).toBeInViewport({ ratio: 1 });
+      const rolaDeLado = await dialogo.evaluate(d =>
+        [d, ...d.querySelectorAll('*')].filter(el => el.clientWidth > 0 && getComputedStyle(el).overflowX !== 'visible' && el.scrollWidth > el.clientWidth + 1 && el.tagName !== 'INPUT' && el.tagName !== 'SELECT' && !el.classList.contains('sr-only')).map(el => el.className)
+      );
+      expect(rolaDeLado).toEqual([]);
+      // Andando com Tab, nenhum campo focado para atrás do pé que gruda.
+      await dialogo.getByLabel(/^Macroserviço/).focus();
+      for (let i = 0; i < 60; i++) {
+        const atras = await page.evaluate(() => {
+          const el = document.activeElement as HTMLElement;
+          const pe = document.querySelector('dialog[open] .sticky')!;
+          if (pe.contains(el) || el.classList.contains('sr-only')) return null;
+          return el.getBoundingClientRect().bottom > pe.getBoundingClientRect().top + 1 ? el.outerHTML.slice(0, 120) : null;
+        });
+        expect(atras).toBeNull();
+        if (await concluir.evaluate(b => b === document.activeElement)) break;
+        await page.keyboard.press('Tab');
+      }
+      await expect(concluir).toBeFocused();
+    });
+  }
 });

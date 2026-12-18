@@ -3,6 +3,22 @@
 Registro consolidado das mudanças. O histórico granular (com o "porquê") está
 nas mensagens de commit; este arquivo agrupa por tema para leitura rápida.
 
+## 2026-12-18 (Gestão: "Trocar etapa" pede o local e botão Terceiro)
+
+- A OS que saiu de Nova OS antes do Triar não tem Ambiente e Andar. Ao avançar ou concluir, o
+  "Trocar etapa" pede os dois, com o palpite do assunto, e grava junto com a troca. O servidor
+  recusa sem eles (409 `sem-local`). Voltar, cancelar e reabrir não pedem, e quem já tem local não
+  é sobrescrito. A regra é uma só para a tela e o servidor (`pedeLocal`). OS sem local não vira
+  "Travada".
+- ⚠️ A revisão semanal ("encerrar" pelo link) ainda conclui sem pedir o local.
+- Painel da OS em duas linhas: Trocar etapa e Escrever; Atribuir, Terceiro e Editar (em azul).
+- Botão **Terceiro**: escolher a empresa sem passar pelo Editar OS. Com equipe interna, avisa que
+  a equipe passa a ser "Terceiro". Com terceiro, o botão mostra o nome. O cadastro é lido uma vez
+  por sessão, não a cada OS aberta.
+- "Falta escolher…" no Trocar etapa e no Triar some quando a pessoa preenche.
+- O pé fixo do Triar e do Editar OS não deixa mais conteúdo aparecer por baixo.
+- Manual passo a passo para Gestor e Admin: `docs/Manual_Serv3.pdf`.
+
 ## 2026-12-18 (revisão semanal: a auditoria passa a dizer quem e qual OS)
 
 - Encerrar, "Ainda pendente" e "Ver depois" pelo link da revisão semanal gravavam em `auditLogs` ator "sistema", entidade "unknown"

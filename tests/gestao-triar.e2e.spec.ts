@@ -259,6 +259,46 @@ test.describe('Gestão: Triar (F3.5)', () => {
     expect(os).toMatchObject({ status: 'Aguardando Parecer Técnico', ambientes: ['outro'], andar: 'nao-informado', location: 'Casa do zelador, fundos' });
   });
 
+  // O aviso ficava na tela depois de preenchido o campo, e só saía no Aceitar seguinte.
+  test('o aviso do que falta acompanha os campos, e o pé encosta na borda de baixo', async ({ page }) => {
+    await semearOs(OS.outro, 'Vazamento perto do zelador');
+    const { acoes } = pedidos(page);
+    const dialogo = await abrirTriar(page, OS.outro);
+    const alerta = dialogo.getByRole('alert');
+    await expect(alerta).toHaveText('');
+    const aceitar = dialogo.getByRole('button', { name: 'Aceitar · Em análise' });
+    await aceitar.click();
+    await expect(alerta).toHaveText('Falta escolher o ambiente, a equipe e a urgência.');
+    await chip(dialogo, /^Sala/).click();
+    await expect(alerta).toHaveText('Falta escolher o andar (ou “Não informado”), a equipe e a urgência.');
+    await escolher(dialogo, '2º');
+    await escolher(dialogo, 'Construtora');
+    await expect(alerta).toHaveText('Falta escolher a urgência.');
+    await escolher(dialogo, 'Alta');
+    await expect(alerta).toHaveText('');
+
+    await dialogo.getByRole('button', { name: 'Recusar…' }).click();
+    await expect(alerta).toHaveText('');
+    await dialogo.getByRole('button', { name: 'Recusar a OS' }).click();
+    await expect(alerta).toContainText('Diga o motivo da recusa');
+    await dialogo.getByLabel(/^Motivo da recusa/).fill('duplicada');
+    await expect(alerta).toHaveText('');
+    expect(acoes).toEqual([]);
+
+    // Com todos os ambientes abertos o corpo rola: nada do formulário aparece por baixo do pé.
+    await dialogo.getByRole('button', { name: 'mais…' }).click();
+    await page.setViewportSize({ width: 1024, height: 600 });
+    const medida = await dialogo.evaluate(el => {
+      const corpo = el.firstElementChild!.lastElementChild as HTMLElement;
+      corpo.scrollTop = 0;
+      return {
+        rola: corpo.scrollHeight > corpo.clientHeight,
+        folga: Math.round(corpo.getBoundingClientRect().bottom - corpo.querySelector('.sticky')!.getBoundingClientRect().bottom),
+      };
+    });
+    expect(medida).toEqual({ rola: true, folga: 0 });
+  });
+
   test('Recusar: pede o motivo e cancela pelo caminho que já existe, sem ambiente nem andar', async ({ page }) => {
     await semearOs(OS.recusar, 'Pedido de churrasqueira nova');
     const { acoes } = pedidos(page);

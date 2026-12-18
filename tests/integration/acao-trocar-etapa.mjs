@@ -110,6 +110,8 @@ async function semear(id, extra = {}) {
     requester: 'Solicitante Teste', requesterEmail: 'sol@cliente.example',
     trackingToken: `trk_acao_${id.slice(-2)}`, time: dias(-20), stageEnteredAt: dias(-2),
     macroServiceId: 'coberta-fachada', serviceCatalogId: 'pintura-fachada',
+    // Com local: sem ele, avançar é `sem-local` (18/12/2026). Os casos sem local: seção 17.
+    ambientes: ['banheiro'], andar: '2',
     history: [], historySubcollectionReady: true,
     ...extra,
   });
@@ -659,6 +661,165 @@ const recusaDoEnorme = (await auditoria(Q)).find(a => a.action === 'tickets.upda
 check('status inválido enorme: resposta e auditoria com teto de 40', r.status === 400 && String(r.json?.error).length < 80
   && recusaDoEnorme?.before?.detalhe?.length === 40, `HTTP ${r.status} erro=${String(r.json?.error).length} detalhe=${recusaDoEnorme?.before?.detalhe?.length}`);
 
+// ── 17. O LOCAL ao avançar (dono, 18/12/2026)
+// A OS que saiu de Nova OS antes do Triar (F3.5) não tem `ambientes` nem `andar` — os
+// campos nem existem no documento. Ela ganha o local quando AVANÇA; a que já tem não muda.
+const { FieldValue } = await import('firebase-admin/firestore');
+async function semearSemLocal(id, extra = {}) {
+  await semear(id, extra);
+  await db.collection('tickets').doc(id).update({ ambientes: extra.ambientes ?? FieldValue.delete(), andar: extra.andar ?? FieldValue.delete() });
+}
+// Uma recusa não pode escrever NADA: o `updateTime` do documento é a prova mais forte.
+async function versao(id) {
+  const s = await db.collection('tickets').doc(id).get();
+  return `${s.updateTime.valueOf()}|${(await historico(id)).length}|${(await outbox(id)).length}`;
+}
+const LOCAL = { ambientes: ['banheiro'], andar: '2' };
+const semCampoDeLocal = d => !('ambientes' in d) && !('andar' in d) && !('ambienteDoPalpite' in d);
+
+// 17a. Sem o local, avançar é recusado e nada é gravado.
+for (const [desc, origem, destino, quem, extra] of [
+  ['avançar uma casa', 'Aguardando Parecer Técnico', 'Em orçamento', gestor, {}],
+  ['pular', 'Aguardando Orçamento', 'Em execução', gestor, {}],
+  ['concluir', 'Em andamento', 'Concluída', gestor, {}],
+  ['concluir (Admin também)', 'Em andamento', 'Concluída', admin, {}],
+  ['só o andar gravado', 'Em andamento', 'Concluída', gestor, { andar: '2' }],
+  ['ambientes vazio', 'Em andamento', 'Concluída', gestor, { ambientes: [], andar: '2' }],
+  ['só os ambientes gravados', 'Em andamento', 'Concluída', gestor, { ambientes: ['banheiro'] }],
+]) {
+  await semearSemLocal(A, { status: origem, ...extra });
+  antes = await versao(A);
+  r = await trocar(quem, A, { etapa: destino });
+  check(`sem local, ${desc} → 409 sem-local e NADA gravado`, r.status === 409 && r.json?.codigo === 'sem-local'
+    && r.json?.error === 'Informe o ambiente e o andar para avançar.' && await versao(A) === antes, `HTTP ${r.status} ${r.json?.codigo}`);
+}
+check('a recusa sem-local fica auditada', (await auditoria(A)).some(a => a.action === 'tickets.acao.rejected' && a.before?.motivo === 'sem-local'));
+
+// 17b. Com o local: troca e local na MESMA escrita; a entrada dele é interna.
+await semearSemLocal(B, { status: 'Em andamento', subject: 'Vazamento no banheiro', location: 'Bloco antigo' });
+const kLocal = chave();
+r = await trocar(gestor, B, { etapa: 'Concluída', local: LOCAL }, kLocal);
+let dLocal = await ler(B), hLocal = await historico(B);
+check('com local → 200: etapa, ambientes, andar e ambienteDoPalpite gravados', r.status === 200 && dLocal.status === 'Encerrada'
+  && JSON.stringify(dLocal.ambientes) === '["banheiro"]' && dLocal.andar === '2' && dLocal.ambienteDoPalpite === true, `HTTP ${r.status} ${JSON.stringify([dLocal.ambientes, dLocal.andar, dLocal.ambienteDoPalpite])}`);
+check('com local: a resposta já traz ambientes e andar', JSON.stringify(r.json?.ticket?.ambientes) === '["banheiro"]' && r.json?.ticket?.andar === '2');
+check('sem detalhe: o `location` antigo fica', dLocal.location === 'Bloco antigo', dLocal.location);
+const entradaDoLocal = hLocal.find(h => h.id === `${kLocal}-local`);
+check('a entrada do local: id da chave, INTERNA, com quem informou, na subcoleção e no embutido',
+  entradaDoLocal?.visibility === 'internal' && entradaDoLocal?.type === 'system' && /\(Gestor\)$/.test(entradaDoLocal?.sender || '')
+  && entradaDoLocal?.text === 'Local informado na troca de etapa: Banheiro/vestiário, 2º andar.' && (dLocal.history || []).some(h => h.id === `${kLocal}-local` && h.visibility === 'internal')
+  && hLocal.length === 2, JSON.stringify(hLocal.map(h => [h.id.slice(-8), h.visibility, h.text])));
+check('a linha pública continua só "OS encerrada."', hLocal.filter(h => h.visibility === 'public').map(h => h.text).join('|') === 'OS encerrada.');
+let paginaDoLocal = await paginaPublica(B);
+const textoDaPagina = JSON.stringify(paginaDoLocal.json).replace('Vazamento no banheiro', '');
+check('o acompanhamento público não mostra o ambiente, o andar nem a entrada', paginaDoLocal.status === 200
+  && (paginaDoLocal.json?.ticket?.history || []).length === 1 && !/banheiro|2º andar|ambientes|"andar"|Local informado|-local"/i.test(textoDaPagina), `HTTP ${paginaDoLocal.status}`);
+const itemDoLocal = (await outbox(B))[0];
+const emailDoLocal = montarAvisoAoSolicitante({ id: B, ...dLocal }, itemDoLocal, { baseUrl: 'https://serv3.teste' });
+check('o e-mail ao solicitante (item da fila e corpo) não leva o local', Boolean(emailDoLocal) && !/2º andar|ambientes|Local informado/i.test(JSON.stringify(itemDoLocal) + JSON.stringify(emailDoLocal)));
+const audLocal = (await auditoria(B)).find(a => a.action === 'tickets.status.change' && a.after?.acao?.chave === kLocal);
+check('auditoria: o local entra no depois, e o antes não tinha', JSON.stringify(audLocal?.after?.ambientes) === '["banheiro"]' && audLocal?.after?.andar === '2'
+  && Boolean(audLocal?.before) && !audLocal.before.ambientes && !audLocal.before.andar, JSON.stringify(audLocal?.after?.ambientes));
+
+await semearSemLocal(C, { status: 'Aguardando Orçamento', location: 'Bloco antigo' });
+const kDetalhe = chave();
+r = await trocar(gestor, C, { etapa: 'Em execução', local: { ambientes: ['telhado', 'outro'], andar: '3', detalhe: ' Bloco D, casa de máquinas ' } }, kDetalhe);
+dLocal = await ler(C);
+check('com detalhe: `location` recebe o detalhe; palpite não bate → ambienteDoPalpite false', r.status === 200 && dLocal.location === 'Bloco D, casa de máquinas' && dLocal.ambienteDoPalpite === false, `HTTP ${r.status} ${r.json?.codigo || ''} ${dLocal.location}`);
+check('com detalhe: ele fica na entrada interna e fora do histórico público', (await historico(C)).find(h => h.id === `${kDetalhe}-local`)?.text?.includes('(detalhe: Bloco D, casa de máquinas)')
+  && !JSON.stringify((await paginaPublica(C)).json?.ticket?.history).includes('Bloco D'));
+// Com motivo opcional (pular explicando): a entrada principal é interna e a pública é a automática.
+await semearSemLocal(C, { status: 'Aguardando Orçamento' });
+r = await trocar(gestor, C, { etapa: 'Em execução', motivo: 'urgência', local: LOCAL });
+hLocal = await historico(C);
+check('com local E motivo: três entradas, uma pública', r.status === 200 && hLocal.length === 3 && hLocal.filter(h => h.visibility === 'public').length === 1
+  && !/Banheiro|Local informado/.test(JSON.stringify((await paginaPublica(C)).json)), `${hLocal.length}`);
+
+// 17c. Quem já tem não é sobrescrito (corrigir é a ação `corrigir-local`).
+await semear(D, { status: 'Aguardando Orçamento', location: 'Bloco A', ambienteDoPalpite: true });
+r = await trocar(gestor, D, { etapa: 'Em execução', local: { ambientes: ['telhado', 'outro'], andar: '5', detalhe: 'OUTRO LUGAR' } });
+dLocal = await ler(D);
+check('OS que já tem local: 200, nada sobrescrito e nenhuma entrada de local', r.status === 200 && dLocal.status === 'Em andamento'
+  && JSON.stringify(dLocal.ambientes) === '["banheiro"]' && dLocal.andar === '2' && dLocal.location === 'Bloco A' && dLocal.ambienteDoPalpite === true
+  && (await historico(D)).length === 1, `HTTP ${r.status} ${JSON.stringify(dLocal.ambientes)}`);
+
+// 17d. Voltar, cancelar e reabrir não pedem — e o que vier é ignorado.
+for (const [desc, origem, destino, extra] of [
+  ['voltar', 'Em andamento', 'Em orçamento', {}],
+  ['cancelar', 'Em andamento', 'Cancelada', {}],
+  ['reabrir', 'Encerrada', 'Em execução', { closedAt: dias(-1) }],
+]) {
+  for (const local of [undefined, { ...LOCAL, detalhe: 'NAO-GRAVA' }]) {
+    await semearSemLocal(E, { status: origem, ...extra });
+    r = await trocar(gestor, E, { etapa: destino, motivo: 'porque sim', ...(local ? { local } : {}) });
+    const d = await ler(E);
+    check(`${desc} sem local na OS (${local ? 'veio: ignorado' : 'não veio'}) → 200, nenhum local gravado`, r.status === 200 && semCampoDeLocal(d)
+      && d.location !== 'NAO-GRAVA' && !(await historico(E)).some(h => h.id.endsWith('-local')), `HTTP ${r.status} ${r.json?.codigo || ''}`);
+  }
+}
+
+// 17e. Forma errada → 400 com o código do validador, antes de ler a OS. Nada é corrigido.
+for (const [codigo, local] of [
+  ['local-invalido', 'banheiro'], ['local-invalido', ['banheiro']], ['local-invalido', 42], ['local-invalido', true], ['local-invalido', ''],
+  ['ambiente-invalido', {}], ['ambiente-invalido', { ambientes: 'banheiro', andar: '2' }], ['ambiente-invalido', { ambientes: [], andar: '2' }],
+  ['ambiente-invalido', { ambientes: ['Banheiro'], andar: '2' }], ['ambiente-invalido', { ambientes: ['__proto__'], andar: '2' }],
+  ['andar-invalido', { ambientes: ['banheiro'] }], ['andar-invalido', { ambientes: ['banheiro'], andar: 2 }], ['andar-invalido', { ambientes: ['banheiro'], andar: 'nao-se-aplica' }],
+  ['detalhe-obrigatorio', { ambientes: ['outro'], andar: '2' }], ['detalhe-invalido', { ambientes: ['banheiro'], andar: '2', detalhe: `a${LF}b` }],
+]) {
+  await semearSemLocal(F, { status: 'Em andamento' });
+  antes = await versao(F);
+  r = await trocar(gestor, F, { etapa: 'Concluída', local });
+  check(`local ${JSON.stringify(local).slice(0, 60)} → 400 ${codigo}, nada gravado`, r.status === 400 && r.json?.codigo === codigo && await versao(F) === antes, `HTTP ${r.status} ${r.json?.codigo}`);
+}
+r = await trocar(gestor, F, { etapa: 'Concluída', local: null });
+check('local null = não informado → 409 sem-local', r.status === 409 && r.json?.codigo === 'sem-local', `HTTP ${r.status} ${r.json?.codigo}`);
+
+// 17f. A chave: repetir não duplica; outro local com a mesma chave é outro pedido.
+await semearSemLocal(G, { status: 'Em andamento' });
+const kRep = chave();
+const doisAmbientes = { ambientes: ['banheiro', 'telhado'], andar: '2' };
+const primeira = await trocar(gestor, G, { etapa: 'Concluída', local: doisAmbientes }, kRep);
+antes = await foto(G);
+r = await trocar(gestor, G, { etapa: 'Concluída', local: { andar: '2', ambientes: ['telhado', 'banheiro'] } }, kRep);
+check('repetir a chave (mesmo local, outra ordem): repetida, nada duplica', primeira.status === 200 && r.status === 200 && r.json?.repetida === true && antes.nHist === 2
+  && await intacta(G, antes) && ((await ler(G)).history || []).filter(h => h.id === `${kRep}-local`).length === 1, `${primeira.status}/${r.status} hist=${antes.nHist}`);
+r = await trocar(gestor, G, { etapa: 'Concluída', local: { ...LOCAL, andar: '7' } }, kRep);
+check('mesma chave com outro local → 409 chave-em-uso, o primeiro fica', r.status === 409 && r.json?.codigo === 'chave-em-uso' && (await ler(G)).andar === '2', `HTTP ${r.status} ${r.json?.codigo}`);
+await semearSemLocal(G, { status: 'Em andamento' });
+const kPar = chave();
+const parLocal = await Promise.all([1, 2].map(() => trocar(gestor, G, { etapa: 'Concluída', local: LOCAL }, kPar)));
+check('duas chamadas simultâneas, mesma chave: um efeito', parLocal.every(x => x.status === 200) && (await historico(G)).length === 2 && (await outbox(G)).length === 1, parLocal.map(x => x.status).join());
+await semearSemLocal(G, { status: 'Em andamento' });
+const disputa = await Promise.all(['3', '4'].map(andar => trocar(gestor, G, { etapa: 'Concluída', local: { ...LOCAL, andar } })));
+const venceu = disputa.findIndex(x => x.status === 200);
+check('duas pessoas, locais diferentes: uma vale inteira, a outra 409', disputa.map(x => x.status).sort().join() === '200,409'
+  && (await ler(G)).andar === ['3', '4'][venceu] && (await historico(G)).filter(h => h.id.endsWith('-local')).length === 1, disputa.map(x => x.status).join());
+await semearSemLocal(G, { status: 'Em andamento' });
+const kOcupada = chave();
+await ticketHistoryEntryRef(db.collection('tickets').doc(G), `${kOcupada}-local`)
+  .set({ id: `${kOcupada}-local`, ticketId: G, type: 'internal', sender: 'Outro', text: 'ORIGINAL', time: new Date() });
+r = await trocar(gestor, G, { etapa: 'Concluída', local: LOCAL }, kOcupada);
+check('id da entrada do local já ocupado → 409 chave-em-uso, entrada intacta', r.status === 409 && r.json?.codigo === 'chave-em-uso'
+  && (await historico(G)).find(h => h.id === `${kOcupada}-local`)?.text === 'ORIGINAL' && (await ler(G)).status === 'Em andamento', `HTTP ${r.status}`);
+
+// 17g. A ordem das recusas: escopo, Nova OS, motivo, LOCAL, classificação.
+const semServico = { status: 'Aguardando Parecer Técnico', macroServiceId: null, serviceCatalogId: null };
+await semearSemLocal(H, semServico);
+r = await trocar(gestor, H, { etapa: 'Em orçamento' });
+check('faltam os dois: o local é recusado primeiro', r.status === 409 && r.json?.codigo === 'sem-local', r.json?.codigo);
+antes = await versao(H);
+r = await trocar(gestor, H, { etapa: 'Em orçamento', local: LOCAL });
+check('veio o local e falta a classificação → sem-classificacao, e o local NÃO fica gravado pela metade', r.status === 409 && r.json?.codigo === 'sem-classificacao'
+  && await versao(H) === antes && semCampoDeLocal(await ler(H)), r.json?.codigo);
+r = await trocar(gestor, H, { etapa: 'Em orçamento', local: LOCAL, classificacao: { macroServiceId: 'coberta-fachada', serviceCatalogId: 'pintura-fachada' } });
+check('os dois juntos → 200', r.status === 200 && (await ler(H)).andar === '2' && (await ler(H)).serviceCatalogId === 'pintura-fachada', `HTTP ${r.status}`);
+await semearSemLocal(H, { status: 'Nova OS' });
+r = await trocar(gestor, H, { etapa: 'Em orçamento', local: LOCAL });
+check('de Nova OS o local não abre atalho: use-aceitar', r.status === 409 && r.json?.codigo === 'use-aceitar' && semCampoDeLocal(await ler(H)), r.json?.codigo);
+await semearSemLocal(H, { status: 'Em andamento', regionId: 'regiao-sul', siteId: 'sul3', region: 'regiao-sul', sede: 'SUL3' });
+r = await trocar(gestor, H, { etapa: 'Concluída' });
+check('fora do escopo e sem local → 404, não sem-local (não conta o estado)', r.status === 404 && r.json?.codigo === 'nao-encontrada', `HTTP ${r.status} ${r.json?.codigo}`);
+
 // 16d. TODA recusa da ação devolve `codigo`, e o código bate com o HTTP da tabela exportada.
 // 401 (sem token) fica fora: vem do `requireAuthenticatedUser`, antes da ação.
 // A recusa da AUTENTICAÇÃO não tem código (acoesDaOs.js): 401, e o 403 do papel fora da
@@ -670,7 +831,8 @@ check(`toda recusa (${recusasDaAcao.length}) tem codigo da tabela, com o HTTP da
 const vistos = new Set(recusasDaAcao.map(x => x.json?.codigo));
 const esperados = ['metodo-nao-permitido', 'acao-desconhecida', 'papel', 'id-invalido', 'chave-invalida', 'dados-invalidos', 'etapa-invalida',
   'de-invalido', 'motivo-invalido', 'classificacao-invalida', 'data-invalida', 'destinatarios-invalidos', 'nao-encontrada', 'chave-em-uso',
-  'etapa-mudou', 'mesma-etapa', 'motivo-ausente', 'sem-classificacao', 'classificacao-fora-do-catalogo', 'data-sem-abertura', 'data-da-etapa-invalida'];
+  'etapa-mudou', 'mesma-etapa', 'motivo-ausente', 'sem-classificacao', 'classificacao-fora-do-catalogo', 'data-sem-abertura', 'data-da-etapa-invalida',
+  'sem-local', 'local-invalido', 'ambiente-invalido', 'andar-invalido', 'detalhe-obrigatorio', 'detalhe-invalido'];
 check('cada código da tabela (menos o inalcançável) apareceu em alguma recusa', esperados.every(c => vistos.has(c)), esperados.filter(c => !vistos.has(c)).join(','));
 check('fora do escopo NÃO tem código próprio na resposta (R3): só a auditoria distingue', !vistos.has('fora-do-escopo') && fora.json?.codigo === 'nao-encontrada', fora.json?.codigo);
 

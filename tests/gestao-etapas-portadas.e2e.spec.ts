@@ -63,6 +63,9 @@ async function semearOs(id: string, assunto: string, status: string) {
     sede: 'PQL3',
     sector: 'Recepção',
     location: 'Sala 7',
+    // Com local: avançar a OS sem ele pede Ambiente e Andar (teste próprio em `gestao-trocar-etapa`).
+    ambientes: ['recepcao'],
+    andar: 'terreo',
     priority: 'Moderado',
     assignedTeam: '',
     macroServiceId: MACRO.id,

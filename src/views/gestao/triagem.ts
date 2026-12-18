@@ -50,12 +50,18 @@ export function alternarAmbiente(ambientes: string[], id: string): string[] {
 
 export type CampoDoTriar = 'ambiente' | 'andar' | 'detalhe' | 'equipe' | 'urgencia';
 
-/** O que falta para aceitar, na ordem do formulário. Vazio = pode mandar. */
-export function faltaNoTriar(r: RascunhoDoTriar): Array<{ campo: CampoDoTriar; frase: string }> {
+/** O que falta no LOCAL, na ordem do formulário: a mesma conta no Triar e no "Trocar etapa". */
+export function faltaNoLocal(r: Pick<RascunhoDoTriar, 'ambientes' | 'andar' | 'detalhe'>): Array<{ campo: CampoDoTriar; frase: string }> {
   const falta: Array<{ campo: CampoDoTriar; frase: string }> = [];
   if (r.ambientes.length === 0) falta.push({ campo: 'ambiente', frase: 'o ambiente' });
   else if (!andarEfetivo(r.ambientes, r.andar)) falta.push({ campo: 'andar', frase: 'o andar (ou “Não informado”)' });
   if (r.ambientes.includes(AMBIENTE_OUTRO) && !r.detalhe.trim()) falta.push({ campo: 'detalhe', frase: 'o detalhe do local (com “Outro”)' });
+  return falta;
+}
+
+/** O que falta para aceitar, na ordem do formulário. Vazio = pode mandar. */
+export function faltaNoTriar(r: RascunhoDoTriar): Array<{ campo: CampoDoTriar; frase: string }> {
+  const falta = faltaNoLocal(r);
   if (!r.equipe) falta.push({ campo: 'equipe', frase: 'a equipe' });
   if (!r.urgencia) falta.push({ campo: 'urgencia', frase: 'a urgência' });
   return falta;

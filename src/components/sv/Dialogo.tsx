@@ -164,7 +164,11 @@ export function Dialogo({
             <FecharIcon size={16} />
           </button>
         </div>
-        <div className="min-h-0 overflow-y-auto px-[18px] pb-4 pt-3">{children}</div>
+        {/* ⚠️ `relative`: os rádios `sr-only` são `absolute`. Sem ele, ficavam presos ao <dialog>,
+            fora da rolagem do corpo: focar um deles rolava o diálogo inteiro e escondia o
+            cabeçalho (medido em 390×768, 18/12/2026). `scroll-pb`: com o pé que gruda embaixo (Triar, Trocar
+            etapa), o Tab não para num campo escondido atrás dele. */}
+        <div className="relative min-h-0 overflow-y-auto has-[.sticky]:scroll-pb-44 px-[18px] pb-4 pt-3">{children}</div>
       </div>
     </dialog>
   );

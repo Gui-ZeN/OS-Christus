@@ -515,3 +515,253 @@ test.describe('Gestão (nova): o painel herda da Caixa (F3.2)', () => {
     }
   });
 });
+
+/**
+ * O BOTÃO "TERCEIRO" (18/12/2026): pôr o terceiro sem passar pelo Editar OS, onde a lista só
+ * aparecia depois de trocar a equipe. A gravação é a do Editar OS; os testes leem o documento.
+ */
+const T_INTERNA = 'OS-99611';
+const T_COM = 'OS-99612';
+const T_TIRAR = 'OS-99613';
+const T_ESC = 'OS-99614';
+const T_FORA = 'OS-99615';
+const T_TELA = 'OS-99616';
+const T_NOVA = 'OS-99617';
+const COM_TERCEIRO_OS = [T_INTERNA, T_COM, T_TIRAR, T_ESC, T_FORA, T_TELA, T_NOVA];
+const ALFA = { id: 'e2e-terc-alfa', name: 'E2E Alfa Reformas', email: 'alfa@e2e-terc.teste', tags: ['Pintura'], active: true };
+const BETA = { id: 'e2e-terc-beta', name: 'E2E Beta Instalações Elétricas do Nordeste', email: '', tags: ['Elétrica'], active: true };
+const PARADO = { id: 'e2e-terc-parado', name: 'E2E Parado', email: '', tags: [], active: false };
+
+test.describe('Gestão: o botão Terceiro do painel', () => {
+  test.use({ viewport: { width: 1366, height: 768 } });
+
+  const lerOs = async (id: string) => (await db().collection('tickets').doc(id).get()).data() || {};
+  const botao = (page: Page) => page.locator('[data-acao-da-os="terceiro"]');
+  const modalDe = (page: Page) => page.getByRole('dialog', { name: 'Terceiro da OS' });
+  async function abrirTerceiro(page: Page) {
+    await botao(page).click();
+    const modal = modalDe(page);
+    await expect(modal).toBeVisible();
+    await expect(modal.getByText('Carregando os terceiros…')).toHaveCount(0, { timeout: 15000 });
+    return modal;
+  }
+  function contarPatches(page: Page) {
+    const patches: Array<{ updates: Record<string, unknown> }> = [];
+    page.on('request', r => {
+      if (r.method() === 'PATCH' && new URL(r.url()).pathname === '/api/tickets') patches.push(JSON.parse(r.postData() || '{}'));
+    });
+    return patches;
+  }
+
+  test.beforeAll(async () => {
+    for (const v of [ALFA, BETA, PARADO]) await db().collection('vendors').doc(v.id).set({ ...v, contact: '' });
+  });
+  test.afterAll(async () => {
+    for (const id of COM_TERCEIRO_OS) await db().recursiveDelete(db().collection('tickets').doc(id));
+    for (const v of [ALFA, BETA, PARADO]) await db().collection('vendors').doc(v.id).delete();
+  });
+
+  test('equipe interna: avisa da troca de equipe, escolhe pela especialidade, grava e mostra o nome no botão', async ({ page }) => {
+    await semearOs(T_INTERNA, 'E2E Terceiro: equipe interna', { vendorIds: [], assignedEmail: '' });
+    const patches = contarPatches(page);
+    await entrarNaOs(page, adminEmail, T_INTERNA);
+    await expect(botao(page)).toHaveText('Terceiro');
+    const modal = await abrirTerceiro(page);
+    const busca = modal.getByLabel(/^Escolher terceiro/);
+    await expect(busca).toBeFocused();
+    await expect(modal.getByText('Hoje a equipe desta OS é Construtora.', { exact: false })).toContainText('a equipe passa a ser “Terceiro”');
+
+    // Escolher e desistir: a equipe volta, e não há o que gravar.
+    await modal.getByRole('button', { name: new RegExp(`^${BETA.name}`) }).click();
+    await modal.getByRole('button', { name: `Tirar ${BETA.name}` }).click();
+    await modal.getByRole('button', { name: 'Salvar', exact: true }).click();
+    await expect(modal.getByRole('alert')).toContainText('Nenhuma alteração');
+    expect(patches).toEqual([]);
+
+    // Sem acento e pela especialidade; o Enter escolhe, não salva.
+    await busca.fill('pintura');
+    await busca.press('Enter');
+    await expect(modal.getByRole('button', { name: `Tirar ${ALFA.name}` })).toBeVisible();
+    await expect(busca).toHaveValue('');
+    expect(patches).toEqual([]);
+    await modal.getByRole('button', { name: 'Salvar', exact: true }).dblclick();
+    await expect(modal).toHaveCount(0);
+
+    await expect.poll(async () => (await lerOs(T_INTERNA)).vendorIds, { timeout: 15000 }).toEqual([ALFA.id]);
+    const os = await lerOs(T_INTERNA);
+    expect(os).toMatchObject({ assignedTeam: 'Terceiro', assignedEmail: ALFA.email, priority: 'Alta', sector: 'Recepção' });
+    expect(((os.history || []) as Array<{ text?: string }>).filter(e => String(e.text).startsWith('Painel da OS atualizado:'))).toHaveLength(1);
+    // Só o que mudou, num PATCH só.
+    expect(patches).toHaveLength(1);
+    expect(Object.keys(patches[0].updates).sort()).toEqual(['assignedEmail', 'assignedTeam', 'history', 'vendorIds']);
+
+    await expect(botao(page)).toHaveText(ALFA.name);
+    await expect(botao(page)).toHaveAccessibleName(`Terceiro: ${ALFA.name}`);
+    await expect(botao(page)).toHaveAttribute('title', new RegExp(ALFA.name));
+    await expect(botao(page)).toBeFocused();
+  });
+
+  test('a OS que já tem terceiro: "Nome +1" no botão; pôr mais um mantém o inativo, e o modal o diz', async ({ page }) => {
+    await semearOs(T_COM, 'E2E Terceiro: já tem', { assignedTeam: 'Terceiro', vendorIds: [ALFA.id, PARADO.id], assignedEmail: ALFA.email });
+    await entrarNaOs(page, adminEmail, T_COM);
+    await expect(botao(page)).toHaveText(`${ALFA.name} +1`);
+    await expect(botao(page)).toHaveAccessibleName(`Terceiro: ${ALFA.name}, ${PARADO.name}`);
+    const modal = await abrirTerceiro(page);
+    await expect(modal.getByText('a equipe passa a ser', { exact: false })).toHaveCount(0);
+    await expect(modal.getByText(`Continua na OS: ${PARADO.name} (inativo no cadastro).`)).toBeVisible();
+    await modal.getByRole('button', { name: new RegExp(`^${BETA.name}`) }).click();
+    await modal.getByRole('button', { name: 'Salvar', exact: true }).click();
+    await expect(modal).toHaveCount(0);
+    await expect.poll(async () => [...((await lerOs(T_COM)).vendorIds || [])].sort(), { timeout: 15000 }).toEqual([ALFA.id, BETA.id, PARADO.id].sort());
+    expect(await lerOs(T_COM)).toMatchObject({ assignedTeam: 'Terceiro', assignedEmail: ALFA.email });
+  });
+
+  test('tirar: o terceiro e o e-mail dele saem, o e-mail digitado à mão fica, e a equipe não volta sozinha', async ({ page }) => {
+    await semearOs(T_TIRAR, 'E2E Terceiro: tirar', { assignedTeam: 'Terceiro', vendorIds: [ALFA.id], assignedEmail: `${ALFA.email}, manual@e2e-terc.teste` });
+    await entrarNaOs(page, adminEmail, T_TIRAR);
+    const modal = await abrirTerceiro(page);
+    await modal.getByRole('button', { name: `Tirar ${ALFA.name}` }).click();
+    await modal.getByRole('button', { name: 'Salvar', exact: true }).click();
+    await expect(modal).toHaveCount(0);
+    await expect.poll(async () => (await lerOs(T_TIRAR)).vendorIds, { timeout: 15000 }).toEqual([]);
+    expect(await lerOs(T_TIRAR)).toMatchObject({ assignedTeam: 'Terceiro', assignedEmail: 'manual@e2e-terc.teste' });
+    await expect(botao(page)).toHaveText('Terceiro');
+  });
+
+  test('Esc fecha sem gravar, e o foco volta ao botão', async ({ page }) => {
+    await semearOs(T_ESC, 'E2E Terceiro: Esc', { vendorIds: [], assignedEmail: '' });
+    const patches = contarPatches(page);
+    await entrarNaOs(page, adminEmail, T_ESC);
+    const modal = await abrirTerceiro(page);
+    await modal.getByRole('button', { name: new RegExp(`^${ALFA.name}`) }).click();
+    await page.keyboard.press('Escape');
+    await expect(modal).toHaveCount(0);
+    await expect(botao(page)).toBeFocused();
+    await page.waitForTimeout(500);
+    expect(patches).toEqual([]);
+    expect(await lerOs(T_ESC)).toMatchObject({ assignedTeam: 'Construtora', vendorIds: [] });
+  });
+
+  test('diretório fora do ar: o botão diz que há um ligado, salvar trava, e "tentar de novo" destrava', async ({ page }) => {
+    await semearOs(T_FORA, 'E2E Terceiro: diretório fora', { assignedTeam: 'Terceiro', vendorIds: [ALFA.id], assignedEmail: ALFA.email });
+    const patches = contarPatches(page);
+    const eDiretorio = (url: URL) => url.pathname === '/api/directory';
+    await page.route(eDiretorio, route => route.fulfill({ status: 500, contentType: 'application/json', body: '{"ok":false,"error":"fora do ar"}' }));
+    await entrarNaOs(page, adminEmail, T_FORA);
+    await expect(botao(page)).toHaveText('Terceiro (1)');
+    const modal = await abrirTerceiro(page);
+    await expect(modal.getByText('Os terceiros não carregaram.')).toBeVisible();
+    await modal.getByRole('button', { name: 'Salvar', exact: true }).click();
+    await expect(modal.getByRole('alert')).toContainText('não carregaram');
+    expect(patches).toEqual([]);
+    expect(await lerOs(T_FORA)).toMatchObject({ vendorIds: [ALFA.id], assignedEmail: ALFA.email });
+
+    await page.unroute(eDiretorio);
+    await modal.getByRole('button', { name: 'tentar de novo' }).click();
+    // O terceiro da OS volta marcado, e o botão do painel ganha o nome com a mesma leitura.
+    await expect(modal.getByRole('button', { name: `Tirar ${ALFA.name}` })).toBeVisible({ timeout: 15000 });
+    await page.keyboard.press('Escape');
+    await expect(botao(page)).toHaveText(ALFA.name);
+  });
+
+  test('o nome custa UMA leitura do diretório por sessão: andar entre OS com terceiro não pede de novo', async ({ page }) => {
+    const dele = { assignedTeam: 'Terceiro', vendorIds: [ALFA.id], assignedEmail: ALFA.email };
+    await semearOs(T_COM, 'E2E Terceiro: leitura 1', dele);
+    await semearOs(T_TIRAR, 'E2E Terceiro: leitura 2', { ...dele, vendorIds: [BETA.id], assignedEmail: '' });
+    await semearOs(T_ESC, 'E2E Terceiro: sem terceiro', { vendorIds: [], assignedEmail: '' });
+    let leituras = 0;
+    page.on('request', r => {
+      if (new URL(r.url()).pathname === '/api/directory') leituras += 1;
+    });
+    await entrarNaOs(page, adminEmail, T_ESC);
+    await page.waitForTimeout(800);
+    expect(leituras, 'OS sem terceiro não lê o diretório').toBe(0);
+    for (const [id, nome] of [[T_COM, ALFA.name], [T_TIRAR, BETA.name], [T_COM, ALFA.name]] as const) {
+      await page.locator(`tr[data-os="${id}"] button`).first().click();
+      await expect(page.getByRole('region', { name: `OS ${id}` })).toBeVisible();
+      await expect(botao(page)).toHaveText(nome);
+    }
+    await page.keyboard.press('Escape');
+    await page.locator(`tr[data-os="${T_TIRAR}"] button`).first().click();
+    await expect(botao(page)).toHaveText(BETA.name);
+    expect(leituras).toBe(1);
+  });
+
+  test('Nova OS: o terceiro posto pelo painel já vem escolhido no Triar', async ({ page }) => {
+    await semearOs(T_NOVA, 'E2E Terceiro: Nova OS', { status: 'Nova OS', assignedTeam: '', vendorIds: [], assignedEmail: '' });
+    const painel = await entrarNaOs(page, adminEmail, T_NOVA);
+    const modal = await abrirTerceiro(page);
+    await expect(modal.getByText('Esta OS está sem equipe.', { exact: false })).toBeVisible();
+    await modal.getByRole('button', { name: new RegExp(`^${ALFA.name}`) }).click();
+    await modal.getByRole('button', { name: 'Salvar', exact: true }).click();
+    await expect(modal).toHaveCount(0);
+    await expect.poll(async () => (await lerOs(T_NOVA)).vendorIds, { timeout: 15000 }).toEqual([ALFA.id]);
+    expect(await lerOs(T_NOVA)).toMatchObject({ status: 'Nova OS', assignedTeam: 'Terceiro' });
+    await painel.getByRole('button', { name: 'Triar', exact: true }).click();
+    const triar = page.getByRole('dialog', { name: `Triar ${T_NOVA}` });
+    await expect(triar.getByRole('button', { name: `Tirar ${ALFA.name}` })).toBeVisible({ timeout: 15000 });
+    await expect(triar.getByRole('radio', { name: 'Terceiro' })).toBeChecked();
+  });
+
+  test('duas linhas: Trocar etapa e Escrever; Atribuir, Terceiro e Editar iguais, sem corte nem rolagem de lado, nos dois temas', async ({ page }) => {
+    await semearOs(T_TELA, 'E2E Terceiro: a tela', { assignedTeam: 'Terceiro', vendorIds: [BETA.id, ALFA.id], assignedEmail: ALFA.email });
+    const painel = await entrarNaOs(page, adminEmail, T_TELA);
+    await expect(botao(page)).toContainText('+1');
+    for (const tema of ['claro', 'escuro']) {
+      if (tema === 'escuro') {
+        await page.setViewportSize({ width: 1366, height: 768 });
+        await page.getByRole('button', { name: 'Escuro', exact: true }).click();
+      }
+      for (const [largura, altura] of [[1366, 768], [1024, 768], [390, 844]] as const) {
+        await page.setViewportSize({ width: largura, height: altura });
+        const onde = `${largura} ${tema}`;
+        const medida = await painel.evaluate(sec => {
+          const caixa = (nome: string) => {
+            const b = [...sec.querySelectorAll<HTMLElement>('button')].find(x => x.dataset.acaoDaOs === nome || (nome === 'escrever' && x.textContent === 'Escrever'))!;
+            const r = b.getBoundingClientRect();
+            return { x: r.x, y: r.y, w: r.width, h: r.height, corta: b.scrollWidth > b.clientWidth };
+          };
+          return { rola: sec.scrollWidth > sec.clientWidth, b: Object.fromEntries(['etapa', 'escrever', 'responsavel', 'terceiro', 'editar'].map(n => [n, caixa(n)])) };
+        });
+        const { etapa, escrever, responsavel, terceiro, editar } = medida.b;
+        expect(medida.rola, `${onde}: painel rola de lado`).toBe(false);
+        expect(etapa.y, onde).toBe(escrever.y);
+        expect(responsavel.y, onde).toBeGreaterThan(etapa.y + etapa.h);
+        expect([terceiro.y, editar.y], onde).toEqual([responsavel.y, responsavel.y]);
+        expect([responsavel.x < terceiro.x, terceiro.x < editar.x], onde).toEqual([true, true]);
+        expect(Math.abs(terceiro.w - responsavel.w), onde).toBeLessThan(1);
+        expect(Math.abs(editar.w - responsavel.w), onde).toBeLessThan(1);
+        for (const [nome, c] of Object.entries(medida.b)) expect(c.corta, `${onde}: ${nome} cortado`).toBe(false);
+        // Os dois nomes no botão estreito: o nome corta com reticências, o "+1" fica inteiro
+        // dentro do botão, e o título diz tudo.
+        const mais = await botao(page).evaluate(b => {
+          const r = b.querySelector('.whitespace-pre')!.getBoundingClientRect();
+          return { texto: b.querySelector('.whitespace-pre')!.textContent, dentro: r.width > 8 && r.right <= b.getBoundingClientRect().right };
+        });
+        expect(mais, onde).toEqual({ texto: ' +1', dentro: true });
+        await expect(botao(page)).toHaveAttribute('title', `Terceiro da OS: ${ALFA.name}, ${BETA.name}`);
+      }
+      // O Editar: borda e texto do mesmo azul, com contraste AA sobre a placa.
+      const contraste = await painel.locator('[data-acao-da-os="editar"]').evaluate(b => {
+        const cor = getComputedStyle(b);
+        const rgb = (v: string) => {
+          const c = document.createElement('canvas').getContext('2d')!;
+          c.fillStyle = v;
+          c.fillRect(0, 0, 1, 1);
+          return [...c.getImageData(0, 0, 1, 1).data].slice(0, 3);
+        };
+        const lum = (v: string) => {
+          const [r, g, a] = rgb(v).map(x => x / 255).map(x => (x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4));
+          return 0.2126 * r + 0.7152 * g + 0.0722 * a;
+        };
+        const razao = (x: string, y: string) => {
+          const [m, n] = [lum(x), lum(y)].sort((p, q) => q - p);
+          return (m + 0.05) / (n + 0.05);
+        };
+        return { texto: razao(cor.color, cor.backgroundColor), mesmaCor: cor.color === cor.borderTopColor };
+      });
+      expect(contraste.mesmaCor, tema).toBe(true);
+      expect(contraste.texto, tema).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+});

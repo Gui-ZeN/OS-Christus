@@ -1,4 +1,4 @@
-import { etapaSeguinte, motivoExigido } from '../../../api/_lib/acoesDaOs.js';
+import { etapaSeguinte, motivoExigido, pedeLocal } from '../../../api/_lib/acoesDaOs.js';
 import { avisoChegaAoSolicitante } from '../../../api/_lib/avisoAoSolicitante.js';
 import { ETAPA, ORDEM_DAS_ETAPAS, etapaDe, etapaEmAberto, statusCanonicoDaEtapa } from '../../../api/_lib/etapas.js';
 import { getAllowedNextStatuses, type AppActorRole } from '../../constants/statusFlow';
@@ -112,6 +112,8 @@ export function tipoDaMudanca(status: string, destino: string): TipoDaMudanca {
  *  · `motivo`: a MESMA função da ação (`motivoExigido`), não um espelho;
  *  · `classificacao`: o destino exige o serviço classificado e a OS não tem uma
  *    classificação válida, ou a trava do Parecer (`motivoQueImpedeEtapa`) segura;
+ *  · `local`: a OS não tem Ambiente e Andar e o destino avança ou conclui (`pedeLocal`, a
+ *    regra do servidor). Não é trava: a OS sem local não vira "Travada" na lista;
  *  · `aviso`: o destino avisa o solicitante (`avisoChegaAoSolicitante`, a regra do
  *    servidor). ⚠️ O servidor AVISA quando a tela não diz nada (`avisar !== false`): um
  *    clique direto num destino que avisa decidiria o e-mail sem a pessoa ver.
@@ -119,6 +121,7 @@ export function tipoDaMudanca(status: string, destino: string): TipoDaMudanca {
 export interface OQueODestinoPede {
   motivo: boolean;
   classificacao: boolean;
+  local: boolean;
   aviso: boolean;
 }
 
@@ -128,14 +131,15 @@ export function oQueODestinoPede(
   { classificacaoValida }: { classificacaoValida: boolean }
 ): OQueODestinoPede {
   const statusDestino = statusCanonicoDaEtapa(destino) as string | null;
-  if (!statusDestino) return { motivo: true, classificacao: false, aviso: false };
+  if (!statusDestino) return { motivo: true, classificacao: false, local: false, aviso: false };
   return {
     motivo: motivoExigido(ticket.status, destino),
     classificacao:
       (destinoExigeClassificacao(statusDestino) && !classificacaoValida) ||
       motivoQueImpedeEtapa(ticket, statusDestino) !== null,
+    local: pedeLocal(ticket, destino),
     aviso: avisoChegaAoSolicitante(ticket, statusDestino, ticket.status),
   };
 }
 
-export const gravaNoClique = (pede: OQueODestinoPede) => !pede.motivo && !pede.classificacao && !pede.aviso;
+export const gravaNoClique = (pede: OQueODestinoPede) => !pede.motivo && !pede.classificacao && !pede.local && !pede.aviso;

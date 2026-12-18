@@ -1039,7 +1039,13 @@ test.describe('Gestão (nova): as ações do painel', () => {
 
   test.beforeEach(async ({ page }) => {
     // Em orçamento e classificada: avançar (Contratação) é etapa interna, sem aviso nem motivo.
-    await semearOs(ETAPA_OS, 'E2E Gestão: troca de etapa', { ...CLASSIFICADA, stageEnteredAt: new Date(Date.now() - 3 * 86_400_000) });
+    // Com local: sem ele, avançar pede Ambiente e Andar e não grava no clique.
+    await semearOs(ETAPA_OS, 'E2E Gestão: troca de etapa', {
+      ...CLASSIFICADA,
+      ambientes: ['recepcao'],
+      andar: 'terreo',
+      stageEnteredAt: new Date(Date.now() - 3 * 86_400_000),
+    });
     await semearOs(DONO_OS, 'E2E Gestão: atribuir e combinar', { ...CLASSIFICADA, responsible: null, nextAction: null });
     await semearOs(AGUA_OS, 'E2E Gestão: água', { ...CLASSIFICADA, waterIssue: false });
     await semearOs(SUSP_OS, 'E2E Gestão: suspensa', {

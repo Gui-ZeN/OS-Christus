@@ -73,6 +73,8 @@ export const CODIGOS_DE_RECUSA_DA_ACAO = Object.freeze({
   'motivo-ausente': 400, // voltar, cancelar e reabrir pedem motivo
   'sem-classificacao': 409, // de Orçamento em diante: classificar o serviço
   'classificacao-fora-do-catalogo': 400,
+  'sem-local': 409, // a OS não tem ambiente e andar: informe `local` para avançar (sai antes de sem-classificacao)
+  'local-invalido': 400, // `local` que não é objeto; por dentro, os códigos do aceite (ambiente-, andar-, detalhe-)
   'data-sem-abertura': 400,
   'data-da-etapa-invalida': 400, // futura, antes da abertura ou da etapa atual
   // Inalcançável hoje (Admin/Gestor têm transição livre e o destino é sempre canônico);
@@ -186,6 +188,17 @@ export function motivoExigido(statusAtual, etapaDestino) {
   const frente = [...OPERACIONAIS, ETAPA.CONCLUIDA];
   const para = frente.indexOf(etapaDestino);
   return para < 0 || para < frente.indexOf(atual);
+}
+
+/**
+ * A TROCA DE ETAPA PEDE O LOCAL (dono, 18/12/2026)? Só a OS que saiu de Nova OS antes do
+ * Triar (F3.5) não tem Ambiente e Andar; ela ganha ao AVANÇAR ou concluir. Voltar, cancelar
+ * e reabrir não pedem (os mesmos destinos que pedem motivo): ali a pessoa está desfazendo.
+ * Não é trava: a OS sem local não vira "Travada" na lista.
+ */
+export function pedeLocal(ticket, etapaDestino) {
+  const temLocal = Array.isArray(ticket?.ambientes) && ticket.ambientes.length > 0 && Boolean(ticket.andar);
+  return !temLocal && !motivoExigido(ticket?.status, etapaDestino);
 }
 
 export const MAX_MOTIVO = 500;

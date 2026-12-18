@@ -10,6 +10,7 @@ import {
   CarregandoIcon,
   CopiarIcon,
   FecharIcon,
+  FerramentaIcon,
   FiltrosIcon,
   PausaIcon,
   PessoaIcon,
@@ -18,13 +19,13 @@ import {
   TrocarEtapaIcon,
   TriarIcon,
 } from '../../components/icons/src';
-import { acao, acaoPrincipal, botaoIcone, linkBotao } from '../../components/sv/denso';
+import { acao, acaoContornoAzul, acaoPrincipal, botaoIcone, linkBotao } from '../../components/sv/denso';
 import { Placa } from '../../components/sv/Placa';
 import { SUSPENSION_REASON_LABEL } from '../../constants/agenda';
 import { ATTENTION_KIND_LABEL, ATTENTION_KIND_WHY } from '../../constants/attentionKind';
 import { useAttachmentPreview } from '../../context/AttachmentPreviewContext';
+import { carregarTerceirosDaSessao, useTerceirosDaSessao, type TerceirosDaSessao } from '../../hooks/terceirosDaSessao';
 import { useHistoricoAnterior, usePrimeiraPaginaDoHistorico } from '../../hooks/useHistoricoDaOs';
-import { fetchDirectory, type DirectoryVendor } from '../../services/directoryApi';
 import type { GuardaDeRascunhos } from '../../hooks/compositorDaOs';
 import type { Ticket } from '../../types';
 import { activeSuspension, resolvedAttentionOf } from '../../utils/agenda';
@@ -34,6 +35,7 @@ import { contarAcontecidos, lerMarcos } from '../../utils/marcos';
 import { bloqueioParaAvancar } from '../../utils/statusChangeGuard';
 import { repairMojibake } from '../../utils/text';
 import { terceirosDaOs } from '../terceiros/vinculo';
+import { rotuloDoTerceiro, temTerceiro } from './terceiroDaOs';
 import { comoFechou } from './comoFechou';
 import { CompositorDaOs, ID_DO_TEXTO_DO_COMPOSITOR } from './CompositorDaOs';
 import { LinhaDoTempo } from './LinhaDoTempo';
@@ -371,11 +373,8 @@ function QuandoAnda({ ticket, agora, onCombinar }: { ticket: Ticket; agora: Date
   );
 }
 
-type Diretorio = 'ocioso' | 'carregando' | 'falhou' | DirectoryVendor[];
-
-function Terceiros({ ticket, diretorio }: { ticket: Ticket; diretorio: Diretorio }) {
-  const ligados = Array.isArray(ticket.vendorIds) ? ticket.vendorIds.length > 0 : Boolean(ticket.assignedEmail?.trim());
-  if (!ligados) return <>nenhum</>;
+function Terceiros({ ticket, diretorio }: { ticket: Ticket; diretorio: TerceirosDaSessao }) {
+  if (!temTerceiro(ticket)) return <>nenhum</>;
   if (diretorio === 'falhou') return <span className="text-sv-tinta-2">o cadastro de terceiros não carregou</span>;
   if (!Array.isArray(diretorio)) return <span className="text-sv-tinta-2">carregando…</span>;
   const achados = terceirosDaOs(ticket, diretorio);
@@ -537,7 +536,7 @@ export interface PainelDaOsProps {
 }
 
 /** `classificar`: o mesmo Editar OS, com o foco no campo da classificação (a faixa "Travada"). */
-export type AcaoDoPainel = 'etapa' | 'responsavel' | 'proxima' | 'excluir' | 'editar' | 'classificar' | 'triar';
+export type AcaoDoPainel = 'etapa' | 'responsavel' | 'proxima' | 'excluir' | 'editar' | 'classificar' | 'triar' | 'terceiro';
 
 /** O seletor do "Trocar etapa" (ou do "Reabrir", na encerrada): a tecla E aperta este botão (`GestaoView`). */
 export const BOTAO_TROCAR_ETAPA = '[data-acao-da-os="etapa"]';
@@ -600,17 +599,13 @@ export function PainelDaOs({
   // Um pedido de cada vez (o freio da Caixa): com o de outra OS no ar, o botão desta não faria nada.
   const anterioresDeOutra = anteriores.ocupadoCom && anteriores.ocupadoCom !== ticket.id ? anteriores.ocupadoCom : null;
 
-  const [diretorio, setDiretorio] = useState<Diretorio>('ocioso');
-  const carregarTerceiros = useCallback(() => {
-    if (diretorio !== 'ocioso' && diretorio !== 'falhou') return;
-    setDiretorio('carregando');
-    fetchDirectory()
-      .then(d => setDiretorio(d.vendors))
-      .catch(erro => {
-        console.error('Gestão: o cadastro de terceiros não carregou.', erro);
-        setDiretorio('falhou');
-      });
-  }, [diretorio]);
+  // O nome do terceiro no botão: um pedido por sessão, e só se a OS aberta tem terceiro.
+  const diretorio = useTerceirosDaSessao();
+  const querONome = !sumiu && !linha.encerrada && temTerceiro(ticket) && diretorio === 'ocioso';
+  useEffect(() => {
+    if (querONome) carregarTerceirosDaSessao();
+  }, [querONome]);
+  const terceiro = rotuloDoTerceiro(ticket, diretorio);
 
   const [copiadoDe, setCopiadoDe] = useState<{ id: string; ok: boolean } | null>(null);
   const copiarLink = async () => {
@@ -688,9 +683,9 @@ export function PainelDaOs({
       </div>
 
       {/*
-       * As ações, como no protótipo: a principal em azul e um pouco mais larga. `flex-wrap`,
-       * e não a grade de 3 colunas do protótipo: no painel de 360px (1024) os rótulos não
-       * cabem lado a lado, e quebrar a linha é melhor que passar da borda.
+       * As ações em duas linhas (dono, 18/12): o que faz a OS andar (a principal em azul e um
+       * pouco mais larga, e Escrever) e, embaixo, Atribuir, Terceiro e Editar, do mesmo
+       * tamanho. O nome do terceiro corta com reticências e vai inteiro no `title`.
        *
        * Encerrada (F2.1e): "Escrever" e "Reabrir", sem "Atribuir" (responsável é de quem faz
        * a OS andar). O "Reabrir" vira a principal quando o solicitante disse que não resolveu.
@@ -703,70 +698,90 @@ export function PainelDaOs({
         />
       )}
       {!sumiu && !linha.encerrada && (
-        <div className="flex flex-wrap gap-1.5 border-b border-sv-regua px-4 py-2.5">
-          {linha.etapa === ETAPA.NOVA ? (
+        <div className="grid gap-1.5 border-b border-sv-regua px-4 py-2.5">
+          <div className="flex flex-wrap gap-1.5">
+            {linha.etapa === ETAPA.NOVA ? (
+              <button
+                type="button"
+                data-acao-da-os="triar"
+                aria-haspopup="dialog"
+                aria-keyshortcuts="T"
+                title="Triar: aceitar ou recusar a OS (T)"
+                className={`${acaoPrincipal} grow-[1.25]`}
+                onClick={() => onAcao('triar')}
+              >
+                <TriarIcon size={16} />
+                Triar
+              </button>
+            ) : (
+              <button
+                type="button"
+                data-acao-da-os="etapa"
+                aria-haspopup="dialog"
+                aria-keyshortcuts="E"
+                title="Trocar etapa (E)"
+                className={`${acaoPrincipal} grow-[1.25]`}
+                onClick={() => onAcao('etapa')}
+              >
+                <TrocarEtapaIcon size={16} />
+                Trocar etapa
+              </button>
+            )}
             <button
               type="button"
-              data-acao-da-os="triar"
-              aria-haspopup="dialog"
-              aria-keyshortcuts="T"
-              title="Triar: aceitar ou recusar a OS (T)"
-              className={`${acaoPrincipal} grow-[1.25]`}
-              onClick={() => onAcao('triar')}
+              aria-keyshortcuts="R"
+              title="Escrever na OS (R)"
+              className={`${acao} grow`}
+              onClick={() => document.getElementById(ID_DO_TEXTO_DO_COMPOSITOR)?.focus()}
             >
-              <TriarIcon size={16} />
-              Triar
+              <ResponderIcon size={16} />
+              Escrever
             </button>
-          ) : (
+          </div>
+          <div className="grid grid-cols-3 gap-1.5">
             <button
               type="button"
-              data-acao-da-os="etapa"
+              data-acao-da-os="responsavel"
               aria-haspopup="dialog"
-              aria-keyshortcuts="E"
-              title="Trocar etapa (E)"
-              className={`${acaoPrincipal} grow-[1.25]`}
-              onClick={() => onAcao('etapa')}
+              aria-keyshortcuts="A"
+              title="Atribuir (A)"
+              className={`${acao} min-w-0 px-1.5!`}
+              onClick={() => onAcao('responsavel')}
             >
-              <TrocarEtapaIcon size={16} />
-              Trocar etapa
+              <PessoaIcon size={16} className="shrink-0" />
+              Atribuir
             </button>
-          )}
-          <button
-            type="button"
-            aria-keyshortcuts="R"
-            title="Escrever na OS (R)"
-            className={`${acao} grow`}
-            onClick={() => document.getElementById(ID_DO_TEXTO_DO_COMPOSITOR)?.focus()}
-          >
-            <ResponderIcon size={16} />
-            Escrever
-          </button>
-          <button
-            type="button"
-            data-acao-da-os="responsavel"
-            aria-haspopup="dialog"
-            aria-keyshortcuts="A"
-            title="Atribuir (A)"
-            className={`${acao} grow`}
-            onClick={() => onAcao('responsavel')}
-          >
-            <PessoaIcon size={16} />
-            Atribuir
-          </button>
-          {/* Editar OS (F3.4): o painel de propriedades da Caixa, em modal. Só com a OS aberta:
-              a Caixa também só mostra o painel enquanto a OS está viva. */}
-          <button
-            type="button"
-            data-acao-da-os="editar"
-            aria-haspopup="dialog"
-            aria-keyshortcuts="P"
-            title="Editar OS: local, equipe, urgência, classificação, terceiros (P)"
-            className={`${acao} grow`}
-            onClick={() => onAcao('editar')}
-          >
-            <FiltrosIcon size={16} />
-            Editar
-          </button>
+            {/* Terceiro (18/12): a empresa que faz o serviço, não o responsável da equipe. */}
+            <button
+              type="button"
+              data-acao-da-os="terceiro"
+              aria-haspopup="dialog"
+              title={terceiro.extenso ? `Terceiro da OS: ${terceiro.extenso}` : 'Escolher o terceiro da OS'}
+              aria-label={terceiro.extenso ? `Terceiro: ${terceiro.extenso}` : undefined}
+              className={`${acao} min-w-0 px-1.5!`}
+              onClick={() => onAcao('terceiro')}
+            >
+              <FerramentaIcon size={16} className="shrink-0" />
+              <span className="flex min-w-0">
+                <span className="truncate">{terceiro.texto}</span>
+                {terceiro.mais && <span className="shrink-0 whitespace-pre">{` ${terceiro.mais}`}</span>}
+              </span>
+            </button>
+            {/* Editar OS (F3.4): o painel de propriedades da Caixa, em modal. Só com a OS aberta:
+                a Caixa também só mostra o painel enquanto a OS está viva. */}
+            <button
+              type="button"
+              data-acao-da-os="editar"
+              aria-haspopup="dialog"
+              aria-keyshortcuts="P"
+              title="Editar OS: local, equipe, urgência, classificação, terceiros (P)"
+              className={`${acaoContornoAzul} min-w-0 px-1.5!`}
+              onClick={() => onAcao('editar')}
+            >
+              <FiltrosIcon size={16} className="shrink-0" />
+              Editar
+            </button>
+          </div>
         </div>
       )}
 
@@ -782,7 +797,7 @@ export function PainelDaOs({
       <details
         className="group border-b border-sv-regua"
         onToggle={event => {
-          if (event.currentTarget.open) carregarTerceiros();
+          if (event.currentTarget.open) carregarTerceirosDaSessao();
         }}
       >
         <summary className="flex min-h-9 cursor-pointer list-none items-center gap-2 px-4 py-2 text-[13px] font-semibold text-sv-tinta-2 hover:text-sv-tinta focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-sv-azul [&::-webkit-details-marker]:hidden">
@@ -816,7 +831,7 @@ export function PainelDaOs({
             {diretorio === 'falhou' && (
               <>
                 {' · '}
-                <button type="button" className={linkBotao} onClick={carregarTerceiros}>
+                <button type="button" className={linkBotao} onClick={carregarTerceirosDaSessao}>
                   tentar de novo
                 </button>
               </>

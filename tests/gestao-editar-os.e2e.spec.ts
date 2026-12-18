@@ -467,6 +467,12 @@ test.describe('Gestão (nova): Editar OS (F3.4)', () => {
       expect(medida.left, `${largura}: modal começa dentro da janela`).toBeGreaterThanOrEqual(0);
       expect(medida.right, `${largura}: modal termina dentro da janela`).toBeLessThanOrEqual(medida.janela);
       expect(medida.rolaDeLado, `${largura}: nada rola de lado`).toBe(false);
+      // O pé encosta na borda de baixo: nada do formulário aparece por baixo dele (18/12).
+      const folga = await dialogo.evaluate(el => {
+        const corpo = el.firstElementChild!.lastElementChild as HTMLElement;
+        return Math.round(corpo.getBoundingClientRect().bottom - corpo.querySelector('.sticky')!.getBoundingClientRect().bottom);
+      });
+      expect(folga, `${largura}: vão embaixo do pé`).toBe(0);
       // O que pede ação aparece sem rolar: o pé do modal gruda no fim, mesmo com os terceiros abertos.
       if (largura >= 1024) {
         const salvar = await dialogo.getByRole('button', { name: 'Salvar', exact: true }).boundingBox();

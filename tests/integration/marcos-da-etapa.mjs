@@ -91,6 +91,9 @@ async function main() {
     status: 'Aguardando Parecer Técnico',
     macroServiceId: 'macro-marcos',
     serviceCatalogId: 'servico-marcos',
+    // E com local: desde 18/12/2026 avançar sem ele é `sem-local`.
+    ambientes: ['banheiro'],
+    andar: '2',
     requester: 'Fixture',
     requesterEmail: 'fixture@test.local',
     regionId: 'regiao-sul',

@@ -137,6 +137,9 @@ export async function seedLifecycleFixtures(
     macroServiceName: 'Estrutura Civil',
     serviceCatalogId: 'serv-e2e',
     serviceCatalogName: 'Reforma',
+    // E com local, pelo mesmo motivo: sem ele, avançar é `sem-local` (18/12/2026).
+    ambientes: ['banheiro'],
+    andar: '2',
   };
   // ⚠️ A classificação precisa EXISTIR no catálogo: desde a F2.0 (12/2026) o servidor
   // confere o item ao sair de Em análise e recusa com 409 o que não acha.
